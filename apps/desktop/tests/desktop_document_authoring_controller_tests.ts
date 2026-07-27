@@ -36,6 +36,28 @@ test("authoring controller opens edits and saves only at the 800ms boundary", as
   assert.equal(controller.snapshot().expectedVersionId, "v2");
 });
 
+test("authoring controller preserves canonical wikilink Markdown in save payload and durable readback", async () => {
+  const saves: SaveDocumentRevisionCommand[] = [];
+  const controller = controllerWith({
+    async saveDocumentRevision(command) {
+      saves.push(command);
+      return saveResult(command, "v2");
+    },
+  });
+  const canonicalBody = "# Source\n\n[[Target Document]]";
+
+  await controller.open(identity());
+  controller.changeContent(canonicalBody);
+  await controller.manualSave();
+
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0]?.body, canonicalBody);
+  assert.equal(controller.snapshot().body, canonicalBody);
+  assert.equal(controller.snapshot().expectedVersionId, "v2");
+  assert.equal(controller.snapshot().persistedRevision, 1);
+  assert.equal(controller.snapshot().saveState, DocumentSaveCoordinatorState.Saved);
+});
+
 test("authoring controller keeps one save in flight and queues a newer exact revision", async () => {
   const first = deferred<SaveDocumentRevisionResult>();
   const calls: SaveDocumentRevisionCommand[] = [];
@@ -115,6 +137,30 @@ test("authoring controller exposes retry close discard and repair-required read-
   assert.deepEqual(repair.requestClose().choices, ["RetrySave", "Discard", "Cancel"]);
   repair.discard();
   assert.equal(repair.snapshot().saveState, DocumentSaveCoordinatorState.NoDocument);
+});
+
+test("authoring controller clears only the exact persisted document deleted by the command", async () => {
+  const controller = controllerWith({});
+  await controller.open(identity());
+
+  const mismatch = controller.closeDeletedDocument({
+    workspaceId: "workspace-1",
+    documentId: "doc-other",
+    expectedVersionId: "v1",
+  });
+  assert.equal(mismatch.accepted, false);
+  assert.equal(mismatch.errorCode, "DOCUMENT_AUTHORING_DELETE_IDENTITY_MISMATCH");
+  assert.equal(controller.snapshot().documentId, "doc-1");
+
+  const closed = controller.closeDeletedDocument({
+    workspaceId: "workspace-1",
+    documentId: "doc-1",
+    expectedVersionId: "v1",
+  });
+  assert.equal(closed.accepted, true);
+  assert.equal(closed.snapshot.saveState, DocumentSaveCoordinatorState.NoDocument);
+  assert.equal(closed.snapshot.documentId, undefined);
+  assert.equal(closed.snapshot.body, undefined);
 });
 
 test("authoring controller ignores a stale native completion revision", async () => {

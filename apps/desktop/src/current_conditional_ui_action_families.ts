@@ -10,7 +10,7 @@ export const CURRENT_CONDITIONAL_UI_ACTION_FAMILIES: readonly ConditionalUiActio
     "repair-authoring-graph", "retry-authoring-graph",
   ]),
   family("react_document_authoring_workbench.ts", "action", [
-    "format-heading", "format-bold", "format-italic", "format-link", "format-list", "format-checklist", "format-table",
+    "format-heading", "format-bold", "format-italic", "format-link", "format-wikilink", "format-list", "format-checklist", "format-table",
   ]),
   family("react_topology_visual_host.ts", 'layoutPaused ? "graph-resume-layout" : "graph-pause-layout"', [
     "graph-resume-layout", "graph-pause-layout",

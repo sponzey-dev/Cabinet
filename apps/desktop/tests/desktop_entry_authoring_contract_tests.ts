@@ -23,8 +23,8 @@ test("desktop entry composes explicit authoring surface controller timer and gen
   assert.match(source, /synchronizeDocumentKnowledgeSurfaces\([\s\S]*?workspaceId[\s\S]*?documentId[\s\S]*?\)/);
   assert.match(source, /runAuthoringSave[\s\S]*?manualSave\(\)[\s\S]*?synchronizeDocumentKnowledgeSurfaces/);
   assert.match(source, /restoreDocumentVersion[\s\S]*?synchronizeDocumentKnowledgeSurfaces/);
-  assert.match(source, /refreshVisibleKnowledgeSurfaces[\s\S]*?visible\.kind === "Home"[\s\S]*?HOME_GRAPH_PROJECTION_LIMIT/);
-  assert.match(source, /refreshVisibleKnowledgeSurfaces[\s\S]*?visible\.kind === "Document"[\s\S]*?centerDocumentId:\s*documentId/);
+  assert.match(source, /createGraphRefreshCoordinator\([\s\S]*?refreshHomeSummary[\s\S]*?visible\.kind === "Home"[\s\S]*?HOME_GRAPH_PROJECTION_LIMIT/);
+  assert.match(source, /createGraphRefreshCoordinator\([\s\S]*?refreshLocal\(centerDocumentId\)[\s\S]*?visible\.kind === "Document"[\s\S]*?centerDocumentId/);
   assert.match(source, /setTimeout\([^,]+,\s*800\)/s);
   assert.match(source, /authoringGeneration/);
   assert.match(source, /createDesktopDocumentAuthoringWorkbenchElement/);
@@ -82,13 +82,17 @@ test("desktop entry composes explicit authoring surface controller timer and gen
   assert.match(source, /return createDesktopDocumentAuthoringWorkbenchElement[\s\S]*onAssetOpen:\s*\(\)\s*=>\s*\{\s*void runAssetExternalOpen\(\);\s*\}/);
   assert.match(source, /surface\s*===\s*"Authoring"[\s\S]{0,160}runGraphQuery\(\{\s*scope:\s*"local"\s*\}\)/);
   assert.match(source, /surface\s*===\s*"Home"[\s\S]{0,260}runGraphQuery\([\s\S]{0,160}HOME_GRAPH_PROJECTION_LIMIT/);
+  assert.match(source, /surface\s*===\s*"Graph"[\s\S]{0,260}runGraphQuery\(\s*\{\s*scope:\s*"global",\s*globalCursor:\s*undefined\s*\},\s*HOME_GRAPH_PROJECTION_LIMIT/);
+  assert.match(source, /activeRoute\.kind\s*===\s*"Graph"[\s\S]{0,180}setGraphVisualSearch\(""\)/);
   assert.match(source, /return createDesktopWorkspaceHomeElement[\s\S]{0,900}knowledgeGraph:\s*graphSnapshot/);
   assert.match(source, /onRetryKnowledgeGraph:[\s\S]{0,300}runGraphQuery\([\s\S]{0,180}HOME_GRAPH_PROJECTION_LIMIT/);
   assert.match(source, /onLocalGraphNodeSelect:[\s\S]{0,180}selectDesktopGraphNode/);
   assert.match(source, /onLocalGraphQuery:[\s\S]{0,160}runGraphQuery/);
   assert.match(source, /onOpenLocalGraphAsset:[\s\S]{0,260}kind:\s*"Assets"/);
   assert.match(source, /graphVisualSearch[\s\S]{0,120}setGraphVisualSearch/);
-  assert.match(source, /onGraph:[\s\S]{0,220}kind:\s*"Graph"[\s\S]{0,120}scope:\s*"Local"[\s\S]{0,120}centerDocumentId:\s*authoringSnapshot\.documentId/);
+  assert.match(source, /onGraph:[\s\S]{0,220}kind:\s*"Graph"[\s\S]{0,120}scope:\s*"Global"/);
+  assert.doesNotMatch(source, /onGraph:[\s\S]{0,220}kind:\s*"Graph"[\s\S]{0,180}centerDocumentId:\s*authoringSnapshot\.documentId/);
+  assert.doesNotMatch(source, /onGraphScopeChange:\s*changeGraphScope/);
   assert.match(source, /graph:\s*graphSnapshot/);
   assert.match(source, /applyMarkdownFormattingCommand/);
   assert.match(source, /onFormatCommand\(command\)\s*\{[\s\S]{0,280}authoringController\.changeContent\(/);
@@ -109,4 +113,20 @@ test("desktop entry guards restore preview and apply by operation generation and
   assert.match(source, /isCurrentAuthoringRestoreContext/);
   assert.match(source, /createDocumentRestoreRequestContext\(\s*requestGeneration,\s*requestRestoreGeneration,\s*requestDocumentId/s);
   assert.match(source, /if \(!isCurrentAuthoringRestoreContext\(context\)\) return/);
+});
+
+test("desktop entry hydrates document inline image previews from durable asset references", async () => {
+  const source = await readFile(new URL("../src/desktop_entry.ts", import.meta.url), "utf8");
+
+  assert.match(source, /findAssetReferenceDecorations\(authoring\.body \?\? ""\)/u);
+  assert.match(source, /repairCurrentDocumentInlineImageFallbacks/u);
+  assert.match(source, /repairUnattachedImageFallbackReferences\(currentBody,\s*assets\.page\.assets\)/u);
+  assert.match(source, /onBodyChange\(body\)[\s\S]{0,500}repairUnattachedImageFallbackReferences\(body,\s*assets\.page\.assets\)/u);
+  assert.match(source, /authoringController\.changeContent\(canonicalBody\)/u);
+  assert.match(source, /applyOptimisticCurrentDocumentLinks\([\s\S]{0,240}body:\s*canonicalBody/u);
+  assert.match(source, /runInlineImagePreviewHydration/u);
+  assert.match(source, /assetImportClient\.getPreview\(\{\s*workspaceId:\s*authoring\.workspaceId,\s*assetId\s*\}\)/u);
+  assert.match(source, /applyDesktopInlineImagePreviewResult\(current,\s*preview\)/u);
+  assert.match(source, /surface === "Authoring"[\s\S]{0,120}runInlineImagePreviewHydration\(\)/u);
+  assert.match(source, /inlineImagePreviewHydrationRef/u);
 });

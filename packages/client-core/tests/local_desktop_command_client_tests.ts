@@ -19,6 +19,7 @@ test("local desktop command registry matches the Phase 009 plan exactly", () => 
     "local_workspace_home",
     "local_document_navigator",
     "create_document",
+    "delete_document",
     "rename_document",
     "save_document_revision",
     "get_current_document",

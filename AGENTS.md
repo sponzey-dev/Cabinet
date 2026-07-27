@@ -24,9 +24,10 @@
 - Home, Document, Graph, Canvas, Assets, Backup route는 공통 workspace shell 계약을 공유하라.
 - 좌측 하단 문서 바로가기는 route별 임시 검색 결과, 선택 node, 선택 asset, 현재 route context로 재계산하지 말고 root-owned recent document shortcuts를 사용하라.
 - Document 메뉴는 마지막 작업 문서를 우선 재개해야 하며, 명시적 검색 action 없이 Search route로 이동하게 만들지 마라.
-- 현재 문서 편집기는 WYSIWYG/Live Preview 기본 편집 화면과 CodeMirror 기반 `원문 편집` modal을 구현 범위로 취급하라.
-- WYSIWYG는 별도 저장 모델이 아니라 Markdown source의 presentation adapter다. 저장 데이터의 canonical form은 항상 Markdown source로 유지하라.
-- WYSIWYG 구현은 editor presentation adapter, React UI boundary, CodeMirror source modal 경계에 둬라. Domain/usecase/Rust/Tauri 저장 계층이 WYSIWYG UI 타입이나 렌더링 규칙을 알게 하지 마라.
+- 현재 문서 편집기는 Milkdown 기반 WYSIWYG/Live Preview 단일 문서 surface와 CodeMirror 기반 `원문 편집` modal을 구현 범위로 취급하라.
+- Milkdown surface는 별도 저장 모델이 아니라 Markdown source의 presentation adapter다. 저장 데이터의 canonical form은 항상 Markdown source로 유지하라.
+- Milkdown 구현은 desktop editor presentation adapter, React UI boundary, CodeMirror source modal 경계에 둬라. Domain/usecase/Rust/Tauri 저장 계층이 Milkdown/ProseMirror 타입이나 렌더링 규칙을 알게 하지 마라.
+- CodeMirror는 기본 문서 surface가 아니라 명시적 `원문 편집` modal의 plain text Markdown source editor로만 사용하라.
 - Unsupported Markdown block, link/asset reference, code block, blockquote/callout은 data loss 없이 안전한 표시와 `원문에서 편집` fallback을 제공하라.
 
 ## 2. Architecture Rules
@@ -49,6 +50,22 @@
 - 플랫폼별 UI에서 도메인 규칙을 다시 구현하지 마라.
 - 플랫폼 capability 차이는 명시적 capability object 또는 policy object로 표현하라.
 - 문서 현재 조회와 문서 이력 조회는 별도 유스케이스와 query path로 분리하라.
+- 전역 Graph의 document node는 current document catalog를 authority로 사용하고 relation edge는 current Graph projection을 authority로 사용하라.
+- stale projection이나 남아 있는 version pointer만으로 삭제 문서를 전역 Graph에 다시 노출하지 마라.
+- current 문서 완전 삭제는 expected current version guard, current projection 삭제, `DocumentDeleted` fan-out과 current pointer 삭제를 명시적 순서로 수행하라.
+- current projection이 제거된 문서를 남은 pointer나 version snapshot만으로 current 조회에 다시 노출하지 마라.
+- 완전 삭제 중 fan-out 또는 pointer 정리가 실패하면 `RecoveryRequired`를 반환하고 같은 expected version 재시도로 남은 단계를 idempotent하게 완료하라.
+- current 문서 삭제에서 version history와 공유 asset 원본을 함께 삭제하지 마라.
+- current 문서 삭제 UI는 저장 완료 상태와 exact expected version에서만 활성화하고, 제목 기반 확인 뒤 command를 실행하라. 성공 전에 열린 문서, route selection, Local Graph center를 지우지 마라.
+- current 문서 삭제 성공 후 빈 Document route, root-owned 문서 목록과 Graph refresh를 동기화하고, 실패 시 현재 문서와 selection을 보존한 채 재시도 가능 여부만 사용자에게 표시하라.
+- 고아 문서는 살아 있는 edge가 없는 current document로 판정하라. UI에서 path, 내부 ID, 본문 또는 현재 page 일부만으로 고아 여부를 추정하지 마라.
+- `existing documents only`는 current storage에 없는 document node와 unresolved node를 제거하고, 제거된 node를 가리키는 edge를 함께 제거하라.
+- Graph 태그는 current document의 canonical Markdown source를 parser port로 해석한 bounded metadata만 사용하라. UI DOM, 렌더링 문자열, path, 내부 ID 또는 stale projection에서 태그를 추정하지 마라.
+- inline Graph 태그는 소문자 정규화, 문서 순서 중복 제거, 최대 64개, 태그당 96자 계약을 유지하고 code block, inline code, Markdown link와 숫자 전용 값을 제외하라.
+- Graph visual filter와 group query는 같은 pure safe-query parser와 matcher를 사용하라. `tag:<태그>`는 exact 및 하위 태그만 일치시키고 malformed query는 fail-closed 하라.
+- Graph의 `태그 노드` mode preference는 기본 비활성으로 유지하라. 활성화 시 current Markdown tag metadata를 presentation adapter에서만 중복 제거된 `#태그` 비탐색 노드와 document-tag relation으로 확장하고 canonical Graph projection, document count와 candidate count를 변경하지 마라.
+- Graph의 label fade는 bounded preference를 renderer의 zoom-aware 화면 크기 threshold로 변환하라. camera 또는 label appearance 변경으로 topology나 layout generation을 바꾸지 말고 중심, 선택, 이웃 강조와 pin label을 일반 fade로 숨기지 마라.
+- Graph force percentage는 하나의 pure bounded mapper로 gravity, repulsion, edge attraction, convergence와 seed distance에 변환하라. link distance를 초기 위치에만 반영하지 말고 같은 link strength에서 거리가 커질수록 attraction이 낮아지게 하며 invalid 묶음은 전체 기본값으로 fail closed 하라.
 - 문서 첨부 등록, 문서-asset 연결, 연결 해제와 asset 원본 삭제를 서로 다른 유스케이스로 분리하라.
 - 문서 diff는 현재 대 특정 version과 특정 version 대 특정 version 입력을 명시적으로 구분하라.
 - 문서 줄 diff는 검증된 sequence diff 구현을 사용하고, 한 줄 삽입 때문에 이후 동일한 모든 줄을 삭제/추가로 오인하지 마라.
@@ -516,6 +533,12 @@ TDD 사이클:
 - 플랫폼 capability 차이가 명시적으로 문서화되고 테스트되는지 확인하라.
 - 플랫폼별 로그, crash report, error report에 민감 정보가 포함되지 않는지 확인하라.
 - 현재 문서 조회와 이력 조회가 분리되어 있는지 확인하라.
+- 전역 Graph가 current document catalog와 current relation projection을 결합하고 stale/deleted projection 문서를 제외하는지 확인하라.
+- current 삭제 conflict가 write 없이 실패하고, 성공 후 재시작 current 조회가 not-found이며 history가 보존되는지 확인하라.
+- current 삭제 fan-out 실패가 성공으로 보고되지 않고 같은 요청 재시도로 projection event와 pointer 정리를 완료하는지 확인하라.
+- 고아 문서와 existing-only 필터의 candidate/filtered count가 backend snapshot 기준인지 확인하라.
+- Global과 Local Graph가 같은 current Markdown parser의 bounded tag metadata를 사용하고 transport가 malformed tags를 fail-closed 하는지 확인하라.
+- Graph visual filter와 group priority가 같은 safe matcher를 사용하고 identity, path, body를 검색하지 않는지 확인하라.
 - 문서 diff와 restore preview/command가 별도 유스케이스이며 명시적 입력과 출력을 가지는지 확인하라.
 - restore command가 expected current version을 검증하고 새 version을 append하는지 확인하라.
 - 복원 conflict가 어떤 write도 수행하지 않고, 중간 저장 실패가 current를 보존한 채 idempotent `RecoveryRequired` operation으로 남는지 확인하라.
@@ -550,6 +573,10 @@ TDD 사이클:
 - 플랫폼별 파일 경로, 보안 저장소, 알림, 네트워크 상태를 유스케이스에서 직접 접근하지 마라.
 - 특정 플랫폼에서만 동작하는 숨겨진 비즈니스 규칙을 만들지 마라.
 - 현재 문서 조회에서 이력 저장소 전체를 스캔하지 마라.
+- current projection이 없는 문서를 version pointer 또는 과거 snapshot만으로 current 조회에 반환하지 마라.
+- current 문서 삭제 command에서 history나 공유 asset 원본을 암묵적으로 purge하지 마라.
+- 전역 Graph의 삭제/고아 여부를 UI, 최근 문서 목록, version pointer 또는 page 일부로 추정하지 마라.
+- Graph 태그를 UI DOM, title/path/internal ID, URL fragment, code block 또는 stale projection에서 추정하지 마라.
 - 이력 조회 기능이 현재 문서 조회 경로를 느리게 만들게 하지 마라.
 - 과거 version snapshot을 덮어쓰거나 삭제하는 방식으로 문서를 복원하지 마라.
 - restore preview 없이 즉시 current를 변경하지 마라.

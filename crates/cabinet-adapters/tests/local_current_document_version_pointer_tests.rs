@@ -5,7 +5,8 @@ use cabinet_domain::document::DocumentId;
 use cabinet_domain::version::VersionId;
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::current_document_version::{
-    CurrentDocumentVersionPointerError, CurrentDocumentVersionPointerPort,
+    CurrentDocumentVersionPointerDeletionPort, CurrentDocumentVersionPointerError,
+    CurrentDocumentVersionPointerPort,
 };
 
 #[test]
@@ -80,6 +81,41 @@ fn local_pointer_rejects_wrong_expected_without_mutation() {
             .expect("version")
             .as_str(),
         "v1"
+    );
+}
+
+#[test]
+fn local_pointer_compare_and_delete_requires_matching_version_and_persists_absence() {
+    let root = temp_root("delete");
+    let workspace = workspace("workspace-1");
+    let document = document("doc-1");
+    let mut pointer = LocalCurrentDocumentVersionPointer::new(root.clone());
+    pointer
+        .compare_and_set_current_version(&workspace, &document, None, version("v1"))
+        .expect("initial");
+
+    let conflict = pointer
+        .compare_and_delete_current_version(&workspace, &document, &version("stale"))
+        .expect_err("stale delete conflicts");
+    assert_eq!(conflict, CurrentDocumentVersionPointerError::Conflict);
+    assert_eq!(
+        pointer
+            .load_current_version(&workspace, &document)
+            .expect("preserved")
+            .expect("version")
+            .as_str(),
+        "v1"
+    );
+
+    pointer
+        .compare_and_delete_current_version(&workspace, &document, &version("v1"))
+        .expect("delete pointer");
+    let restarted = LocalCurrentDocumentVersionPointer::new(root);
+    assert_eq!(
+        restarted
+            .load_current_version(&workspace, &document)
+            .expect("restart"),
+        None
     );
 }
 

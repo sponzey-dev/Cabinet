@@ -139,7 +139,7 @@ node --experimental-strip-types --test apps/desktop/tests/*.ts
 
 ## Local Task Archive
 
-현재 로컬 `.tasks`에는 활성 `.tasks/plan.md`가 없다. 확인된 archive는 `.tasks/phase001`, `.tasks/phase002`, `.tasks/phase003`, `.tasks/phase004`, `.tasks/phase_mvp`다. 이 archive는 과거 작업 기록이며 새 source fingerprint의 완료 증거가 아니다.
+현재 로컬 `.tasks/plan.md`는 Milkdown core 전환 완료 이후 Crepe-backed Milkdown 기본 문서 surface 적용 계획을 기록한다. 확인된 phase archive와 task 문서는 과거 작업 기록이며 새 source fingerprint의 완료 증거가 아니다.
 
 `.tasks/phase004`는 Penpot `20260721` UI fidelity 구현 결과를 보관한다. 해당 archive의 `task040`부터 `task044`는 다음 검증 기록을 포함한다.
 
@@ -150,14 +150,21 @@ node --experimental-strip-types --test apps/desktop/tests/*.ts
 - shared shell과 주요 route render/interaction regression 통과: 211 tests
 - selected native runtime/boundary tests 통과: 63 tests
 
-위 결과는 현재 제품 상태를 이해하는 근거로 사용한다. 단, 전체 workspace exhaustive `cargo test`는 해당 최종 검증에서 실행하지 않았으므로 새 release gate 직전에는 별도 실행한다.
+위 결과는 현재 제품 상태를 이해하는 근거로 사용한다. 현재 Crepe 전환 source fingerprint에서는 desktop asset build와 693개 desktop TypeScript regression이 확인되었다. 이전 Milkdown 전환 source fingerprint에서는 9개 Rust document diff selected test와 clean `5173` port desktop launch path가 확인되었다. 단, 전체 workspace exhaustive `cargo test --workspace --locked --offline`는 현재 셸의 120초 제한 안에 완료되지 않았으므로 새 release gate 직전에는 장기 실행 가능한 환경에서 별도 실행한다.
+
+현재 Crepe 전환 source fingerprint에서는 다음 검증을 완료했다.
+
+- `node scripts/build_desktop_assets.mjs` 통과
+- `node --experimental-strip-types --test apps/desktop/tests/*.ts` 693개 통과
+- `cargo test -p cabinet-usecases --test document_diff_tests --locked --offline` 9개 통과
+- clean `5173` port에서 `scripts/run_desktop_app.sh`가 desktop asset build와 Tauri desktop launch 단계에 도달
 
 현재 완료 증거로 인정하려면 같은 source fingerprint에서 다음을 다시 실행하고 결과를 남겨야 한다.
 
-- `cargo test --workspace`
+- `cargo test --workspace --locked --offline`
 - `node --experimental-strip-types --test apps/desktop/tests/*.ts`
 - 실제 `scripts/run_desktop_app.sh` 실행 뒤 Home, Document, Graph, Canvas, Assets, Backup route smoke
-- 문서 저장, 제목 변경, 첨부 연결/해제, Graph/Canvas projection, backup/restore, 앱 재시작 readback 확인
+- Milkdown 기본 surface에서 문서 저장, 제목 변경, `원문 편집` modal 실시간 sync, 첨부 연결/해제, Graph/Canvas projection, backup/restore, 앱 재시작 readback 확인
 - 검색/조회 p95 300ms 목표 측정
 - Product/Field Debug/Development Log와 민감 정보 비노출 확인
 
@@ -165,6 +172,7 @@ node --experimental-strip-types --test apps/desktop/tests/*.ts
 
 - 공통 앱 셸, `ko-KR` 사용자 표현, 내부 ID 비노출과 visible action 연결을 통합했다.
 - 문서 제목의 단일 원천을 Markdown 첫 줄로 고정하고 create command와 문서 UI의 별도 title 입력을 제거했다.
+- 문서 기본 editor를 Crepe-backed Milkdown WYSIWYG/Live Preview 단일 surface로 전환하고, CodeMirror를 `원문 편집` modal의 raw Markdown source editor로 유지했다.
 - 생성, 수정, 복원, durable readback, projection 처리와 재시작 후 Canvas 표시 제목을 Rust와 desktop 통합 테스트로 검증했다.
 - macOS Tauri debug/no-sign 앱 번들 빌드를 완료했다.
 - 문서 첨부, version diff와 비파괴 restore의 세부 안전 계약을 `PROJECT.md`, `AGENTS.md`와 `ROADMAP.md`에 동기화했다.
@@ -191,7 +199,7 @@ workspace/component 범위와 만료 시간이 있는 명시적 session에서만
 - 현재 package evidence는 macOS debug/no-sign 앱을 사용한다. 배포용 서명, notarization, 업데이트 채널과 installer UX는 별도 release hardening 범위다.
 - Windows/Linux package와 native UI는 인증하지 않았다.
 - Markdown table은 preview에서 grid로 렌더링되며 CodeMirror source 자체가 WYSIWYG table widget으로 변환되지는 않는다.
-- 현재 편집기는 Obsidian Live Preview가 아니다. source/split/preview 방식이 현재 릴리스 범위이며, inline preview와 WYSIWYG형 block/widget 편집은 후속 editor milestone이다.
+- 현재 편집기는 Crepe-backed Milkdown WYSIWYG/Live Preview 단일 문서 surface와 CodeMirror 기반 `원문 편집` modal을 제공한다. 저장 canonical form은 Markdown source이며, Milkdown/ProseMirror internal state를 저장하지 않는다.
 - 문서 제목은 별도 필드가 아니다. 제목을 바꾸려면 Markdown 본문의 첫 번째 줄을 수정하고 저장해야 한다.
 - native attachment preview는 허용된 형식과 크기로 제한된다. OCR, 대용량 media transcoding과 모든 파일 형식 preview는 제공하지 않는다.
 - Web preview는 데스크톱 UI 개발용이며 로컬 설치 앱의 저장소를 대체하지 않는다.

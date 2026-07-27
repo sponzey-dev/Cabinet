@@ -80,6 +80,23 @@ fn projects_committed_revision_with_title_derived_from_first_markdown_line() {
     );
     assert_eq!(projection.record().path().as_str(), "notes/document.md");
     assert_eq!(projection.record().body().as_str(), "# 변경된 제목\n\n본문");
+    assert_eq!(projection.record().created_at_epoch_ms(), None);
+}
+
+#[test]
+fn projects_creation_time_only_from_first_revision() {
+    let record = version_record("version-1", Some(1), "제목\n본문");
+    let mut writer =
+        FakeProjectionWriter::returning(CurrentDocumentRevisionProjectionOutcome::Applied);
+
+    ProjectCurrentDocumentRevisionUsecase::new()
+        .execute(
+            ProjectCurrentDocumentRevisionInput::new("workspace-1", "document.md", record),
+            &mut writer,
+        )
+        .unwrap();
+
+    assert_eq!(writer.writes[0].1.record().created_at_epoch_ms(), Some(100));
 }
 
 #[test]
@@ -198,6 +215,7 @@ fn version_record(version_id: &str, revision: Option<u64>, body: &str) -> Versio
             .with_revision_number(DocumentRevisionNumber::new(revision).unwrap())
             .unwrap();
     }
+    entry = entry.with_created_at_epoch_ms(100).unwrap();
     let snapshot = VersionSnapshot::with_attachment_state(
         document_id,
         snapshot_ref,

@@ -79,6 +79,49 @@ test("authoring transport maps create current and revision save to tagged native
   });
 });
 
+test("authoring transport maps guarded delete and runs projection synchronization", async () => {
+  const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
+  const transport = createTauriDocumentAuthoringTransport(async (command, args) => {
+    calls.push({ command, args });
+    if (command === "run_desktop_projection_worker") return { ok: true };
+    return {
+      ok: true,
+      retryable: false,
+      repairRequired: false,
+      data: {
+        kind: "deleted",
+        documentId: "doc-1",
+        currentVersionId: "v1",
+      },
+    };
+  });
+
+  const result = await transport(deleteEnvelope());
+
+  assert.deepEqual(result, {
+    ok: true,
+    data: {
+      workspaceId: "workspace-1",
+      documentId: "doc-1",
+      deletedVersionId: "v1",
+    },
+  });
+  assert.deepEqual(calls, [
+    {
+      command: "execute_desktop_document_mutation",
+      args: {
+        request: {
+          kind: "delete",
+          workspaceId: "workspace-1",
+          documentId: "doc-1",
+          expectedCurrentVersionId: "v1",
+        },
+      },
+    },
+    { command: "run_desktop_projection_worker", args: undefined },
+  ]);
+});
+
 test("authoring transport preserves safe native failure and rejects malformed response", async () => {
   const nativeFailure = createTauriDocumentAuthoringTransport(async () => ({
     ok: false,
@@ -382,6 +425,17 @@ function saveEnvelope(): LocalDesktopCommandEnvelope {
       revision: 7,
     },
   };
+}
+
+function deleteEnvelope(): LocalDesktopCommandEnvelope {
+  return {
+    commandName: "delete_document",
+    payload: {
+      workspaceId: "workspace-1",
+      documentId: "doc-1",
+      expectedVersionId: "v1",
+    },
+  } as LocalDesktopCommandEnvelope;
 }
 
 function historyEnvelope(): LocalDesktopCommandEnvelope {

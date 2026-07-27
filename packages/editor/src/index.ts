@@ -43,7 +43,7 @@ export interface EditorSaveCommand {
 
 export type MarkdownTableSourceAlignment = "left" | "center" | "right" | "default";
 
-export type MarkdownFormattingCommand = "heading" | "bold" | "italic" | "link" | "list" | "checklist" | "table";
+export type MarkdownFormattingCommand = "heading" | "bold" | "italic" | "link" | "wikilink" | "list" | "checklist" | "table";
 
 export interface InsertMarkdownTableInput {
   readonly headers: readonly string[];
@@ -626,6 +626,7 @@ export function createMarkdownFormattingOperation(command: MarkdownFormattingCom
     bold: "**굵은 텍스트**",
     italic: "_기울임 텍스트_",
     link: "[링크 텍스트](https://example.com)",
+    wikilink: "[[문서 제목]]",
     list: "- 목록 항목",
     checklist: "- [ ] 할 일",
   };

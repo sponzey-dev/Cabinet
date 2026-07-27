@@ -2,10 +2,11 @@ use cabinet_domain::asset::AssetId;
 use cabinet_domain::document::DocumentBody;
 use cabinet_domain::link::SourceRange;
 use cabinet_ports::markdown_parser::{
-    MarkdownHeading, MarkdownParser, MarkdownParserError, ParsedAssetReference, ParsedDocumentLink,
-    ParsedExternalLink, ParsedMarkdown, ParsedWikilink,
+    MAX_PARSED_MARKDOWN_TAGS, MarkdownHeading, MarkdownParser, MarkdownParserError, MarkdownTag,
+    ParsedAssetReference, ParsedDocumentLink, ParsedExternalLink, ParsedMarkdown, ParsedWikilink,
 };
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalMarkdownParser;
@@ -29,10 +30,83 @@ impl MarkdownParser for LocalMarkdownParser {
         let (wikilinks, asset_references) = parse_inline_references(source)?;
         let external_links = parse_external_links(source)?;
         let document_links = parse_document_links(source)?;
+        let tags = parse_tags(source);
         Ok(ParsedMarkdown::new(headings, wikilinks, asset_references)
             .with_external_links(external_links)
-            .with_document_links(document_links))
+            .with_document_links(document_links)
+            .with_tags(tags))
     }
+}
+
+fn parse_tags(source: &str) -> Vec<MarkdownTag> {
+    let mut tags = Vec::new();
+    let mut seen = HashSet::new();
+    let mut code_block_depth = 0_u8;
+    let mut link_depth = 0_u8;
+
+    for (event, range) in Parser::new(source).into_offset_iter() {
+        match event {
+            Event::Start(Tag::CodeBlock(_)) => {
+                code_block_depth = code_block_depth.saturating_add(1)
+            }
+            Event::End(TagEnd::CodeBlock) => code_block_depth = code_block_depth.saturating_sub(1),
+            Event::Start(Tag::Link { .. } | Tag::Image { .. }) => {
+                link_depth = link_depth.saturating_add(1)
+            }
+            Event::End(TagEnd::Link | TagEnd::Image) => link_depth = link_depth.saturating_sub(1),
+            Event::Text(_)
+                if code_block_depth == 0
+                    && link_depth == 0
+                    && tags.len() < MAX_PARSED_MARKDOWN_TAGS =>
+            {
+                let preceding = source[..range.start].chars().next_back();
+                for candidate in tag_candidates(&source[range], preceding) {
+                    let Ok(tag) = MarkdownTag::new(candidate) else {
+                        continue;
+                    };
+                    if seen.insert(tag.clone()) {
+                        tags.push(tag);
+                        if tags.len() == MAX_PARSED_MARKDOWN_TAGS {
+                            break;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    tags
+}
+
+fn tag_candidates(text: &str, preceding: Option<char>) -> impl Iterator<Item = &str> {
+    text.char_indices().filter_map(move |(offset, character)| {
+        let previous = if offset == 0 {
+            preceding
+        } else {
+            text[..offset].chars().next_back()
+        };
+        if character != '#' || !is_tag_boundary(previous) {
+            return None;
+        }
+        let value_start = offset + character.len_utf8();
+        let value = &text[value_start..];
+        let value_end = value
+            .char_indices()
+            .find_map(|(index, character)| (!is_tag_character(character)).then_some(index))
+            .unwrap_or(value.len());
+        (value_end > 0).then_some(&value[..value_end])
+    })
+}
+
+fn is_tag_boundary(previous: Option<char>) -> bool {
+    previous.is_none_or(|character| {
+        !(character.is_alphanumeric() || matches!(character, '_' | '-' | '/' | '\\' | '#'))
+    })
+}
+
+fn is_tag_character(character: char) -> bool {
+    character.is_alphanumeric() || matches!(character, '_' | '-' | '/')
 }
 
 fn parse_external_links(source: &str) -> Result<Vec<ParsedExternalLink>, MarkdownParserError> {

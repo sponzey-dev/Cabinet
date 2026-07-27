@@ -25,11 +25,14 @@ test("graph preference lifecycle defaults corrupt load and ignores stale workspa
 test("graph preference save keeps validated session data when persistence fails", () => {
   const loading = requestDesktopGraphPreferenceLoad(createDesktopGraphPreferenceSnapshot("workspace-1"));
   const ready = applyDesktopGraphPreferenceLoad(loading, loading.generation, "workspace-1", createDefaultDesktopGraphPreference());
-  const saving = requestDesktopGraphPreferenceSave(ready, { ...ready.preference, depth: 2 });
+  const saving = requestDesktopGraphPreferenceSave(ready, {
+    ...ready.preference,
+    local: { ...ready.preference.local, depth: 2 },
+  });
   assert.equal(saving.state, "Saving");
-  assert.equal(saving.preference.depth, 2);
+  assert.equal(saving.preference.local.depth, 2);
+  assert.equal(saving.preference.global.depth, 1);
   const failed = applyDesktopGraphPreferenceSaveFailure(saving, saving.generation, "workspace-1");
   assert.equal(failed.state, "SaveFailed");
-  assert.equal(failed.preference.depth, 2);
+  assert.equal(failed.preference.local.depth, 2);
 });
-

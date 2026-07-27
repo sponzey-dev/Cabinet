@@ -8,6 +8,14 @@ const native = readFileSync(new URL("../src-tauri/src/main.rs", import.meta.url)
 test("desktop composition loads graph preference once and saves only explicit graph filters", () => {
   assert.match(entry, /createTauriGraphPreferenceTransport\(bootstrapInvoke\)/);
   assert.match(entry, /graphPreferenceClient\.load\(homeQuery\.workspaceId\)/);
+  assert.match(
+    entry,
+    /const loaded = applyDesktopGraphPreferenceLoad[\s\S]*?void runGraphQuery\(\{[\s\S]*?\.\.\.graphQueryPatchFromPreference\(loaded\.preference, mode\)/,
+  );
+  assert.match(
+    entry,
+    /const defaulted = applyDesktopGraphPreferenceLoad[\s\S]*?void runGraphQuery\(\{[\s\S]*?\.\.\.graphQueryPatchFromPreference\(defaulted\.preference, mode\)/,
+  );
   assert.match(entry, /preferenceFromGraphQuery/);
   assert.match(entry, /graphPreferenceClient\.save/);
   assert.doesNotMatch(entry, /localStorage|sessionStorage/);
@@ -19,4 +27,3 @@ test("native graph preference commands are managed and registered at the Tauri b
   assert.match(native, /app\.manage\(DesktopGraphPreferenceRuntime::new\(app_data_dir\.clone\(\)\)\)/);
   assert.match(native, /get_desktop_graph_preference,[\s\S]*save_desktop_graph_preference/);
 });
-

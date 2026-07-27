@@ -27,6 +27,9 @@ use cabinet_adapters::durable_local_link_index::DurableLocalLinkIndex;
 use cabinet_adapters::durable_local_search_index::DurableLocalSearchIndex;
 use cabinet_adapters::durable_projection_repair_repository::DurableProjectionRepairRepository;
 use cabinet_adapters::durable_projection_work_repository::DurableProjectionWorkRepository;
+use cabinet_adapters::global_graph_continuation_token::{
+    GlobalGraphContinuationTokenCodec, GlobalGraphContinuationTokenError,
+};
 use cabinet_adapters::local_asset_availability_resolver::LocalAssetAvailabilityResolver;
 use cabinet_adapters::local_asset_external_opener::LocalAssetExternalOpener;
 use cabinet_adapters::local_asset_import_source::{
@@ -42,6 +45,7 @@ use cabinet_adapters::local_create_document_revision_runtime::{
     LOCAL_DOCUMENT_POINTER_ROOT, LOCAL_DOCUMENT_VERSION_ROOT, LocalCreateDocumentRevisionRuntime,
 };
 use cabinet_adapters::local_current_document_projection_catalog::LocalCurrentDocumentProjectionCatalog;
+use cabinet_adapters::local_current_document_revision_projection::LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT;
 use cabinet_adapters::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
 use cabinet_adapters::local_document_navigator_projection::LocalDocumentNavigatorProjectionStore;
 use cabinet_adapters::local_document_repository::LocalDocumentRepository;
@@ -52,6 +56,9 @@ use cabinet_adapters::local_restore_document_revision_runtime::LocalRestoreDocum
 use cabinet_adapters::local_restore_projection_recovery_runtime::LocalRestoreProjectionRecoveryRuntime;
 use cabinet_adapters::local_update_document_revision_runtime::LocalUpdateDocumentRevisionRuntime;
 use cabinet_adapters::local_version_store::LocalVersionStore;
+use cabinet_adapters::local_workspace_graph_snapshot::{
+    DurableWorkspaceGraphRevisionSource, LocalWorkspaceGraphSnapshotAdapter,
+};
 use cabinet_adapters::local_workspace_home_projection::LocalWorkspaceHomeProjectionStore;
 use cabinet_adapters::local_workspace_home_query::LocalWorkspaceHomeQueryStore;
 use cabinet_adapters::local_workspace_reopener::LocalWorkspaceReopener;
@@ -98,10 +105,13 @@ use cabinet_ports::asset_import_source::AssetImportSource;
 use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
 use cabinet_ports::backup_restore::BackupRestoreStore;
 use cabinet_ports::canvas_graph_projection::CanvasGraphRelationProjectionError;
-use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
+use cabinet_ports::current_document_version::{
+    CurrentDocumentVersionPointerDeletionPort, CurrentDocumentVersionPointerPort,
+};
 use cabinet_ports::document_repository::DocumentRepository;
 use cabinet_ports::document_title_reader::DocumentTitleReader;
 use cabinet_ports::imported_asset_document_link::ImportedAssetDocumentLinkPort;
+use cabinet_ports::markdown_parser::MarkdownParser;
 use cabinet_ports::projection_repair::ProjectionRepairRepository;
 use cabinet_ports::projection_work::ProjectionWorkRepository;
 use cabinet_ports::version_store::{HistoryPage, VersionStore, VersionStoreError};
@@ -130,6 +140,10 @@ use cabinet_usecases::authoritative_document_diff::{
 use cabinet_usecases::authoritative_document_query::{
     GetAuthoritativeDocumentRevisionError, GetAuthoritativeDocumentRevisionInput,
     GetAuthoritativeDocumentRevisionUsecase,
+};
+use cabinet_usecases::authoritative_global_graph::{
+    GetAuthoritativeGlobalGraphError, GetAuthoritativeGlobalGraphInput,
+    GetAuthoritativeGlobalGraphOutput, GetAuthoritativeGlobalGraphUsecase,
 };
 use cabinet_usecases::authoritative_restore_preview::{
     PreviewAuthoritativeDocumentRestoreError, PreviewAuthoritativeDocumentRestoreInput,
@@ -199,10 +213,10 @@ use cabinet_usecases::create_document_revision::{
     CreateDocumentRevisionError, CreateDocumentRevisionInput,
 };
 use cabinet_usecases::document::{
-    CreateDocumentProductEvent, DocumentChangeEvent, DocumentChangeEventPublisher,
-    DocumentProductLogger, GetDocumentHistoryInput, GetDocumentHistoryUsecase,
-    GetDocumentVersionInput, GetDocumentVersionUsecase, LineDiff, LineDiffKind,
-    RenameDocumentInput, RenameDocumentUsecase,
+    CreateDocumentProductEvent, DeleteDocumentError, DeleteDocumentInput, DeleteDocumentUsecase,
+    DocumentChangeEvent, DocumentChangeEventPublisher, DocumentProductLogger,
+    GetDocumentHistoryInput, GetDocumentHistoryUsecase, GetDocumentVersionInput,
+    GetDocumentVersionUsecase, LineDiff, LineDiffKind, RenameDocumentInput, RenameDocumentUsecase,
 };
 use cabinet_usecases::document_diff::{
     DiffComputation as AuthoritativeDiffComputation,
@@ -219,9 +233,6 @@ use cabinet_usecases::document_diff_operation::{
     StartDocumentDiffOperationInput, StartDocumentDiffOperationUsecase,
 };
 use cabinet_usecases::document_link_catalog_projection::ApplyDocumentLinkCatalogChangeUsecase;
-use cabinet_usecases::global_graph::{
-    GetGlobalKnowledgeGraphError, GetGlobalKnowledgeGraphInput, GetGlobalKnowledgeGraphUsecase,
-};
 use cabinet_usecases::graph::{
     GetLocalKnowledgeGraphError, GetLocalKnowledgeGraphInput, GetLocalKnowledgeGraphUsecase,
     LocalGraphDirection,
@@ -299,6 +310,7 @@ pub enum PackagedUiSmokeStage {
     UpgradeVerification,
     RestartVerification,
     VisualEvidence,
+    ScaleEvidence,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -335,6 +347,136 @@ impl Default for PackagedUiSmokeMode {
     fn default() -> Self {
         Self::disabled()
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackagedTopologyScaleIdentityResponse {
+    pub enabled: bool,
+    pub source_fingerprint: Option<String>,
+    pub app_fingerprint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackagedTopologyScaleIdentity {
+    source_fingerprint: Option<String>,
+    app_fingerprint: Option<String>,
+}
+
+impl PackagedTopologyScaleIdentity {
+    pub const fn disabled() -> Self {
+        Self {
+            source_fingerprint: None,
+            app_fingerprint: None,
+        }
+    }
+
+    pub fn enabled(
+        source_fingerprint: String,
+        app_fingerprint: String,
+    ) -> Result<Self, &'static str> {
+        if !is_lowercase_sha256(&source_fingerprint) || !is_lowercase_sha256(&app_fingerprint) {
+            return Err("PACKAGED_TOPOLOGY_SCALE_FINGERPRINT_INVALID");
+        }
+        Ok(Self {
+            source_fingerprint: Some(source_fingerprint),
+            app_fingerprint: Some(app_fingerprint),
+        })
+    }
+
+    pub fn public_response(&self) -> PackagedTopologyScaleIdentityResponse {
+        PackagedTopologyScaleIdentityResponse {
+            enabled: self.source_fingerprint.is_some() && self.app_fingerprint.is_some(),
+            source_fingerprint: self.source_fingerprint.clone(),
+            app_fingerprint: self.app_fingerprint.clone(),
+        }
+    }
+}
+
+impl Default for PackagedTopologyScaleIdentity {
+    fn default() -> Self {
+        Self::disabled()
+    }
+}
+
+fn is_lowercase_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackagedTopologyScaleCompletionRequest {
+    pub marker: String,
+    pub source_fingerprint: String,
+    pub app_fingerprint: String,
+    pub profile_count: u32,
+    pub finding_ids: Vec<String>,
+}
+
+pub fn validate_packaged_topology_scale_completion(
+    mode: PackagedUiSmokeMode,
+    identity: &PackagedTopologyScaleIdentity,
+    request: &PackagedTopologyScaleCompletionRequest,
+) -> Result<(), &'static str> {
+    if mode.stage() != Some(PackagedUiSmokeStage::ScaleEvidence) {
+        return Err("PACKAGED_TOPOLOGY_SCALE_STAGE_MISMATCH");
+    }
+    let expected = identity.public_response();
+    let (Some(source_fingerprint), Some(app_fingerprint)) =
+        (expected.source_fingerprint, expected.app_fingerprint)
+    else {
+        return Err("PACKAGED_TOPOLOGY_SCALE_IDENTITY_MISSING");
+    };
+    if request.source_fingerprint != source_fingerprint
+        || request.app_fingerprint != app_fingerprint
+    {
+        return Err("PACKAGED_TOPOLOGY_SCALE_FINGERPRINT_MISMATCH");
+    }
+    if request.finding_ids.iter().any(|finding| {
+        finding.is_empty()
+            || finding.len() > 80
+            || !finding
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    }) {
+        return Err("PACKAGED_TOPOLOGY_SCALE_FINDING_INVALID");
+    }
+    if request.profile_count != 3 {
+        return Err("PACKAGED_TOPOLOGY_SCALE_PROFILE_INCOMPLETE");
+    }
+    if request.marker != "topology_scale_budget=passed" || !request.finding_ids.is_empty() {
+        return Err("PACKAGED_TOPOLOGY_SCALE_BUDGET_FAILED");
+    }
+    Ok(())
+}
+
+pub trait PackagedTopologyScaleMemoryProvider {
+    fn resident_bytes(&self) -> Result<u64, ()>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackagedTopologyScaleMemoryResponse {
+    pub resident_bytes: u64,
+}
+
+pub fn read_packaged_topology_scale_memory(
+    mode: PackagedUiSmokeMode,
+    provider: &impl PackagedTopologyScaleMemoryProvider,
+) -> Result<PackagedTopologyScaleMemoryResponse, &'static str> {
+    if mode.stage() != Some(PackagedUiSmokeStage::ScaleEvidence) {
+        return Err("PACKAGED_TOPOLOGY_SCALE_MEMORY_STAGE_MISMATCH");
+    }
+    let resident_bytes = provider
+        .resident_bytes()
+        .map_err(|_| "PACKAGED_TOPOLOGY_SCALE_MEMORY_UNAVAILABLE")?;
+    if resident_bytes == 0 {
+        return Err("PACKAGED_TOPOLOGY_SCALE_MEMORY_INVALID");
+    }
+    Ok(PackagedTopologyScaleMemoryResponse { resident_bytes })
 }
 
 #[derive(Debug, Clone)]
@@ -1134,12 +1276,6 @@ impl DesktopCanvasRuntime {
                 node_limit,
                 edge_limit,
             } => {
-                if let Err(error) = GetCanvasRecordUsecase::new().execute(
-                    GetCanvasRecordInput::new(&workspace_id, &canvas_id),
-                    &repository,
-                ) {
-                    return DesktopCanvasResponse::failure(CanvasRuntimeError::Lifecycle(error));
-                }
                 return match GetCanvasViewportUsecase::new().execute(
                     GetCanvasViewportInput::new(
                         &workspace_id,
@@ -2819,6 +2955,9 @@ pub struct DesktopDocumentMutationRuntime {
 struct DesktopDocumentMutationState {
     create: LocalCreateDocumentRevisionRuntime,
     update: LocalUpdateDocumentRevisionRuntime,
+    delete_documents: LocalDocumentRepository,
+    delete_pointer: LocalCurrentDocumentVersionPointer,
+    delete_logger: DesktopDocumentProductLogSink,
     events: DesktopDocumentChangeSink,
 }
 
@@ -2830,6 +2969,14 @@ impl DesktopDocumentMutationRuntime {
             state: Mutex::new(DesktopDocumentMutationState {
                 create: LocalCreateDocumentRevisionRuntime::new(app_data_root.clone(), body_policy),
                 update: LocalUpdateDocumentRevisionRuntime::new(app_data_root.clone(), body_policy),
+                delete_documents: LocalDocumentRepository::with_body_policy(
+                    app_data_root.join(LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT),
+                    body_policy,
+                ),
+                delete_pointer: LocalCurrentDocumentVersionPointer::new(
+                    app_data_root.join(LOCAL_DOCUMENT_POINTER_ROOT),
+                ),
+                delete_logger: DesktopDocumentProductLogSink::default(),
                 events: DesktopDocumentChangeSink::with_authoritative_body_policy(
                     app_data_root,
                     body_policy,
@@ -2930,6 +3077,16 @@ impl DesktopDocumentMutationRuntime {
                 }
                 Err(error) => map_update_revision_error(error),
             },
+            DesktopDocumentMutationRequestDto::Delete {
+                workspace_id,
+                document_id,
+                expected_current_version_id,
+            } => delete_current_document(
+                &mut state,
+                &workspace_id,
+                &document_id,
+                &expected_current_version_id,
+            ),
         }
     }
 }
@@ -2958,6 +3115,183 @@ pub enum DesktopDocumentMutationRequestDto {
         author: String,
         summary: String,
     },
+    Delete {
+        workspace_id: String,
+        document_id: String,
+        expected_current_version_id: String,
+    },
+}
+
+fn delete_current_document(
+    state: &mut DesktopDocumentMutationState,
+    workspace_id: &str,
+    document_id: &str,
+    expected_current_version_id: &str,
+) -> DesktopDocumentAuthoringCommandResponse {
+    let Ok(workspace) = WorkspaceId::new(workspace_id) else {
+        return DesktopDocumentAuthoringCommandResponse::revision_failure(
+            "DOCUMENT_REVISION_INVALID_INPUT",
+            false,
+            false,
+        );
+    };
+    let Ok(document) = DocumentId::new(document_id) else {
+        return DesktopDocumentAuthoringCommandResponse::revision_failure(
+            "DOCUMENT_REVISION_INVALID_INPUT",
+            false,
+            false,
+        );
+    };
+    let Ok(expected) = VersionId::new(expected_current_version_id) else {
+        return DesktopDocumentAuthoringCommandResponse::revision_failure(
+            "DOCUMENT_REVISION_INVALID_INPUT",
+            false,
+            false,
+        );
+    };
+    let current_pointer = match state
+        .delete_pointer
+        .load_current_version(&workspace, &document)
+    {
+        Ok(pointer) => pointer,
+        Err(_) => {
+            return DesktopDocumentAuthoringCommandResponse::revision_failure(
+                "DOCUMENT_REVISION_STORAGE_UNAVAILABLE",
+                true,
+                false,
+            );
+        }
+    };
+    match current_pointer.as_ref() {
+        Some(current) if current != &expected => {
+            return DesktopDocumentAuthoringCommandResponse::revision_failure(
+                "DOCUMENT_REVISION_CONFLICT",
+                false,
+                false,
+            );
+        }
+        None => {
+            let current = state
+                .delete_documents
+                .get_current_by_id(&workspace, &document);
+            return match current {
+                Ok(None) => DesktopDocumentAuthoringCommandResponse::success_data(
+                    DesktopDocumentAuthoringDataDto::without_content(
+                        "deleted",
+                        document_id.to_string(),
+                        expected_current_version_id.to_string(),
+                    ),
+                ),
+                Ok(Some(_)) => DesktopDocumentAuthoringCommandResponse::revision_failure(
+                    "DOCUMENT_REVISION_RECOVERY_REQUIRED",
+                    true,
+                    true,
+                ),
+                Err(_) => DesktopDocumentAuthoringCommandResponse::revision_failure(
+                    "DOCUMENT_REVISION_STORAGE_UNAVAILABLE",
+                    true,
+                    false,
+                ),
+            };
+        }
+        Some(_) => {}
+    }
+
+    let current_exists = match state
+        .delete_documents
+        .get_current_by_id(&workspace, &document)
+    {
+        Ok(current) => current.is_some(),
+        Err(_) => {
+            return DesktopDocumentAuthoringCommandResponse::revision_failure(
+                "DOCUMENT_REVISION_STORAGE_UNAVAILABLE",
+                true,
+                false,
+            );
+        }
+    };
+    if current_exists {
+        let result = DeleteDocumentUsecase::new().execute(
+            DeleteDocumentInput::new(workspace_id, document_id, expected_current_version_id),
+            &mut state.delete_documents,
+            &mut state.events,
+            &mut state.delete_logger,
+        );
+        if let Err(error) = result {
+            return map_delete_revision_error(error);
+        }
+    } else if state
+        .events
+        .publish_checked(DocumentChangeEvent::DocumentDeleted {
+            workspace_id: workspace_id.to_string(),
+            document_id: document_id.to_string(),
+            version_id: expected_current_version_id.to_string(),
+        })
+        .is_err()
+    {
+        return DesktopDocumentAuthoringCommandResponse::revision_failure(
+            "DOCUMENT_REVISION_RECOVERY_REQUIRED",
+            true,
+            true,
+        );
+    }
+    if state.events.last_error_code.is_some() {
+        return DesktopDocumentAuthoringCommandResponse::revision_failure(
+            "DOCUMENT_REVISION_RECOVERY_REQUIRED",
+            true,
+            true,
+        );
+    }
+    match state
+        .delete_pointer
+        .compare_and_delete_current_version(&workspace, &document, &expected)
+    {
+        Ok(()) => DesktopDocumentAuthoringCommandResponse::success_data(
+            DesktopDocumentAuthoringDataDto::without_content(
+                "deleted",
+                document_id.to_string(),
+                expected_current_version_id.to_string(),
+            ),
+        ),
+        Err(
+            cabinet_ports::current_document_version::CurrentDocumentVersionPointerError::Conflict,
+        ) => DesktopDocumentAuthoringCommandResponse::revision_failure(
+            "DOCUMENT_REVISION_CONFLICT",
+            false,
+            false,
+        ),
+        Err(_) => DesktopDocumentAuthoringCommandResponse::revision_failure(
+            "DOCUMENT_REVISION_RECOVERY_REQUIRED",
+            true,
+            true,
+        ),
+    }
+}
+
+fn map_delete_revision_error(
+    error: DeleteDocumentError,
+) -> DesktopDocumentAuthoringCommandResponse {
+    match error {
+        DeleteDocumentError::InvalidDocumentInput => {
+            DesktopDocumentAuthoringCommandResponse::revision_failure(
+                "DOCUMENT_REVISION_INVALID_INPUT",
+                false,
+                false,
+            )
+        }
+        DeleteDocumentError::NotFound => DesktopDocumentAuthoringCommandResponse::revision_failure(
+            "DOCUMENT_REVISION_NOT_FOUND",
+            false,
+            false,
+        ),
+        DeleteDocumentError::StorageUnavailable => {
+            DesktopDocumentAuthoringCommandResponse::revision_failure(
+                "DOCUMENT_REVISION_STORAGE_UNAVAILABLE",
+                true,
+                false,
+            )
+        }
+    }
 }
 
 fn map_create_revision_error(
@@ -3049,6 +3383,7 @@ fn map_update_revision_error(
 pub struct DesktopDocumentQueryRuntime {
     versions: LocalVersionStore,
     pointer: LocalCurrentDocumentVersionPointer,
+    current_documents: LocalDocumentRepository,
 }
 
 impl DesktopDocumentQueryRuntime {
@@ -3063,6 +3398,10 @@ impl DesktopDocumentQueryRuntime {
             pointer: LocalCurrentDocumentVersionPointer::new(
                 app_data_root.join(LOCAL_DOCUMENT_POINTER_ROOT),
             ),
+            current_documents: LocalDocumentRepository::with_body_policy(
+                app_data_root.join(LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT),
+                body_policy,
+            ),
         })
     }
 
@@ -3071,10 +3410,7 @@ impl DesktopDocumentQueryRuntime {
             DesktopDocumentQueryRequestDto::Current {
                 workspace_id,
                 document_id,
-            } => self.read_revision(
-                "current",
-                GetAuthoritativeDocumentRevisionInput::current(&workspace_id, &document_id),
-            ),
+            } => self.read_current_revision(&workspace_id, &document_id),
             DesktopDocumentQueryRequestDto::Version {
                 workspace_id,
                 document_id,
@@ -3126,6 +3462,44 @@ impl DesktopDocumentQueryRuntime {
                     }
                 },
             },
+        }
+    }
+
+    fn read_current_revision(
+        &self,
+        workspace_id: &str,
+        document_id: &str,
+    ) -> DesktopDocumentQueryResponse {
+        let Ok(workspace) = WorkspaceId::new(workspace_id) else {
+            return DesktopDocumentQueryResponse::failure(
+                "DOCUMENT_QUERY_INVALID_INPUT",
+                false,
+                false,
+            );
+        };
+        let Ok(document) = DocumentId::new(document_id) else {
+            return DesktopDocumentQueryResponse::failure(
+                "DOCUMENT_QUERY_INVALID_INPUT",
+                false,
+                false,
+            );
+        };
+        match self
+            .current_documents
+            .get_current_by_id(&workspace, &document)
+        {
+            Ok(Some(_)) => self.read_revision(
+                "current",
+                GetAuthoritativeDocumentRevisionInput::current(workspace_id, document_id),
+            ),
+            Ok(None) => {
+                DesktopDocumentQueryResponse::failure("DOCUMENT_QUERY_NOT_FOUND", false, false)
+            }
+            Err(_) => DesktopDocumentQueryResponse::failure(
+                "DOCUMENT_QUERY_STORAGE_UNAVAILABLE",
+                true,
+                false,
+            ),
         }
     }
 
@@ -5415,6 +5789,72 @@ impl DesktopAssetImportSelectionRuntime {
         DesktopAssetImportSelectionResponse::success(false, files)
     }
 
+    pub fn prepare_inline_image_import(
+        &self,
+        request: DesktopInlineImageAssetImportRequestDto,
+    ) -> Result<DesktopRevisionGuardedAssetImportRequestDto, DesktopAssetImportResponse> {
+        if request.workspace_id != self.local_workspace_id {
+            return Err(DesktopAssetImportResponse::failure(
+                "asset_import.workspace_scope_mismatch",
+                false,
+            ));
+        }
+        if !request.media_type.starts_with("image/") {
+            return Err(DesktopAssetImportResponse::failure(
+                "asset_import.unsupported_inline_image",
+                false,
+            ));
+        }
+        if request.file_name.trim().is_empty() || request.label.trim().is_empty() {
+            return Err(DesktopAssetImportResponse::failure(
+                "asset_import.invalid_inline_image",
+                false,
+            ));
+        }
+        let bytes = match BASE64.decode(request.data_base64.as_bytes()) {
+            Ok(value) if !value.is_empty() => value,
+            _ => {
+                return Err(DesktopAssetImportResponse::failure(
+                    "asset_import.invalid_inline_image",
+                    false,
+                ));
+            }
+        };
+        let handle = match self.next_inline_handle() {
+            Ok(value) => value,
+            Err(code) => return Err(DesktopAssetImportResponse::failure(code, true)),
+        };
+        {
+            let mut source = match self.source.lock() {
+                Ok(value) => value,
+                Err(_) => {
+                    return Err(DesktopAssetImportResponse::failure(
+                        "asset_import.runtime_unavailable",
+                        true,
+                    ));
+                }
+            };
+            if let Err(error) = source.register_inline_bytes(
+                handle.clone(),
+                &request.file_name,
+                &request.media_type,
+                bytes,
+            ) {
+                return Err(DesktopAssetImportResponse::failure(error.code(), false));
+            }
+        }
+        Ok(DesktopRevisionGuardedAssetImportRequestDto {
+            import: DesktopAssetImportRequestDto {
+                workspace_id: request.workspace_id,
+                document_id: request.document_id,
+                handle: handle.as_str().to_string(),
+                label: request.label,
+            },
+            attachment_operation_id: request.attachment_operation_id,
+            expected_current_version_token: request.expected_current_version_token,
+        })
+    }
+
     pub fn import(&self, request: DesktopAssetImportRequestDto) -> DesktopAssetImportResponse {
         let started = self.start(request.clone());
         match started.operation_id.as_deref() {
@@ -5685,6 +6125,18 @@ impl DesktopAssetImportSelectionRuntime {
             self.operation_prefix, *sequence
         ))
     }
+
+    fn next_inline_handle(&self) -> Result<AssetImportHandle, &'static str> {
+        let mut sequence = self
+            .next_handle
+            .lock()
+            .map_err(|_| "asset_import.runtime_unavailable")?;
+        *sequence = sequence
+            .checked_add(1)
+            .ok_or("asset_import.handle_exhausted")?;
+        AssetImportHandle::new(&format!("inline:{}", *sequence))
+            .map_err(|_| "asset_import.invalid_handle")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -5701,6 +6153,19 @@ pub struct DesktopAssetImportRequestDto {
 pub struct DesktopRevisionGuardedAssetImportRequestDto {
     #[serde(flatten)]
     pub import: DesktopAssetImportRequestDto,
+    pub attachment_operation_id: String,
+    pub expected_current_version_token: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopInlineImageAssetImportRequestDto {
+    pub workspace_id: String,
+    pub document_id: String,
+    pub file_name: String,
+    pub media_type: String,
+    pub data_base64: String,
+    pub label: String,
     pub attachment_operation_id: String,
     pub expected_current_version_token: String,
 }
@@ -7357,6 +7822,11 @@ type DesktopCompositeGraphProjectionStore = CompositeGraphProjectionStore<
     DurableLocalGraphProjectionStore,
     DurableCanvasGraphRelationProjectionStore,
 >;
+type DesktopWorkspaceGraphSnapshotAdapter = LocalWorkspaceGraphSnapshotAdapter<
+    LocalDocumentRepository,
+    DesktopCompositeGraphProjectionStore,
+    DurableWorkspaceGraphRevisionSource,
+>;
 
 const DESKTOP_CANVAS_GRAPH_SOURCE_LIMIT: usize = 256;
 
@@ -7369,7 +7839,7 @@ fn desktop_composite_graph_store(app_data_root: &Path) -> DesktopCompositeGraphP
     .expect("fixed desktop Canvas graph source policy must be valid")
 }
 
-const DESKTOP_GRAPH_PREFERENCE_SCHEMA_VERSION: u8 = 2;
+const DESKTOP_GRAPH_PREFERENCE_SCHEMA_VERSION: u8 = 5;
 const DESKTOP_GRAPH_PREFERENCE_ROOT: &str = "ui-settings/graph";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -7382,30 +7852,95 @@ pub struct DesktopGraphCameraPreferenceDto {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DesktopGraphPreferenceDto {
-    pub schema_version: u8,
+pub struct DesktopGraphGroupPreferenceDto {
+    pub id: String,
+    pub query: String,
+    pub color: String,
+    pub priority: u16,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopGraphDisplayPreferenceDto {
+    pub arrows: bool,
+    pub label_fade_percent: f64,
+    pub node_scale_percent: f64,
+    pub link_thickness_percent: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopGraphForcePreferenceDto {
+    pub center_strength_percent: f64,
+    pub repel_strength_percent: f64,
+    pub link_strength_percent: f64,
+    pub link_distance_percent: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopGraphModePreferenceDto {
     pub depth: u8,
     pub direction: String,
     pub include_unresolved: bool,
     pub include_assets: bool,
-    #[serde(default)]
     pub include_external: bool,
+    pub include_tags: bool,
+    pub show_orphans: bool,
+    pub existing_documents_only: bool,
     pub camera: DesktopGraphCameraPreferenceDto,
+    pub groups: Vec<DesktopGraphGroupPreferenceDto>,
+    pub display: DesktopGraphDisplayPreferenceDto,
+    pub forces: DesktopGraphForcePreferenceDto,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopGraphPreferenceDto {
+    pub schema_version: u8,
+    pub global: DesktopGraphModePreferenceDto,
+    pub local: DesktopGraphModePreferenceDto,
 }
 
 impl Default for DesktopGraphPreferenceDto {
     fn default() -> Self {
         Self {
             schema_version: DESKTOP_GRAPH_PREFERENCE_SCHEMA_VERSION,
+            global: DesktopGraphModePreferenceDto::default(),
+            local: DesktopGraphModePreferenceDto::default(),
+        }
+    }
+}
+
+impl Default for DesktopGraphModePreferenceDto {
+    fn default() -> Self {
+        Self {
             depth: 1,
             direction: "both".to_string(),
             include_unresolved: true,
             include_assets: true,
             include_external: false,
+            include_tags: false,
+            show_orphans: true,
+            existing_documents_only: true,
             camera: DesktopGraphCameraPreferenceDto {
                 center_x: 0.0,
                 center_y: 0.0,
                 zoom_percent: 100.0,
+            },
+            groups: Vec::new(),
+            display: DesktopGraphDisplayPreferenceDto {
+                arrows: true,
+                label_fade_percent: 100.0,
+                node_scale_percent: 100.0,
+                link_thickness_percent: 100.0,
+            },
+            forces: DesktopGraphForcePreferenceDto {
+                center_strength_percent: 100.0,
+                repel_strength_percent: 100.0,
+                link_strength_percent: 100.0,
+                link_distance_percent: 100.0,
             },
         }
     }
@@ -7414,7 +7949,14 @@ impl Default for DesktopGraphPreferenceDto {
 impl DesktopGraphPreferenceDto {
     fn is_valid(&self) -> bool {
         self.schema_version == DESKTOP_GRAPH_PREFERENCE_SCHEMA_VERSION
-            && matches!(self.depth, 1 | 2)
+            && self.global.is_valid()
+            && self.local.is_valid()
+    }
+}
+
+impl DesktopGraphModePreferenceDto {
+    fn is_valid(&self) -> bool {
+        matches!(self.depth, 1 | 2)
             && matches!(self.direction.as_str(), "incoming" | "outgoing" | "both")
             && self.camera.center_x.is_finite()
             && self.camera.center_x.abs() <= 1_000_000.0
@@ -7422,7 +7964,79 @@ impl DesktopGraphPreferenceDto {
             && self.camera.center_y.abs() <= 1_000_000.0
             && self.camera.zoom_percent.is_finite()
             && (25.0..=400.0).contains(&self.camera.zoom_percent)
+            && self.groups_are_valid()
+            && finite_in(self.display.label_fade_percent, 0.0, 200.0)
+            && finite_in(self.display.node_scale_percent, 50.0, 200.0)
+            && finite_in(self.display.link_thickness_percent, 25.0, 300.0)
+            && finite_in(self.forces.center_strength_percent, 0.0, 200.0)
+            && finite_in(self.forces.repel_strength_percent, 0.0, 200.0)
+            && finite_in(self.forces.link_strength_percent, 0.0, 200.0)
+            && finite_in(self.forces.link_distance_percent, 25.0, 300.0)
     }
+
+    fn groups_are_valid(&self) -> bool {
+        if self.groups.len() > 32 {
+            return false;
+        }
+        let mut priorities = std::collections::BTreeSet::new();
+        self.groups.iter().all(|group| {
+            let id_valid = !group.id.is_empty()
+                && group.id.len() <= 64
+                && group.id.bytes().enumerate().all(|(index, byte)| {
+                    byte.is_ascii_alphanumeric() || index > 0 && matches!(byte, b'_' | b'-')
+                });
+            id_valid
+                && !group.query.is_empty()
+                && group.query.len() <= 256
+                && matches!(
+                    group.color.as_str(),
+                    "teal" | "blue" | "amber" | "rose" | "gray" | "violet"
+                )
+                && group.priority <= 999
+                && priorities.insert(group.priority)
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyDesktopGraphPreferenceDto {
+    schema_version: u8,
+    depth: u8,
+    direction: String,
+    include_unresolved: bool,
+    include_assets: bool,
+    #[serde(default)]
+    include_external: bool,
+    camera: DesktopGraphCameraPreferenceDto,
+}
+
+impl LegacyDesktopGraphPreferenceDto {
+    fn migrate(self) -> Option<DesktopGraphPreferenceDto> {
+        if !matches!(self.schema_version, 1 | 2) {
+            return None;
+        }
+        let defaults = DesktopGraphModePreferenceDto::default();
+        let mode = DesktopGraphModePreferenceDto {
+            depth: self.depth,
+            direction: self.direction,
+            include_unresolved: self.include_unresolved,
+            include_assets: self.include_assets,
+            include_external: self.schema_version == 2 && self.include_external,
+            camera: self.camera,
+            ..defaults
+        };
+        let preference = DesktopGraphPreferenceDto {
+            schema_version: DESKTOP_GRAPH_PREFERENCE_SCHEMA_VERSION,
+            global: mode.clone(),
+            local: mode,
+        };
+        preference.is_valid().then_some(preference)
+    }
+}
+
+fn finite_in(value: f64, minimum: f64, maximum: f64) -> bool {
+    value.is_finite() && (minimum..=maximum).contains(&value)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -7485,15 +8099,7 @@ impl DesktopGraphPreferenceRuntime {
         };
         let preference = fs::read(&path)
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<DesktopGraphPreferenceDto>(&bytes).ok())
-            .map(|mut preference| {
-                if preference.schema_version == 1 {
-                    preference.schema_version = DESKTOP_GRAPH_PREFERENCE_SCHEMA_VERSION;
-                    preference.include_external = false;
-                }
-                preference
-            })
-            .filter(DesktopGraphPreferenceDto::is_valid)
+            .and_then(|bytes| deserialize_graph_preference(&bytes))
             .unwrap_or_default();
         DesktopGraphPreferenceLoadResponse {
             ok: true,
@@ -7553,6 +8159,49 @@ impl DesktopGraphPreferenceRuntime {
     }
 }
 
+fn deserialize_graph_preference(bytes: &[u8]) -> Option<DesktopGraphPreferenceDto> {
+    let mut value = serde_json::from_slice::<serde_json::Value>(bytes).ok()?;
+    match value
+        .get("schemaVersion")
+        .and_then(serde_json::Value::as_u64)
+    {
+        Some(5) => serde_json::from_value::<DesktopGraphPreferenceDto>(value)
+            .ok()
+            .filter(DesktopGraphPreferenceDto::is_valid),
+        Some(4) => {
+            value["schemaVersion"] = serde_json::Value::from(5);
+            for mode in ["global", "local"] {
+                value
+                    .get_mut(mode)?
+                    .as_object_mut()?
+                    .insert("includeTags".into(), serde_json::Value::Bool(false));
+            }
+            serde_json::from_value::<DesktopGraphPreferenceDto>(value)
+                .ok()
+                .filter(DesktopGraphPreferenceDto::is_valid)
+        }
+        Some(3) => {
+            value["schemaVersion"] = serde_json::Value::from(5);
+            for mode in ["global", "local"] {
+                let object = value.get_mut(mode)?.as_object_mut()?;
+                object.insert("showOrphans".into(), serde_json::Value::Bool(true));
+                object.insert(
+                    "existingDocumentsOnly".into(),
+                    serde_json::Value::Bool(true),
+                );
+                object.insert("includeTags".into(), serde_json::Value::Bool(false));
+            }
+            serde_json::from_value::<DesktopGraphPreferenceDto>(value)
+                .ok()
+                .filter(DesktopGraphPreferenceDto::is_valid)
+        }
+        Some(1 | 2) => serde_json::from_value::<LegacyDesktopGraphPreferenceDto>(value)
+            .ok()
+            .and_then(LegacyDesktopGraphPreferenceDto::migrate),
+        _ => None,
+    }
+}
+
 fn graph_preference_load_failure(
     code: &str,
     retryable: bool,
@@ -7586,45 +8235,81 @@ pub struct DesktopKnowledgeGraphRuntime {
 
 #[derive(Debug, Clone)]
 pub struct DesktopGlobalKnowledgeGraphRuntime {
-    projection_store: DesktopCompositeGraphProjectionStore,
+    snapshots: DesktopWorkspaceGraphSnapshotAdapter,
     current_versions: LocalCurrentDocumentVersionPointer,
     documents: LocalDocumentRepository,
     assets: DurableAssetMetadataCatalog,
+    continuation_codec: GlobalGraphContinuationTokenCodec,
 }
 impl DesktopGlobalKnowledgeGraphRuntime {
     pub fn new(app_data_root: PathBuf) -> Self {
+        let documents = LocalDocumentRepository::new(app_data_root.join("authoring-current"));
+        let projection_store = desktop_composite_graph_store(&app_data_root);
+        let revision_source = DurableWorkspaceGraphRevisionSource::new(
+            app_data_root.join("authoring-current"),
+            app_data_root.clone(),
+        );
         Self {
-            projection_store: desktop_composite_graph_store(&app_data_root),
+            snapshots: LocalWorkspaceGraphSnapshotAdapter::new(
+                documents.clone(),
+                projection_store,
+                revision_source,
+            ),
             current_versions: LocalCurrentDocumentVersionPointer::new(
                 app_data_root.join(LOCAL_DOCUMENT_POINTER_ROOT),
             ),
-            documents: LocalDocumentRepository::new(app_data_root.join("authoring-current")),
+            documents,
             assets: DurableAssetMetadataCatalog::new(app_data_root),
+            continuation_codec: GlobalGraphContinuationTokenCodec::new(),
         }
     }
     pub fn execute(
         &self,
         request: DesktopGlobalKnowledgeGraphRequestDto,
     ) -> DesktopGlobalKnowledgeGraphCommandResponse {
-        match GetGlobalKnowledgeGraphUsecase::new().execute(
-            GetGlobalKnowledgeGraphInput::new(
+        let continuation = match request.cursor.as_deref() {
+            Some(cursor) => match self
+                .continuation_codec
+                .decode(cursor, &request.workspace_id)
+            {
+                Ok(value) => Some(value),
+                Err(error) => {
+                    return DesktopGlobalKnowledgeGraphCommandResponse::cursor_failure(error);
+                }
+            },
+            None => None,
+        };
+        match GetAuthoritativeGlobalGraphUsecase::new().execute(
+            GetAuthoritativeGlobalGraphInput::new_with_filters(
                 &request.workspace_id,
-                request.cursor.as_deref(),
+                continuation,
                 request.include_unresolved,
                 request.include_assets,
+                request.show_orphans,
+                request.existing_documents_only,
+                request.node_limit,
                 request.projection_limit,
                 request.node_limit,
                 request.edge_limit,
             ),
-            &self.projection_store,
+            &self.snapshots,
             &self.current_versions,
+            &self.documents,
         ) {
-            Ok(output) => DesktopGlobalKnowledgeGraphCommandResponse::success(
-                output,
-                &request.workspace_id,
-                &self.documents,
-                &self.assets,
-            ),
+            Ok(output) => match output
+                .continuation()
+                .map(|value| self.continuation_codec.encode(value))
+                .transpose()
+            {
+                Ok(next_cursor) => DesktopGlobalKnowledgeGraphCommandResponse::success(
+                    output,
+                    next_cursor,
+                    &request.workspace_id,
+                    &self.documents,
+                    &self.assets,
+                ),
+                Err(error) => DesktopGlobalKnowledgeGraphCommandResponse::cursor_failure(error),
+            },
             Err(error) => DesktopGlobalKnowledgeGraphCommandResponse::failure(error),
         }
     }
@@ -7710,6 +8395,8 @@ pub struct DesktopGlobalKnowledgeGraphRequestDto {
     pub cursor: Option<String>,
     pub include_unresolved: bool,
     pub include_assets: bool,
+    pub show_orphans: bool,
+    pub existing_documents_only: bool,
     pub projection_limit: usize,
     pub node_limit: usize,
     pub edge_limit: usize,
@@ -7727,7 +8414,8 @@ pub struct DesktopGlobalKnowledgeGraphCommandResponse {
 }
 impl DesktopGlobalKnowledgeGraphCommandResponse {
     fn success(
-        output: cabinet_usecases::global_graph::GetGlobalKnowledgeGraphOutput,
+        output: GetAuthoritativeGlobalGraphOutput,
+        next_cursor: Option<String>,
         workspace_id: &str,
         documents: &LocalDocumentRepository,
         assets: &DurableAssetMetadataCatalog,
@@ -7752,20 +8440,29 @@ impl DesktopGlobalKnowledgeGraphCommandResponse {
                     })
                     .collect(),
                 candidate_count: output.candidate_count(),
-                next_cursor: output.next_cursor().map(str::to_string),
+                filtered_count: output.filtered_count(),
+                source_revision: output.source_revision().to_string(),
+                complete: output.complete(),
+                next_cursor,
             }),
             error_code: None,
             retryable: false,
         }
     }
-    fn failure(error: GetGlobalKnowledgeGraphError) -> Self {
+    fn failure(error: GetAuthoritativeGlobalGraphError) -> Self {
         let (code, retryable) = match error {
-            GetGlobalKnowledgeGraphError::InvalidInput => ("GLOBAL_GRAPH_INVALID_INPUT", false),
-            GetGlobalKnowledgeGraphError::ProjectionUnavailable => {
+            GetAuthoritativeGlobalGraphError::InvalidInput => ("GLOBAL_GRAPH_INVALID_INPUT", false),
+            GetAuthoritativeGlobalGraphError::SnapshotUnavailable => {
                 ("GLOBAL_GRAPH_PROJECTION_UNAVAILABLE", true)
             }
-            GetGlobalKnowledgeGraphError::CorruptedProjection => {
+            GetAuthoritativeGlobalGraphError::SnapshotChanged => {
+                ("GLOBAL_GRAPH_SNAPSHOT_CHANGED", true)
+            }
+            GetAuthoritativeGlobalGraphError::CorruptedProjection => {
                 ("GLOBAL_GRAPH_PROJECTION_CORRUPTED", false)
+            }
+            GetAuthoritativeGlobalGraphError::CapacityExceeded => {
+                ("GLOBAL_GRAPH_CAPACITY_EXCEEDED", false)
             }
         };
         Self {
@@ -7773,6 +8470,22 @@ impl DesktopGlobalKnowledgeGraphCommandResponse {
             data: None,
             error_code: Some(code.into()),
             retryable,
+        }
+    }
+
+    fn cursor_failure(error: GlobalGraphContinuationTokenError) -> Self {
+        let code = match error {
+            GlobalGraphContinuationTokenError::InvalidState => {
+                "GLOBAL_GRAPH_CURSOR_ENCODING_FAILED"
+            }
+            GlobalGraphContinuationTokenError::InvalidToken
+            | GlobalGraphContinuationTokenError::WorkspaceMismatch => "GLOBAL_GRAPH_CURSOR_INVALID",
+        };
+        Self {
+            ok: false,
+            data: None,
+            error_code: Some(code.into()),
+            retryable: false,
         }
     }
 }
@@ -7784,6 +8497,9 @@ pub struct DesktopGlobalKnowledgeGraphDataDto {
     pub nodes: Vec<DesktopKnowledgeGraphNodeDto>,
     pub edges: Vec<DesktopKnowledgeGraphEdgeDto>,
     pub candidate_count: usize,
+    pub filtered_count: usize,
+    pub source_revision: String,
+    pub complete: bool,
     pub next_cursor: Option<String>,
 }
 
@@ -7935,6 +8651,9 @@ pub struct DesktopKnowledgeGraphNodeDto {
     pub breadcrumb_label: String,
     pub availability: String,
     pub can_navigate: bool,
+    pub tags: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at_epoch_ms: Option<u64>,
 }
 
 fn graph_node_dto(
@@ -7951,6 +8670,8 @@ fn graph_node_dto(
         breadcrumb_label: String::new(),
         availability: "missing".to_string(),
         can_navigate: false,
+        tags: Vec::new(),
+        created_at_epoch_ms: None,
     };
     let Ok(workspace_id) = WorkspaceId::new(workspace_id) else {
         return fallback();
@@ -7972,6 +8693,17 @@ fn graph_node_dto(
                 breadcrumb_label: document_parent_breadcrumb(record.path().as_str()),
                 availability: "available".to_string(),
                 can_navigate: true,
+                tags: LocalMarkdownParser::new()
+                    .parse(record.body())
+                    .map(|parsed| {
+                        parsed
+                            .tags()
+                            .iter()
+                            .map(|tag| tag.as_str().to_string())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                created_at_epoch_ms: record.created_at_epoch_ms(),
             }
         }
         GraphNodeKind::Attachment => {
@@ -7988,6 +8720,8 @@ fn graph_node_dto(
                 breadcrumb_label: String::new(),
                 availability: "available".to_string(),
                 can_navigate: true,
+                tags: Vec::new(),
+                created_at_epoch_ms: None,
             }
         }
         GraphNodeKind::UnresolvedLink => DesktopKnowledgeGraphNodeDto {
@@ -7997,6 +8731,8 @@ fn graph_node_dto(
             breadcrumb_label: String::new(),
             availability: "missing".to_string(),
             can_navigate: false,
+            tags: Vec::new(),
+            created_at_epoch_ms: None,
         },
         GraphNodeKind::ExternalLink => DesktopKnowledgeGraphNodeDto {
             id: node.id().to_string(),
@@ -8005,6 +8741,8 @@ fn graph_node_dto(
             breadcrumb_label: String::new(),
             availability: "available".to_string(),
             can_navigate: false,
+            tags: Vec::new(),
+            created_at_epoch_ms: None,
         },
     }
 }

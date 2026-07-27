@@ -216,8 +216,12 @@ test("home knowledge map renders authoritative graph labels and connection count
   assert.match(markup, />제품 방향</);
   assert.match(markup, />로컬 저장소 설계</);
   assert.match(markup, /2개 항목 · 1개 연결/);
-  assert.match(markup, /data-action="open-home-graph-document"/);
-  assert.doesNotMatch(markup, /doc-internal-alpha|doc-internal-beta|edge-internal-alpha-beta/);
+  assert.match(markup, /data-topology-viewer-mode="summary"/);
+  assert.match(markup, /data-topology-keyboard-surface="enabled"/);
+  assert.match(markup, /data-action="open-graph-document"/);
+  assert.doesNotMatch(markup, /knowledge-map-edges|compact-map-node|open-home-graph-document/);
+  assert.doesNotMatch(markup, />doc-internal-(?:alpha|beta)<|>edge-internal-alpha-beta</);
+  assert.doesNotMatch(markup, /data-action="graph-(?:zoom|fit|reset|pause|resume)/);
 });
 
 test("home knowledge map reports loading, empty, and failed graph states truthfully", () => {

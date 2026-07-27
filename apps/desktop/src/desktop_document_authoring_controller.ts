@@ -58,6 +58,12 @@ export interface DesktopDocumentMetadataReadbackResult {
   readonly errorCode?: "DOCUMENT_AUTHORING_READBACK_MISMATCH";
 }
 
+export interface DesktopDocumentDeletedCloseResult {
+  readonly accepted: boolean;
+  readonly snapshot: DesktopDocumentAuthoringSnapshot;
+  readonly errorCode?: "DOCUMENT_AUTHORING_DELETE_IDENTITY_MISMATCH";
+}
+
 export class DesktopDocumentAuthoringController {
   readonly #client: DesktopDocumentAuthoringControllerOptions["client"];
   readonly #operationIdSource: () => string;
@@ -211,15 +217,35 @@ export class DesktopDocumentAuthoringController {
       type: DocumentSaveCoordinatorEvent.DiscardConfirmed,
     }).snapshot;
     if (this.#coordinator.state === DocumentSaveCoordinatorState.NoDocument) {
-      this.#workspaceId = undefined;
-      this.#title = undefined;
-      this.#path = undefined;
-      this.#editor = undefined;
-      this.#retryable = undefined;
-      this.#repairRequired = undefined;
-      this.#saveOperation = undefined;
+      this.#clearDocument();
     }
     return this.snapshot();
+  }
+
+  closeDeletedDocument(identity: {
+    readonly workspaceId: string;
+    readonly documentId: string;
+    readonly expectedVersionId: string;
+  }): DesktopDocumentDeletedCloseResult {
+    if (
+      !this.#editor
+      || this.#workspaceId !== identity.workspaceId
+      || this.#editor.documentId !== identity.documentId
+      || this.#editor.expectedVersionId !== identity.expectedVersionId
+      || ![
+        DocumentSaveCoordinatorState.Clean,
+        DocumentSaveCoordinatorState.Saved,
+      ].includes(this.#coordinator.state)
+    ) {
+      return {
+        accepted: false,
+        snapshot: this.snapshot(),
+        errorCode: "DOCUMENT_AUTHORING_DELETE_IDENTITY_MISMATCH",
+      };
+    }
+    this.#openGeneration += 1;
+    this.#clearDocument();
+    return { accepted: true, snapshot: this.snapshot() };
   }
 
   snapshot(): DesktopDocumentAuthoringSnapshot {
@@ -237,6 +263,19 @@ export class DesktopDocumentAuthoringController {
       retryable: this.#retryable,
       repairRequired: this.#repairRequired,
     };
+  }
+
+  #clearDocument(): void {
+    this.#workspaceId = undefined;
+    this.#title = undefined;
+    this.#path = undefined;
+    this.#editor = undefined;
+    this.#coordinator = createDocumentSaveCoordinator({
+      autosaveDelayMs: this.#coordinator.autosaveDelayMs,
+    });
+    this.#retryable = undefined;
+    this.#repairRequired = undefined;
+    this.#saveOperation = undefined;
   }
 
   async #executeSideEffect(

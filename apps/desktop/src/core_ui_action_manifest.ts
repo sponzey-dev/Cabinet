@@ -5,7 +5,6 @@ const routeActions = [
   "navigate-assets", "navigate-backup", "open-sidebar-document", "open-recent-document",
   "home-open-all-documents", "home-open-graph", "open-navigator-document", "authoring-home",
   "return-search-results", "open-search-asset",
-  "open-home-graph-document",
   "open-authoring-graph", "open-linked-authoring-document",
   "open-document-asset-library",
   "open-authoring-graph-document", "open-authoring-graph-asset",
@@ -14,8 +13,11 @@ const viewActions = [
   "workspace-search-input", "navigator-search-field", "navigator-view-tree", "navigator-view-collection", "navigator-view-tag",
   "navigator-view-recent", "navigator-view-favorite",
   "previous-search-results", "next-search-results", "close-global-search",
-  "edit-document-body", "cancel-backup", "cancel-backup-restore",
+  "edit-document-body",
+  "cancel-backup", "cancel-backup-restore",
   "cancel-authoring-recovery",
+  "request-delete-document",
+  "cancel-delete-document",
   "close-document-asset-preview", "select-document-inspector-links",
   "select-document-inspector-attachments", "select-document-inspector-history",
   "unlink-document-asset", "cancel-document-asset-unlink", "select-history-version",
@@ -36,12 +38,17 @@ const queryActions = [
   "retry-document-asset-library", "load-more-document-asset-library",
   "retry-authoring-graph", "repair-authoring-graph",
 ] as const;
+const documentTreeActions = [
+  "create-document-group", "confirm-create-document-group",
+  "create-child-document-group", "confirm-create-child-document-group",
+  "delete-document-group", "confirm-delete-document-group",
+] as const;
 const commandActions = [
-  "new-document", "retry-workspace-home", "retry-navigator", "save-document", "load-history", "load-more-history", "compare-selected-versions",
+  "new-document", "retry-workspace-home", "retry-navigator", "save-document", "confirm-delete-document", "load-history", "load-more-history", "compare-selected-versions",
   "preview-restore", "apply-restore", "create-backup", "retry-backup-recovery",
   "retry-backup-restore-preview",
   "preview-backup-restore", "confirm-backup-restore", "retry-authoring-save",
-  "format-heading", "format-bold", "format-italic", "format-link", "format-list", "format-checklist", "format-table",
+  "format-heading", "format-bold", "format-italic", "format-link", "format-wikilink", "format-list", "format-checklist", "format-table",
   "discard-authoring-changes",
   "import-document-asset", "retry-document-asset-import", "cancel-document-asset-import",
   "retry-document-assets", "select-document-asset", "preview-document-asset",
@@ -57,6 +64,7 @@ export const CORE_UI_ACTION_MANIFEST: readonly UiActionContract[] = Object.freez
   ...routeActions.map((actionId) => connected(actionId, "shell/home/search/document", "route", "none")),
   ...viewActions.map((actionId) => connected(actionId, "search/document/backup", "view_state", "none")),
   ...queryActions.map((actionId) => connected(actionId, actionId === "retry-home-knowledge-map" ? "home" : "document", "query", "readback")),
+  ...documentTreeActions.map((actionId) => connected(actionId, "shell/document-tree", "usecase", "reopen")),
   ...commandActions.map((actionId) => connected(actionId, "home/search/document/backup", "native_command", mutationDurability(actionId))),
   hidden("open-settings"),
   hidden("toggle-theme"),
@@ -101,7 +109,7 @@ function hidden(actionId: string): UiActionContract {
 }
 
 function mutationDurability(actionId: string): UiActionDurability {
-  if (["new-document", "create-document-empty-state", "save-document", "apply-restore", "confirm-restore", "continue-restore-recovery", "create-backup", "confirm-backup-restore", "import-document-asset", "confirm-document-asset-unlink", "link-existing-document-asset", "repair-document-asset-import"].includes(actionId)) return "reopen";
+  if (["new-document", "create-document-empty-state", "save-document", "confirm-delete-document", "apply-restore", "confirm-restore", "continue-restore-recovery", "create-backup", "confirm-backup-restore", "import-document-asset", "confirm-document-asset-unlink", "link-existing-document-asset", "repair-document-asset-import"].includes(actionId)) return "reopen";
   if (["load-history", "load-more-history", "compare-selected-versions", "compare-current-version", "preview-restore", "refresh-restore-preview", "preview-backup-restore", "retry-backup-restore-preview", "retry-document-assets", "select-document-asset", "preview-document-asset", "retry-document-asset-preview", "open-document-asset-externally", "retry-background-document-diff"].includes(actionId)) return "readback";
   return "none";
 }

@@ -473,6 +473,7 @@ impl CanvasViewportQueryPort for DurableCanvasRepository {
             Err(_) => return Err(CanvasViewportQueryError::StorageUnavailable),
         };
         if pointer.starts_with(SCHEMA) {
+            decode(&pointer).map_err(map_view_error)?;
             return Err(CanvasViewportQueryError::StaleProjection);
         }
         let revision = decode_pointer(&pointer).map_err(map_view_error)?;

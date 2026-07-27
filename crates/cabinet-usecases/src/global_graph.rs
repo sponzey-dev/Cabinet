@@ -6,6 +6,7 @@ use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::current_document_version::{
     CurrentDocumentVersionPointerError, CurrentDocumentVersionPointerPort,
 };
+use cabinet_ports::document_repository::{CurrentDocumentReader, DocumentRepositoryError};
 use cabinet_ports::graph_projection::{GraphProjectionError, WorkspaceGraphProjectionReader};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,6 +90,7 @@ impl GetGlobalKnowledgeGraphUsecase {
         &self,
         input: GetGlobalKnowledgeGraphInput,
         reader: &impl WorkspaceGraphProjectionReader,
+        documents: &impl CurrentDocumentReader,
         current_versions: &impl CurrentDocumentVersionPointerPort,
     ) -> Result<GetGlobalKnowledgeGraphOutput, GetGlobalKnowledgeGraphError> {
         let workspace = WorkspaceId::new(&input.workspace_id)
@@ -106,14 +108,17 @@ impl GetGlobalKnowledgeGraphUsecase {
         let page = reader
             .list_workspace_projections(&workspace, input.cursor.as_deref(), input.projection_limit)
             .map_err(map_error)?;
-        let candidate_count = page
-            .records()
-            .iter()
-            .map(|record| record.graph().nodes().len())
-            .sum();
+        let document_page = documents
+            .list_current_documents(&workspace, input.cursor.as_deref(), input.node_limit)
+            .map_err(map_document_error)?;
         let mut nodes = BTreeMap::new();
         let mut edges = BTreeMap::new();
         let mut status = GraphProjectionStatus::Clean;
+        for record in document_page.records() {
+            nodes
+                .entry(record.document_id().as_str().to_string())
+                .or_insert_with(|| GraphNode::new_document(record.document_id().clone()));
+        }
         for record in page.records() {
             if record.graph().status() != GraphProjectionStatus::Clean {
                 status = GraphProjectionStatus::Degraded;
@@ -148,11 +153,15 @@ impl GetGlobalKnowledgeGraphUsecase {
         if nodes.len() > input.node_limit || edges.len() > input.edge_limit {
             return Err(GetGlobalKnowledgeGraphError::InvalidInput);
         }
+        let candidate_count = nodes.len();
         Ok(GetGlobalKnowledgeGraphOutput {
             nodes: nodes.into_values().collect(),
             edges: edges.into_values().collect(),
             status,
-            next_cursor: page.next_cursor().map(str::to_string),
+            next_cursor: page
+                .next_cursor()
+                .or_else(|| document_page.next_cursor())
+                .map(str::to_string),
             candidate_count,
         })
     }
@@ -169,6 +178,19 @@ fn map_pointer_error(error: CurrentDocumentVersionPointerError) -> GetGlobalKnow
         }
     }
 }
+
+fn map_document_error(error: DocumentRepositoryError) -> GetGlobalKnowledgeGraphError {
+    match error {
+        DocumentRepositoryError::StorageUnavailable | DocumentRepositoryError::Conflict => {
+            GetGlobalKnowledgeGraphError::ProjectionUnavailable
+        }
+        DocumentRepositoryError::MismatchedDocumentIdentity
+        | DocumentRepositoryError::CorruptedMetadata => {
+            GetGlobalKnowledgeGraphError::CorruptedProjection
+        }
+    }
+}
+
 fn map_error(error: GraphProjectionError) -> GetGlobalKnowledgeGraphError {
     match error {
         GraphProjectionError::InvalidInput => GetGlobalKnowledgeGraphError::InvalidInput,

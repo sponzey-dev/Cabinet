@@ -4,15 +4,18 @@ import type { PersonalWorkspaceHomeModel } from "@sponzey-cabinet/ui";
 import { createWorkspaceShellModel, type WorkspaceShellRouteKind } from "./workspace_shell_contract.ts";
 import {
   createWorkspaceShellElement,
-  type WorkspaceShellDocumentShortcut,
+  type WorkspaceShellDocumentTreeOptions,
 } from "./react_workspace_shell.ts";
 import { KO_KR_MESSAGES } from "./ko_kr_catalog.ts";
 import { mapUserFacingError } from "./user_facing_error_presenter.ts";
 import type { DesktopGraphSurfaceSnapshot } from "./desktop_graph_controller.ts";
-import { presentGraphNodes, type GraphDisplayNode } from "./graph_display_presenter.ts";
+import { presentGraphNodes } from "./graph_display_presenter.ts";
+import { selectHomeGraphSummary } from "./home_graph_summary.ts";
+import { ReactTopologyVisualHost } from "./react_topology_visual_host.ts";
+import { createPreferredTopologyRendererModel } from "./topology_visual_preference.ts";
+import { topologyViewerModeFor } from "./topology_viewer_registration.ts";
 
-export interface DesktopWorkspaceHomeElementOptions {
-  readonly documentShortcuts?: readonly WorkspaceShellDocumentShortcut[];
+export interface DesktopWorkspaceHomeElementOptions extends WorkspaceShellDocumentTreeOptions {
   readonly onRetry?: () => void;
   readonly onCreateDocument?: () => void;
   readonly onOpenSearchOverlay?: () => void;
@@ -42,7 +45,7 @@ export function createDesktopWorkspaceHomeElement(
     onCreateDocument: options.onCreateDocument,
     onSearchOpen: options.onOpenSearchOverlay,
     onSearch: options.onOpenNavigator,
-    documentShortcuts: options.documentShortcuts,
+    ...documentTreeOptions(options),
     savedStatus: model.displayState === "Degraded" ? "확인 필요" : "모든 변경 저장됨",
     mainClassName: "desktop-main home-main",
     content: e(
@@ -76,6 +79,16 @@ export function createDesktopWorkspaceHomeElement(
         : null,
     ),
   });
+}
+
+function documentTreeOptions(options: WorkspaceShellDocumentTreeOptions): WorkspaceShellDocumentTreeOptions {
+  return {
+    documentShortcuts: options.documentShortcuts,
+    documentGroups: options.documentGroups,
+    onCreateDocumentGroup: options.onCreateDocumentGroup,
+    onDeleteDocumentGroup: options.onDeleteDocumentGroup,
+    onMoveDocumentToGroup: options.onMoveDocumentToGroup,
+  };
 }
 
 function renderStateBanner(
@@ -235,15 +248,6 @@ function renderKnowledgeMap(
   );
 }
 
-const compactMapPositions = Object.freeze([
-  Object.freeze({ x: 50, y: 50 }),
-  Object.freeze({ x: 20, y: 24 }),
-  Object.freeze({ x: 79, y: 22 }),
-  Object.freeze({ x: 84, y: 72 }),
-  Object.freeze({ x: 48, y: 82 }),
-  Object.freeze({ x: 14, y: 67 }),
-]);
-
 function renderKnowledgeMapContent(
   snapshot: DesktopGraphSurfaceSnapshot | undefined,
   options: DesktopWorkspaceHomeElementOptions,
@@ -267,8 +271,18 @@ function renderKnowledgeMapContent(
     return e("div", { className: "knowledge-map map-status", role: "status" }, "아직 표시할 문서 관계가 없습니다.");
   }
 
-  const compact = selectCompactKnowledgeMap(presentGraphNodes(graph.nodes), graph.edges);
-  const positionByIdentity = new Map(compact.nodes.map((node, index) => [node.identity, compactMapPositions[index]]));
+  const compact = selectHomeGraphSummary(presentGraphNodes(graph.nodes), graph.edges);
+  const rendererModel = createPreferredTopologyRendererModel(
+    compact.nodes,
+    compact.edges,
+    undefined,
+    undefined,
+    undefined,
+  );
+  const openDocument = (identity: string) => {
+    const node = compact.nodes.find((candidate) => candidate.identity === identity);
+    if (node?.kind === "document" && node.canNavigate) options.onOpenDocument?.(identity);
+  };
   return e(
     "div",
     {
@@ -276,76 +290,19 @@ function renderKnowledgeMapContent(
       "aria-label": "문서 관계 미리보기",
       "data-knowledge-map-source": "authoritative-graph",
     },
-    e(
-      "svg",
-      { className: "knowledge-map-edges", viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" },
-      compact.edges.map((edge) => {
-        const source = positionByIdentity.get(edge.sourceId);
-        const target = positionByIdentity.get(edge.targetId);
-        return source && target
-          ? e("line", { key: edge.id, x1: source.x, y1: source.y, x2: target.x, y2: target.y })
-          : null;
-      }),
-    ),
-    compact.nodes.map((node, index) => renderKnowledgeMapNode(node, index, options)),
+    e(ReactTopologyVisualHost, {
+      model: rendererModel,
+      semanticNodes: compact.nodes,
+      mode: topologyViewerModeFor("home-summary"),
+      initiallyPaused: true,
+      onNodeSelected() {},
+      onNodeActivated: openDocument,
+    }),
     e("p", { className: "knowledge-map-summary" }, `${graph.nodes.length}개 항목 · ${graph.edges.length}개 연결`),
     snapshot.state === "Stale"
       ? e("p", { className: "knowledge-map-stale", role: "status" }, "일부 관계를 갱신하는 중입니다.")
       : null,
   );
-}
-
-function renderKnowledgeMapNode(
-  node: GraphDisplayNode,
-  index: number,
-  options: DesktopWorkspaceHomeElementOptions,
-): React.ReactElement {
-  const e = React.createElement;
-  const position = compactMapPositions[index];
-  const props = {
-    className: `map-node compact-map-node kind-${node.kind}${index === 0 ? " center" : ""}`,
-    style: { left: `${position.x}%`, top: `${position.y}%` },
-    title: node.label,
-  };
-  const content = e(React.Fragment, null, e("i", { "aria-hidden": "true" }), e("small", null, node.label));
-  if (node.kind === "document" && node.canNavigate && options.onOpenDocument) {
-    return e(
-      "button",
-      {
-        ...props,
-        key: node.identity,
-        type: "button",
-        "data-action": "open-home-graph-document",
-        onClick: () => options.onOpenDocument?.(node.identity),
-      },
-      content,
-    );
-  }
-  return e("span", { ...props, key: node.identity }, content);
-}
-
-function selectCompactKnowledgeMap(
-  nodes: readonly GraphDisplayNode[],
-  edges: readonly { readonly id: string; readonly sourceId: string; readonly targetId: string }[],
-): {
-  readonly nodes: readonly GraphDisplayNode[];
-  readonly edges: readonly { readonly id: string; readonly sourceId: string; readonly targetId: string }[];
-} {
-  const degree = new Map<string, number>();
-  for (const edge of edges) {
-    degree.set(edge.sourceId, (degree.get(edge.sourceId) ?? 0) + 1);
-    degree.set(edge.targetId, (degree.get(edge.targetId) ?? 0) + 1);
-  }
-  const selected = nodes
-    .map((node, index) => ({ node, index, degree: degree.get(node.identity) ?? 0 }))
-    .sort((left, right) => right.degree - left.degree || left.index - right.index)
-    .slice(0, compactMapPositions.length)
-    .map((item) => item.node);
-  const identities = new Set(selected.map((node) => node.identity));
-  return Object.freeze({
-    nodes: Object.freeze(selected),
-    edges: Object.freeze(edges.filter((edge) => identities.has(edge.sourceId) && identities.has(edge.targetId))),
-  });
 }
 
 function renderToday(model: PersonalWorkspaceHomeModel): React.ReactElement {

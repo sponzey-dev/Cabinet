@@ -113,6 +113,22 @@ fn current_document_record_rejects_mismatched_metadata_and_snapshot_identity() {
 }
 
 #[test]
+fn current_document_record_accepts_optional_positive_creation_time() {
+    let legacy = current_record("doc-1", "Decision Log", "docs/decision-log.md", "Body");
+    assert_eq!(legacy.created_at_epoch_ms(), None);
+
+    let timestamped = legacy
+        .clone()
+        .with_created_at_epoch_ms(1_784_064_000_000)
+        .expect("positive creation time");
+    assert_eq!(timestamped.created_at_epoch_ms(), Some(1_784_064_000_000));
+    assert_eq!(
+        legacy.with_created_at_epoch_ms(0),
+        Err(DocumentRepositoryError::CorruptedMetadata)
+    );
+}
+
+#[test]
 fn repository_contract_reads_current_snapshot_by_id_without_history_scan() {
     let workspace_id = WorkspaceId::new("workspace-1").expect("workspace id");
     let record = current_record(

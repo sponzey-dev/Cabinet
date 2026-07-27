@@ -3,7 +3,7 @@ import type { DesktopBackupRecoverySnapshot } from "./desktop_backup_recovery_co
 import { createWorkspaceShellModel, WORKSPACE_SHELL_PRIMARY_ROUTES } from "./workspace_shell_contract.ts";
 import {
   createWorkspaceShellElement,
-  type WorkspaceShellDocumentShortcut,
+  type WorkspaceShellDocumentTreeOptions,
 } from "./react_workspace_shell.ts";
 import { KO_KR_MESSAGES } from "./ko_kr_catalog.ts";
 import { formatBytesKoKr } from "./ko_kr_catalog.ts";
@@ -34,9 +34,7 @@ export interface DesktopBackupRecoveryCallbacks {
   readonly onSelectCatalogPackage: (packageId: string) => void;
 }
 
-export interface DesktopBackupRecoveryOptions {
-  readonly documentShortcuts?: readonly WorkspaceShellDocumentShortcut[];
-}
+export interface DesktopBackupRecoveryOptions extends WorkspaceShellDocumentTreeOptions {}
 
 export function createDesktopBackupRecoveryElement(
   snapshot: DesktopBackupRecoverySnapshot,
@@ -126,6 +124,10 @@ export function createDesktopBackupRecoveryElement(
     onSearchOpen: callbacks.onSearchOpen,
     onSearch: callbacks.onSearch,
     documentShortcuts: options.documentShortcuts,
+    documentGroups: options.documentGroups,
+    onCreateDocumentGroup: options.onCreateDocumentGroup,
+    onDeleteDocumentGroup: options.onDeleteDocumentGroup,
+    onMoveDocumentToGroup: options.onMoveDocumentToGroup,
     rootClassName: "backup-shell",
     rootAttributes: observationAttributes,
     content,

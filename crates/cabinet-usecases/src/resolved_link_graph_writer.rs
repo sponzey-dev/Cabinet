@@ -100,9 +100,11 @@ impl<
         let current = self
             .pointer
             .load_current_version(id.workspace_id(), id.document_id())
-            .map_err(map_pointer)?
-            .ok_or(ProjectionWriteError::Permanent)?;
-        if &current != id.version_id() {
+            .map_err(map_pointer)?;
+        if current
+            .as_ref()
+            .is_some_and(|current| current != id.version_id())
+        {
             return Err(ProjectionWriteError::Permanent);
         }
         match id.kind() {

@@ -32,6 +32,7 @@ test("editor applies basic Markdown formatting commands with deterministic snipp
   assert.equal(applyMarkdownFormattingCommand("본문", "bold"), "본문\n\n**굵은 텍스트**");
   assert.equal(applyMarkdownFormattingCommand("본문\n", "italic"), "본문\n_기울임 텍스트_");
   assert.equal(applyMarkdownFormattingCommand("본문", "link"), "본문\n\n[링크 텍스트](https://example.com)");
+  assert.equal(applyMarkdownFormattingCommand("본문", "wikilink"), "본문\n\n[[문서 제목]]");
   assert.equal(applyMarkdownFormattingCommand("본문", "list"), "본문\n\n- 목록 항목");
   assert.equal(applyMarkdownFormattingCommand("본문", "checklist"), "본문\n\n- [ ] 할 일");
   assert.equal(

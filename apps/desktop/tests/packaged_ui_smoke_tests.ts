@@ -32,9 +32,9 @@ import {
   waitForSelector,
 } from "../src/packaged_ui_smoke.ts";
 import {
-  CODEMIRROR_REPLACE_DOCUMENT_EVENT,
-  requestCodeMirrorDocumentReplacement,
-} from "../src/codemirror_document_editor.ts";
+  MILKDOWN_REPLACE_DOCUMENT_EVENT,
+  requestMilkdownDocumentReplacement,
+} from "../src/milkdown_document_surface.ts";
 
 const packagedUiSmokeSource = await readFile(new URL("../src/packaged_ui_smoke.ts", import.meta.url), "utf8");
 
@@ -113,6 +113,8 @@ test("fresh Canvas navigation accepts an explicit create action after catalog lo
   assert.equal(isExplorationNavigationReady("canvas", "Idle", 1, -1, true), true);
   assert.equal(isExplorationNavigationReady("canvas", "Idle", 1, -1, false), false);
   assert.equal(isExplorationNavigationReady("graph", "Empty", 1, -1, false), true);
+  assert.equal(isExplorationNavigationReady("graph", "Failed", 2, 1, false), true);
+  assert.equal(isExplorationNavigationReady("assets", "Failed", 2, 1, false), true);
   assert.equal(isExplorationNavigationReady("canvas", "Ready", 1, 1, false), false);
 });
 
@@ -147,17 +149,17 @@ test("visual action collection excludes controls outside a clipping ancestor", (
   ), false);
 });
 
-test("packaged document input crosses the CodeMirror transaction event boundary", () => {
+test("packaged document input crosses the Milkdown transaction event boundary", () => {
   const target = new EventTarget();
   let received: unknown;
-  target.addEventListener(CODEMIRROR_REPLACE_DOCUMENT_EVENT, (event) => {
+  target.addEventListener(MILKDOWN_REPLACE_DOCUMENT_EVENT, (event) => {
     received = (event as Event & { detail?: unknown }).detail;
   });
 
-  const dispatched = requestCodeMirrorDocumentReplacement(
+  const dispatched = requestMilkdownDocumentReplacement(
     target,
     "# Durable packaged content",
-    (detail) => Object.assign(new Event(CODEMIRROR_REPLACE_DOCUMENT_EVENT), { detail }),
+    (detail) => Object.assign(new Event(MILKDOWN_REPLACE_DOCUMENT_EVENT), { detail }),
   );
 
   assert.equal(dispatched, true);
@@ -291,17 +293,17 @@ test("invalid transitions and failures terminate without hidden flags", () => {
   );
 });
 
-test("packaged graph evidence enforces save, projection, local, and global order", () => {
+test("packaged graph evidence enforces save, projection, global route, and document-local order", () => {
   let state = PackagedGraphEvidenceState.TargetSaving;
   state = transitionPackagedGraphEvidence(state, "target_saved");
   assert.equal(state, PackagedGraphEvidenceState.SourceSaving);
   state = transitionPackagedGraphEvidence(state, "source_saved");
   assert.equal(state, PackagedGraphEvidenceState.ProjectionWaiting);
   state = transitionPackagedGraphEvidence(state, "projection_ready");
-  assert.equal(state, PackagedGraphEvidenceState.LocalVerifying);
-  state = transitionPackagedGraphEvidence(state, "local_verified");
   assert.equal(state, PackagedGraphEvidenceState.GlobalVerifying);
   state = transitionPackagedGraphEvidence(state, "global_verified");
+  assert.equal(state, PackagedGraphEvidenceState.LocalVerifying);
+  state = transitionPackagedGraphEvidence(state, "local_verified");
   assert.equal(state, PackagedGraphEvidenceState.Verified);
   assert.equal(
     transitionPackagedGraphEvidence(PackagedGraphEvidenceState.TargetSaving, "global_verified"),
@@ -323,13 +325,11 @@ test("packaged graph attachment evidence requires local global and exact asset r
   );
 });
 
-test("packaged visual graph resets only query controls that hide the representative relation", () => {
+test("packaged visual graph treats the Graph route as global and resets only relation filters", () => {
   assert.deepEqual(requiredGraphVisualResetActions({
-    globalScopeActive: false,
     incomingOnlyActive: true,
-  }), ["graph-toggle-direction", "graph-scope-global"]);
+  }), ["graph-toggle-direction"]);
   assert.deepEqual(requiredGraphVisualResetActions({
-    globalScopeActive: true,
     incomingOnlyActive: false,
   }), []);
 });
@@ -381,6 +381,37 @@ test("normal desktop mode performs no UI automation", async () => {
   });
   assert.equal(state, PackagedUiSmokeState.Disabled);
   assert.equal(queried, false);
+});
+
+test("scale evidence mode dispatches only the isolated scale runner", async () => {
+  const commands: string[] = [];
+  const state = await runPackagedUiSmoke({
+    async invoke(command) {
+      commands.push(command);
+      if (command === "get_packaged_ui_smoke_mode") {
+        return { enabled: true, stage: "scaleEvidence" };
+      }
+      if (command === "get_packaged_topology_scale_identity") {
+        return {
+          enabled: true,
+          sourceFingerprint: "a".repeat(64),
+          appFingerprint: "b".repeat(64),
+        };
+      }
+      return undefined;
+    },
+    document: { querySelector: () => null },
+    collectScaleReport: async () => {
+      throw new Error("expected isolated collection failure");
+    },
+  });
+
+  assert.equal(state, PackagedUiSmokeState.Failed);
+  assert.deepEqual(commands, [
+    "get_packaged_ui_smoke_mode",
+    "get_packaged_topology_scale_identity",
+    "complete_packaged_topology_scale_smoke",
+  ]);
 });
 
 test("restart mode fails closed when durable attachment readback is unavailable", async () => {

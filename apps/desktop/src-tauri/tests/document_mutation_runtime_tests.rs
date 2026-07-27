@@ -13,8 +13,8 @@ use cabinet_adapters::local_version_store::LocalVersionStore;
 use cabinet_adapters::local_workspace_home_projection::LocalWorkspaceHomeProjectionStore;
 use cabinet_desktop_shell::{
     DesktopDocumentMutationRequestDto, DesktopDocumentMutationRuntime,
-    DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto, DesktopProjectionRuntime,
-    DesktopWorkspaceHomeRuntime,
+    DesktopDocumentQueryRequestDto, DesktopDocumentQueryRuntime, DesktopLocalCommandPayloadDto,
+    DesktopLocalCommandRequestDto, DesktopProjectionRuntime, DesktopWorkspaceHomeRuntime,
 };
 use cabinet_domain::document::DocumentId;
 use cabinet_domain::workspace::WorkspaceId;
@@ -73,6 +73,93 @@ fn authoritative_desktop_runtime_creates_and_updates_current_projection() {
     let current = current_projection(&temp).expect("current projection");
     assert_eq!(current.metadata().title().as_str(), "두 번째 제목");
     assert_eq!(current.body().as_str(), "두 번째 제목\n본문 2");
+}
+
+#[test]
+fn guarded_delete_removes_only_current_state_and_survives_restart() {
+    let temp = TempRoot::new("delete-current");
+    let runtime = DesktopDocumentMutationRuntime::new(temp.path.clone(), 4096).unwrap();
+    let created = runtime.execute(create_request("operation-1", "삭제할 제목\n본문"));
+    let version = created.data.unwrap().current_version_id;
+    let projection = DesktopProjectionRuntime::new(temp.path.clone(), 4096, 20, 3).unwrap();
+    assert_eq!(projection.run_once().ready_count, 3);
+
+    let conflict = runtime.execute(DesktopDocumentMutationRequestDto::Delete {
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-1".into(),
+        expected_current_version_id: "stale-version".into(),
+    });
+    assert!(!conflict.ok);
+    assert_eq!(
+        conflict.error_code.as_deref(),
+        Some("DOCUMENT_REVISION_CONFLICT")
+    );
+    assert!(current_projection(&temp).is_some());
+
+    let deleted = runtime.execute(DesktopDocumentMutationRequestDto::Delete {
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-1".into(),
+        expected_current_version_id: version,
+    });
+    assert!(deleted.ok);
+    assert_eq!(deleted.data.as_ref().unwrap().kind, "deleted");
+    assert!(current_projection(&temp).is_none());
+    let deleted_projection = projection.run_once();
+    assert_eq!(deleted_projection.ready_count, 3);
+    assert_eq!(deleted_projection.failed_count, 0);
+
+    let restarted_query = DesktopDocumentQueryRuntime::new(temp.path.clone(), 4096).unwrap();
+    let current = restarted_query.execute(DesktopDocumentQueryRequestDto::Current {
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-1".into(),
+    });
+    assert!(!current.ok);
+    assert_eq!(
+        current.error_code.as_deref(),
+        Some("DOCUMENT_QUERY_NOT_FOUND")
+    );
+
+    let history = LocalVersionStore::new(temp.path.join(LOCAL_DOCUMENT_VERSION_ROOT))
+        .list_history(
+            &WorkspaceId::new("workspace-1").unwrap(),
+            &DocumentId::new("doc-1").unwrap(),
+            HistoryPageRequest::first(10).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(history.entries().len(), 1);
+}
+
+#[test]
+fn delete_fanout_failure_is_recovery_required_and_retry_finishes_pointer_cleanup() {
+    let temp = TempRoot::new("delete-recovery");
+    let runtime = DesktopDocumentMutationRuntime::new(temp.path.clone(), 4096).unwrap();
+    let created = runtime.execute(create_request("operation-1", "복구할 삭제\n본문"));
+    let version = created.data.unwrap().current_version_id;
+    fs::remove_dir_all(temp.path.join("home-projections")).unwrap();
+    fs::write(temp.path.join("home-projections"), "blocked").unwrap();
+
+    let failed = runtime.execute(DesktopDocumentMutationRequestDto::Delete {
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-1".into(),
+        expected_current_version_id: version.clone(),
+    });
+    assert!(!failed.ok);
+    assert_eq!(
+        failed.error_code.as_deref(),
+        Some("DOCUMENT_REVISION_RECOVERY_REQUIRED")
+    );
+    assert!(failed.retryable);
+    assert!(failed.repair_required);
+    assert!(current_projection(&temp).is_none());
+
+    fs::remove_file(temp.path.join("home-projections")).unwrap();
+    let retried = runtime.execute(DesktopDocumentMutationRequestDto::Delete {
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-1".into(),
+        expected_current_version_id: version,
+    });
+    assert!(retried.ok);
+    assert_eq!(retried.data.as_ref().unwrap().kind, "deleted");
 }
 
 #[test]

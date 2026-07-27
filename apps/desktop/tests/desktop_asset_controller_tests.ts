@@ -4,6 +4,7 @@ import test from "node:test";
 import type { DocumentAssetsPage, LocalDesktopCommandClient } from "@sponzey-cabinet/client-core";
 import {
   applyDesktopAssetDetailResult,
+  applyDesktopInlineImagePreviewResult,
   applyDesktopAssetResult,
   applyDesktopAssetDragState,
   createDesktopAssetPlacementOptions,
@@ -14,6 +15,7 @@ import {
   linkDesktopSelectedAsset,
   loadDesktopAssetDetail,
   loadDesktopAssetPreview,
+  mergeDesktopAssetPreviewResult,
   loadDesktopDocumentAssets,
   loadDesktopWorkspaceAssets,
   requestDesktopAssetLoad,
@@ -28,6 +30,7 @@ import {
   repairDesktopAttachmentProjection,
   openDesktopSelectedAsset,
   closeDesktopAssetPreview,
+  resolveDesktopInlineImagePreviewDataUrl,
   unlinkDesktopSelectedAsset,
 } from "../src/desktop_asset_controller.ts";
 import { applyAttachmentFileStatus, createAttachmentFileSnapshot } from "../src/attachment_operation_presenter.ts";
@@ -658,6 +661,79 @@ test("Asset preview controller loads matching identity and clears payload on clo
   assert.equal(ready.preview?.content, "preview");
   assert.equal(closeDesktopAssetPreview(ready).preview, undefined);
   assert.equal(selectDesktopAsset(ready, "asset-1").previewState, "Idle");
+});
+
+test("Asset preview readback preserves query changes made while the preview request was running", async () => {
+  const loading = requestDesktopAssetLoad(createDesktopAssetSnapshot("workspace-1"), "doc-1");
+  const selected = selectDesktopAsset(applyDesktopAssetResult(loading, loading.generation, page()), "asset-1");
+  const previewing = requestDesktopAssetPreview(selected);
+  const filtered = setDesktopAssetQuery(previewing, "architecture");
+  const completed = await loadDesktopAssetPreview({
+    async getPreview() { return { assetId: "asset-1", capability: "text", mediaType: "text/plain", presentation: "text", content: "preview" } as const; },
+  }, previewing);
+
+  const merged = mergeDesktopAssetPreviewResult(
+    filtered,
+    completed,
+    previewing.previewGeneration!,
+    "asset-1",
+  );
+
+  assert.equal(merged.query, "architecture");
+  assert.equal(merged.previewState, "Ready");
+  assert.equal(merged.preview?.content, "preview");
+});
+
+test("Asset preview readback does not resurrect a selection removed by a filter change", async () => {
+  const loading = requestDesktopAssetLoad(createDesktopAssetSnapshot("workspace-1"), "doc-1");
+  const selected = selectDesktopAsset(applyDesktopAssetResult(loading, loading.generation, page()), "asset-1");
+  const previewing = requestDesktopAssetPreview(selected);
+  const filtered = setDesktopAssetMediaFilter(previewing, "document");
+  const completed = await loadDesktopAssetPreview({
+    async getPreview() { return { assetId: "asset-1", capability: "text", mediaType: "text/plain", presentation: "text", content: "preview" } as const; },
+  }, previewing);
+
+  const merged = mergeDesktopAssetPreviewResult(
+    filtered,
+    completed,
+    previewing.previewGeneration!,
+    "asset-1",
+  );
+
+  assert.equal(merged.mediaFilter, "document");
+  assert.equal(merged.selectedAssetId, undefined);
+  assert.equal(merged.previewState, "Idle");
+  assert.equal(merged.preview, undefined);
+});
+
+test("Asset preview controller keeps document inline image previews independently from selected preview", async () => {
+  const loading = requestDesktopAssetLoad(createDesktopAssetSnapshot("workspace-1"), "doc-1");
+  const ready = applyDesktopAssetResult(loading, loading.generation, {
+    ...page(),
+    assets: [
+      { assetId: "asset-image", label: "이미지", fileName: "image.png", mediaType: "image/png", byteSize: 10, status: "available" },
+      { assetId: "asset-pdf", label: "문서", fileName: "doc.pdf", mediaType: "application/pdf", byteSize: 20, status: "available" },
+    ],
+  });
+  const cached = applyDesktopInlineImagePreviewResult(ready, {
+    assetId: "asset-image",
+    capability: "image",
+    mediaType: "image/png",
+    presentation: "data_url",
+    content: "data:image/png;base64,AA==",
+  });
+  const rejected = applyDesktopInlineImagePreviewResult(cached, {
+    assetId: "asset-pdf",
+    capability: "pdf",
+    mediaType: "application/pdf",
+    presentation: "data_url",
+    content: "data:application/pdf;base64,AA==",
+  });
+
+  assert.equal(resolveDesktopInlineImagePreviewDataUrl(rejected, "asset-image"), "data:image/png;base64,AA==");
+  assert.equal(resolveDesktopInlineImagePreviewDataUrl(rejected, "asset-pdf"), undefined);
+  assert.equal(closeDesktopAssetPreview(rejected).inlineImagePreviewCache?.length, 1);
+  assert.equal(selectDesktopAsset(rejected, "asset-pdf").inlineImagePreviewCache?.length, 1);
 });
 
 test("Asset preview controller rejects identity mismatch and exposes unsupported state", async () => {

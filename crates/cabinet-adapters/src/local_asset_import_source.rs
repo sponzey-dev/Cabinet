@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs::{self, File, Metadata};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use cabinet_domain::asset::{AssetImportDescriptor, AssetImportHandle};
@@ -25,9 +26,19 @@ impl LocalAssetImportSourceConfig {
 
 #[derive(Debug)]
 struct RegisteredSource {
-    path: PathBuf,
     descriptor: AssetImportDescriptor,
-    identity: SourceIdentity,
+    content: RegisteredSourceContent,
+}
+
+#[derive(Debug)]
+enum RegisteredSourceContent {
+    File {
+        path: PathBuf,
+        identity: SourceIdentity,
+    },
+    InlineBytes {
+        bytes: Arc<[u8]>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,9 +84,36 @@ impl LocalAssetImportSource {
         self.sources.insert(
             handle,
             RegisteredSource {
-                path: canonical_path,
                 descriptor: descriptor.clone(),
-                identity,
+                content: RegisteredSourceContent::File {
+                    path: canonical_path,
+                    identity,
+                },
+            },
+        );
+        Ok(descriptor)
+    }
+
+    pub fn register_inline_bytes(
+        &mut self,
+        handle: AssetImportHandle,
+        file_name: &str,
+        media_type: &str,
+        bytes: Vec<u8>,
+    ) -> Result<AssetImportDescriptor, AssetImportSourceError> {
+        if bytes.is_empty() {
+            return Err(AssetImportSourceError::UnsafeSource);
+        }
+        let descriptor =
+            AssetImportDescriptor::new(handle.clone(), file_name, media_type, bytes.len() as u64)
+                .map_err(|_| AssetImportSourceError::UnsafeSource)?;
+        self.sources.insert(
+            handle,
+            RegisteredSource {
+                descriptor: descriptor.clone(),
+                content: RegisteredSourceContent::InlineBytes {
+                    bytes: bytes.into(),
+                },
             },
         );
         Ok(descriptor)
@@ -91,9 +129,11 @@ impl LocalAssetImportSource {
     }
 
     fn validate_unchanged(source: &RegisteredSource) -> Result<(), AssetImportSourceError> {
-        let metadata = safe_regular_file_metadata(&source.path)?;
-        if source_identity(&metadata)? != source.identity {
-            return Err(AssetImportSourceError::SourceChanged);
+        if let RegisteredSourceContent::File { path, identity } = &source.content {
+            let metadata = safe_regular_file_metadata(path)?;
+            if source_identity(&metadata)? != *identity {
+                return Err(AssetImportSourceError::SourceChanged);
+            }
         }
         Ok(())
     }
@@ -120,21 +160,33 @@ impl AssetImportSource for LocalAssetImportSource {
         }
         let source = self.registered(handle)?;
         Self::validate_unchanged(source)?;
-        if offset > source.identity.byte_size {
+        if offset > source.descriptor.byte_size() {
             return Err(AssetImportSourceError::SourceChanged);
         }
 
-        let mut file =
-            File::open(&source.path).map_err(|_| AssetImportSourceError::ReadUnavailable)?;
-        file.seek(SeekFrom::Start(offset))
-            .map_err(|_| AssetImportSourceError::ReadUnavailable)?;
-        let mut bytes = vec![0; max_bytes];
-        let read = file
-            .read(&mut bytes)
-            .map_err(|_| AssetImportSourceError::ReadUnavailable)?;
-        bytes.truncate(read);
-        let eof = offset.saturating_add(read as u64) >= source.identity.byte_size;
-        AssetImportChunk::new(offset, bytes, eof, max_bytes)
+        match &source.content {
+            RegisteredSourceContent::File { path, identity } => {
+                let mut file =
+                    File::open(path).map_err(|_| AssetImportSourceError::ReadUnavailable)?;
+                file.seek(SeekFrom::Start(offset))
+                    .map_err(|_| AssetImportSourceError::ReadUnavailable)?;
+                let mut bytes = vec![0; max_bytes];
+                let read = file
+                    .read(&mut bytes)
+                    .map_err(|_| AssetImportSourceError::ReadUnavailable)?;
+                bytes.truncate(read);
+                let eof = offset.saturating_add(read as u64) >= identity.byte_size;
+                AssetImportChunk::new(offset, bytes, eof, max_bytes)
+            }
+            RegisteredSourceContent::InlineBytes { bytes } => {
+                let start =
+                    usize::try_from(offset).map_err(|_| AssetImportSourceError::SourceChanged)?;
+                let end = start.saturating_add(max_bytes).min(bytes.len());
+                let chunk = bytes[start..end].to_vec();
+                let eof = end >= bytes.len();
+                AssetImportChunk::new(offset, chunk, eof, max_bytes)
+            }
+        }
     }
 }
 

@@ -50,12 +50,12 @@ test("markdown preview renders heading anchor, callout, link resolution, and mis
   assert.equal(assetParagraph?.inlineActions[0]?.assetState, "missing");
 });
 
-test("document authoring workspace keeps current history paths split and defaults to WYSIWYG with plain text source entry", () => {
+test("document authoring workspace keeps current history paths split and defaults to a single WYSIWYG surface", () => {
   const workspace = createDocumentAuthoringWorkspaceModel(currentDocument(), historyPage());
 
   assert.equal(workspace.mode, "document-authoring-workspace");
   assert.equal(workspace.editorSurface, "wysiwyg");
-  assert.equal(workspace.sourceEntry, "plain-text-modal");
+  assert.equal("sourceEntry" in workspace, false);
   assert.equal("viewMode" in workspace, false);
   assert.equal("availableModes" in workspace, false);
   assert.equal(workspace.current.queryName, "get-current-document");

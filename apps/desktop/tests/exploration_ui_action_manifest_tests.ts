@@ -28,6 +28,7 @@ test("manifest covers all required exploration routes mutations and disabled pen
     "open-canvas-document", "open-canvas-asset", "recover-canvas",
     "rename-canvas", "cancel-canvas-rename", "confirm-canvas-rename", "archive-canvas", "cancel-canvas-archive", "confirm-canvas-archive",
     "graph-zoom-in", "graph-zoom-out", "graph-fit-view", "graph-reset-layout", "graph-pause-layout", "graph-resume-layout",
+    "graph-play-timeline", "graph-pause-timeline", "graph-resume-timeline", "graph-reset-timeline",
     "import-asset", "cancel-asset-import", "link-asset", "unlink-asset", "open-linked-document",
   ]) {
     assert.equal(byId.get(id)?.state, "connected", `${id} must be connected`);

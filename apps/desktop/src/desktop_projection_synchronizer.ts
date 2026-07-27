@@ -12,8 +12,16 @@ export type ProjectionSynchronizationStateValue = typeof ProjectionSynchronizati
 type ProjectionSynchronizationEvent = "start" | "reindexed" | "completed" | "failed";
 
 export type ProjectionSynchronizationResult =
-  | Readonly<{ readonly state: "Completed"; readonly readyCount: number }>
-  | Readonly<{ readonly state: "Failed"; readonly errorCode: "PROJECTION_IDENTITY_INVALID" | "PROJECTION_SYNC_INCOMPLETE" | "PROJECTION_SYNC_FAILED" }>;
+  | Readonly<{ readonly state: "Completed"; readonly readyCount: number; readonly sourceRevision: string }>
+  | Readonly<{
+    readonly state: "Failed";
+    readonly errorCode:
+      | "PROJECTION_IDENTITY_INVALID"
+      | "PROJECTION_SYNC_INCOMPLETE"
+      | "PROJECTION_SYNC_READBACK_NOT_READY"
+      | "PROJECTION_SYNC_REVISION_INVALID"
+      | "PROJECTION_SYNC_FAILED";
+  }>;
 
 export function transitionProjectionSynchronization(
   state: ProjectionSynchronizationStateValue,
@@ -29,7 +37,7 @@ export function transitionProjectionSynchronization(
 }
 
 export async function synchronizeCurrentDocumentProjections(
-  projection: Pick<DesktopProjectionTransport, "requestReindex" | "runWorker">,
+  projection: Pick<DesktopProjectionTransport, "requestReindex" | "runWorker" | "getFreshness">,
   workspaceId: string,
   documentId: string,
   onStateChanged: (state: ProjectionSynchronizationStateValue) => void = () => {},
@@ -51,11 +59,27 @@ export async function synchronizeCurrentDocumentProjections(
       onStateChanged(transitionProjectionSynchronization(state, "failed"));
       return Object.freeze({ state: "Failed", errorCode: "PROJECTION_SYNC_INCOMPLETE" });
     }
+    const freshness = await projection.getFreshness(workspace, document);
+    if (freshness.state !== "ready") {
+      onStateChanged(transitionProjectionSynchronization(state, "failed"));
+      return Object.freeze({ state: "Failed", errorCode: "PROJECTION_SYNC_READBACK_NOT_READY" });
+    }
+    const sourceRevision = safeRevision(freshness.currentVersionId);
+    if (!sourceRevision) {
+      onStateChanged(transitionProjectionSynchronization(state, "failed"));
+      return Object.freeze({ state: "Failed", errorCode: "PROJECTION_SYNC_REVISION_INVALID" });
+    }
     state = transitionProjectionSynchronization(state, "completed");
     onStateChanged(state);
-    return Object.freeze({ state: "Completed", readyCount: worker.readyCount });
+    return Object.freeze({ state: "Completed", readyCount: worker.readyCount, sourceRevision });
   } catch {
     onStateChanged(transitionProjectionSynchronization(state, "failed"));
     return Object.freeze({ state: "Failed", errorCode: "PROJECTION_SYNC_FAILED" });
   }
+}
+
+function safeRevision(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 256 || /[\u0000-\u001f\u007f]/.test(trimmed)) return undefined;
+  return trimmed;
 }

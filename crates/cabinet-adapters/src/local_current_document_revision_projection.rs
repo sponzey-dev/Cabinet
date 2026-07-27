@@ -91,6 +91,11 @@ impl CurrentDocumentRevisionProjectionWriter for LocalCurrentDocumentRevisionPro
     {
         let document_id = projection.record().document_id().clone();
         self.ensure_authoritative_version(workspace_id, &document_id, projection.version_id())?;
+        let existing = self
+            .documents
+            .get_current_by_id(workspace_id, &document_id)
+            .map_err(map_document_error)?;
+        let projection = preserve_document_creation_time(projection, existing.as_ref())?;
 
         if let Some(stored) = self.load_identity(workspace_id, &document_id)? {
             match stored.revision_number.cmp(&projection.revision_number()) {
@@ -131,6 +136,34 @@ impl CurrentDocumentRevisionProjectionWriter for LocalCurrentDocumentRevisionPro
         .map_err(|_| CurrentDocumentRevisionProjectionError::StorageUnavailable)?;
         Ok(CurrentDocumentRevisionProjectionOutcome::Applied)
     }
+}
+
+fn preserve_document_creation_time(
+    projection: CurrentDocumentRevisionProjection,
+    existing: Option<&cabinet_ports::document_repository::CurrentDocumentRecord>,
+) -> Result<CurrentDocumentRevisionProjection, CurrentDocumentRevisionProjectionError> {
+    let version_id = projection.version_id().clone();
+    let revision_number = projection.revision_number();
+    let mut record = projection.into_record();
+    match (
+        existing.and_then(|current| current.created_at_epoch_ms()),
+        record.created_at_epoch_ms(),
+    ) {
+        (Some(current), Some(incoming)) if current != incoming => {
+            return Err(CurrentDocumentRevisionProjectionError::CorruptedProjection);
+        }
+        (Some(current), None) => {
+            record = record
+                .with_created_at_epoch_ms(current)
+                .map_err(|_| CurrentDocumentRevisionProjectionError::CorruptedProjection)?;
+        }
+        _ => {}
+    }
+    Ok(CurrentDocumentRevisionProjection::new(
+        record,
+        version_id,
+        revision_number,
+    ))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -52,13 +52,14 @@ test("shared shell compact visible text remains at least eleven pixels", () => {
   assertFontSizeAtLeast(".local-badge", 11);
   assertFontSizeAtLeast(".cabinet-summary small", 11);
   assertFontSizeAtLeast(".sidebar-section-label", 11);
-  assertFontSizeAtLeast(".sidebar-document-tree button", 11);
+  assertFontSizeAtLeast(".tree-document-item", 11);
   assertFontSizeAtLeast(".sidebar-footer", 11);
   assertFontSizeAtLeast(".topbar-search", 11);
 });
 
 test("shared shell keeps focus disabled and minimum geometry contracts", () => {
   assert.match(css, /button:focus-visible, input:focus-visible\s*\{[^}]*outline:\s*3px solid var\(--focus-ring\)/s);
+  assert.match(css, /\[data-workspace-route-main\]:focus\s*\{[^}]*outline:\s*none/s);
   assert.match(css, /button:disabled\s*\{[^}]*opacity:\s*\.48/s);
   assert.match(css, /body\s*\{[^}]*min-width:\s*760px/s);
   for (const declaration of [
@@ -70,7 +71,12 @@ test("shared shell keeps focus disabled and minimum geometry contracts", () => {
 });
 
 test("shared shell remains bounded to the desktop viewport while route content owns scrolling", () => {
+  assert.match(rule("html, body, #app"), /width:\s*100%/);
+  assert.match(rule("html, body, #app"), /height:\s*100%/);
+  assert.match(rule("body"), /overflow:\s*hidden/);
+  assert.match(rule(".desktop-shell"), /width:\s*100%/);
   assert.match(rule(".desktop-shell"), /height:\s*100vh/);
+  assert.match(rule(".desktop-shell"), /height:\s*100dvh/);
   assert.match(rule(".desktop-shell"), /overflow:\s*hidden/);
   assert.match(rule(".desktop-main"), /overflow:\s*auto/);
 });
@@ -78,11 +84,14 @@ test("shared shell remains bounded to the desktop viewport while route content o
 test("graph renderer consumes the bounded grid row instead of forcing viewport overflow", () => {
   assert.match(rule(".graph-main"), /grid-template-rows:\s*auto auto minmax\(0,\s*1fr\)/);
   assert.match(rule(".graph-stage"), /min-height:\s*0/);
+  assert.doesNotMatch(css, /\.graph-grid\b/);
+  assert.doesNotMatch(rule(".graph-stage"), /background-image/);
 });
 
 test("canvas renderer consumes the bounded grid row instead of forcing viewport overflow", () => {
   assert.match(rule(".canvas-main"), /grid-template-rows:\s*auto auto minmax\(0,\s*1fr\)/);
   assert.match(css, /\.canvas-stage\s*\{\s*position:\s*relative;\s*min-height:\s*0/);
+  assert.match(rule(".canvas-stage"), /background-image:\s*linear-gradient/);
 });
 
 test("canvas toolbar keeps every action visible at the minimum supported viewport", () => {
@@ -143,6 +152,63 @@ test("global search overlay is a bounded dialog panel inside the shell viewport"
   assert.match(rule(".global-search-close"), /min-height:\s*44px/);
   assert.match(rule(".global-search-footer"), /border-top:\s*1px solid var\(--border\)/);
   assert.match(rule(".global-search-empty"), /min-height:\s*160px/);
+});
+
+test("document editor keeps a stable resize container while allowing editor popups", () => {
+  assert.match(rule(".authoring-main"), /height:\s*calc\(100vh - var\(--shell-topbar-height\)\)/);
+  assert.match(rule(".authoring-main"), /max-height:\s*calc\(100vh - var\(--shell-topbar-height\)\)/);
+  assert.match(rule(".authoring-main"), /grid-template-rows:\s*auto minmax\(0,\s*1fr\)/);
+  assert.match(rule(".authoring-main"), /overflow:\s*hidden/);
+  assert.match(rule(".authoring-layout"), /min-height:\s*0/);
+  assert.match(rule(".authoring-layout"), /height:\s*100%/);
+  assert.match(rule(".authoring-layout"), /max-height:\s*100%/);
+  assert.match(rule(".authoring-layout"), /overflow:\s*hidden/);
+  assert.match(rule(".authoring-workspace"), /max-height:\s*100%/);
+  assert.match(rule(".authoring-workspace.mode-editor"), /overflow:\s*auto/);
+  assert.match(rule(".authoring-workspace.mode-editor"), /z-index:\s*2/);
+  assert.match(rule(".authoring-context-column"), /align-self:\s*stretch/);
+  assert.match(rule(".authoring-context-column"), /height:\s*100%/);
+  assert.match(rule(".authoring-context-column"), /max-height:\s*calc\(100vh - var\(--shell-topbar-height\) - 38px\)/);
+  assert.match(rule(".authoring-context-column"), /overflow:\s*hidden/);
+  assert.match(rule(".authoring-context-column"), /background:\s*#fbfdfe/);
+  assert.match(rule(".authoring-context-scroll"), /height:\s*100%/);
+  assert.match(rule(".authoring-context-scroll"), /overflow-y:\s*auto/);
+  assert.match(rule(".authoring-context-scroll"), /overflow-x:\s*hidden/);
+  assert.match(rule(".authoring-context-scroll"), /overscroll-behavior:\s*contain/);
+  assert.match(rule(".authoring-context-scroll"), /scrollbar-gutter:\s*stable/);
+  assert.match(rule(".authoring-context-scroll"), /padding:\s*12px/);
+  assert.doesNotMatch(rule(".authoring-context-column"), /overflow-y:\s*auto/);
+  assert.doesNotMatch(rule(".authoring-context-column"), /align-content:\s*start/);
+  assert.match(rule(".authoring-context-scroll > .overview-card:first-child"), /margin-top:\s*0/);
+  assert.match(rule(".authoring-context-scroll > :last-child"), /margin-bottom:\s*0/);
+  assert.match(rule(".authoring-context-column .overview-card"), /background:\s*var\(--surface\)/);
+  assert.match(rule(".authoring-context-column .overview-card"), /margin:\s*0 0 16px/);
+  assert.match(rule(".authoring-context-column :is(.document-inspector)"), /margin:\s*0/);
+  assert.match(rule(".authoring-context-column :is(.document-inspector)"), /background:\s*var\(--surface\)/);
+  assert.match(rule(".authoring-context-column :is(.document-inspector)"), /box-shadow:\s*none/);
+  assert.match(rule(".authoring-context-column .overview-card"), /box-shadow:\s*none/);
+  assert.match(rule(".authoring-context-column .overview-card"), /border-color:\s*var\(--border\)/);
+  assert.match(rule(".authoring-context-column :is(.document-inspector)"), /border-color:\s*var\(--border\)/);
+  assert.match(rule(".authoring-context-column :is(.document-inspector)"), /overflow:\s*hidden/);
+  assert.match(rule(".authoring-context-column .overview-card"), /overflow:\s*hidden/);
+  assert.match(rule(".authoring-context-column .authoring-map-card"), /min-height:\s*0/);
+  assert.match(rule(".authoring-context-column .authoring-local-graph-stage"), /min-height:\s*278px/);
+  assert.match(rule(".authoring-context-column :is(.document-inspector-panel)"), /max-height:\s*none/);
+  assert.match(rule(".milkdown-document-surface"), /overflow:\s*visible/);
+  assert.match(rule(".milkdown-editor-host"), /overflow:\s*visible/);
+  assert.match(rule(".milkdown-editor-host"), /color:\s*var\(--ink\)/);
+  assert.match(rule(".milkdown-editor-host"), /background:\s*var\(--surface\)/);
+  assert.match(rule(".milkdown-editor-host .milkdown"), /min-height:\s*520px/);
+  assert.match(rule(".milkdown-editor-host .milkdown"), /background:\s*var\(--surface\)/);
+  assert.match(rule(".milkdown-editor-host .ProseMirror"), /background:\s*var\(--surface\)/);
+  assert.match(rule(".milkdown-editor-host [role=\"menu\"],\n.milkdown-editor-host [data-radix-popper-content-wrapper],\n.milkdown-editor-host .milkdown-slash-menu,\n.milkdown-editor-host .milkdown-tooltip"), /z-index:\s*80/);
+  assert.match(rule(".authoring-workspace.mode-compare"), /overflow:\s*hidden/);
+});
+
+test("document context column keeps scroll behavior in narrow desktop layouts", () => {
+  assert.match(css, /@media \(max-width: 900px\)[\s\S]*?\.authoring-context-scroll\s*\{[^}]*overflow-y:\s*auto/s);
+  assert.match(css, /@media \(max-width: 900px\)[\s\S]*?\.authoring-context-scroll\s*\{[^}]*overflow-x:\s*hidden/s);
+  assert.doesNotMatch(css, /@media \(max-width: 900px\)[\s\S]*?\.authoring-context-column\s*\{[^}]*overflow:\s*visible/s);
 });
 
 function assertFontSizeAtLeast(selector: string, minimum: number): void {

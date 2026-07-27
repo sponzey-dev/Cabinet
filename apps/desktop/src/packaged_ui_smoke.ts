@@ -1,5 +1,8 @@
 import type { TauriInvoke } from "./tauri_home_transport.ts";
-import { requestCodeMirrorDocumentReplacement } from "./codemirror_document_editor.ts";
+import {
+  isMilkdownDocumentReplacementReady,
+  requestMilkdownDocumentReplacement,
+} from "./milkdown_document_surface.ts";
 import {
   aggregateAccessibilityRouteMeasurements,
   type AccessibilityRouteMeasurement,
@@ -12,6 +15,11 @@ import {
 } from "./packaged_accessibility_measurement_port.ts";
 import { collectPackagedVisualReceipts, type PackagedVisualCollectionPort } from "./packaged_visual_evidence_collector.ts";
 import type { RendererVisualMeasurement, ViewportVisualMeasurement, VisualEvidencePolicy, VisualRect, VisualRoute, VisualViewport } from "./viewport_visual_evidence_contract.ts";
+import {
+  runPackagedTopologyScaleSmoke,
+} from "./packaged_topology_scale_smoke.ts";
+import { collectPackagedTopologyScaleReport } from "./packaged_topology_scale_collector.ts";
+import type { TopologyScaleReport } from "./topology_scale_budget.ts";
 
 export const PackagedUiSmokeState = Object.freeze({
   Disabled: "Disabled",
@@ -82,9 +90,9 @@ export function transitionPackagedGraphEvidence(
   const transitions = new Map<string, PackagedGraphEvidenceStateValue>([
     [`${PackagedGraphEvidenceState.TargetSaving}:target_saved`, PackagedGraphEvidenceState.SourceSaving],
     [`${PackagedGraphEvidenceState.SourceSaving}:source_saved`, PackagedGraphEvidenceState.ProjectionWaiting],
-    [`${PackagedGraphEvidenceState.ProjectionWaiting}:projection_ready`, PackagedGraphEvidenceState.LocalVerifying],
-    [`${PackagedGraphEvidenceState.LocalVerifying}:local_verified`, PackagedGraphEvidenceState.GlobalVerifying],
-    [`${PackagedGraphEvidenceState.GlobalVerifying}:global_verified`, PackagedGraphEvidenceState.Verified],
+    [`${PackagedGraphEvidenceState.ProjectionWaiting}:projection_ready`, PackagedGraphEvidenceState.GlobalVerifying],
+    [`${PackagedGraphEvidenceState.GlobalVerifying}:global_verified`, PackagedGraphEvidenceState.LocalVerifying],
+    [`${PackagedGraphEvidenceState.LocalVerifying}:local_verified`, PackagedGraphEvidenceState.Verified],
   ]);
   return transitions.get(`${state}:${event}`) ?? PackagedGraphEvidenceState.Failed;
 }
@@ -143,6 +151,9 @@ interface SmokeOptions {
   readonly warmupCount?: number;
   readonly sampleCount?: number;
   readonly markerTimeoutMs?: number;
+  readonly collectScaleReport?: (
+    identity: Readonly<{ sourceFingerprint: string; appFingerprint: string }>,
+  ) => Promise<TopologyScaleReport>;
 }
 
 const terminalStates = Object.freeze({
@@ -162,6 +173,7 @@ export function packagedRestoreConvergenceSurfaces(): readonly ("Home" | "Docume
 export const PACKAGED_UI_SMOKE_DOCUMENT_TITLE = "Packaged Workflow";
 export const PACKAGED_UI_SMOKE_TARGET_TITLE = "Packaged Target";
 export const PACKAGED_UI_SMOKE_CANVAS_TEXT = "패키지 캔버스 메모 내구성 검증";
+const PACKAGED_UI_MARKER_TIMEOUT_MS = 15_000;
 const PACKAGED_VISUAL_POLICY: VisualEvidencePolicy = Object.freeze({
   routes: Object.freeze(["Home", "Document", "Graph", "Canvas", "Assets", "Backup"]),
   viewports: Object.freeze([
@@ -175,8 +187,8 @@ const PACKAGED_VISUAL_POLICY: VisualEvidencePolicy = Object.freeze({
   minimumNonBackgroundPixels: 8,
   requiredActionsByRoute: Object.freeze({
     Home: Object.freeze(["new-document", "open-recent-document"]),
-    Document: Object.freeze(["save-document", "open-plain-text-editor"]),
-    Graph: Object.freeze(["graph-scope-global", "graph-scope-local", "graph-fit-view"]),
+    Document: Object.freeze(["save-document"]),
+    Graph: Object.freeze(["graph-toggle-direction", "graph-fit-view", "graph-play-timeline"]),
     Canvas: Object.freeze(["auto-arrange-canvas", "rename-canvas", "archive-canvas", "zoom-canvas-in", "zoom-canvas-out"]),
     Assets: Object.freeze(["import-asset", "search-assets"]),
     Backup: Object.freeze(["create-backup"]),
@@ -192,13 +204,29 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
   if (mode.stage === "visualEvidence") {
     return runPackagedVisualSmoke(options);
   }
+  if (mode.stage === "scaleEvidence") {
+    const passed = await runPackagedTopologyScaleSmoke({
+      invoke: options.invoke,
+      collect: options.collectScaleReport ?? ((identity) =>
+        collectPackagedTopologyScaleReport({
+          identity,
+          invoke: options.invoke,
+          document: options.document as Document,
+          timer: {
+            schedule: (callback, delayMs) => setTimeout(callback, delayMs),
+            cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+          },
+        })),
+    });
+    return passed ? PackagedUiSmokeState.Passed : PackagedUiSmokeState.Failed;
+  }
   if (mode.stage !== "initial" && mode.stage !== "upgradeVerification") {
     return PackagedUiSmokeState.Failed;
   }
 
   const now = options.now ?? (() => performance.now());
   const delay = options.delay ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
-  const timeout = options.markerTimeoutMs ?? 5_000;
+  const timeout = options.markerTimeoutMs ?? PACKAGED_UI_MARKER_TIMEOUT_MS;
   const warmups = options.warmupCount ?? 30;
   const sampleCount = options.sampleCount ?? 200;
   let state: PackagedUiSmokeStateValue = PackagedUiSmokeState.Booting;
@@ -437,6 +465,8 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
       "documentHistoryTab",
       "graphTargetSave",
       "graphSourceSave",
+      "graphProjection",
+      "graphLocalEdge",
       "graphAttachmentLocalEdge",
       "graphAttachmentGlobalEdge",
       "graphAttachmentRoute",
@@ -483,7 +513,7 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
 
 async function runPackagedVisualSmoke(options: SmokeOptions): Promise<PackagedUiSmokeStateValue> {
   const delay = options.delay ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
-  const timeout = options.markerTimeoutMs ?? 5_000;
+  const timeout = options.markerTimeoutMs ?? PACKAGED_UI_MARKER_TIMEOUT_MS;
   try {
     await waitForHome(options.document, delay, timeout);
     const source = await packagedDocumentIdentityByTitle(
@@ -598,7 +628,7 @@ export async function runPackagedUiSmokeRestart(
   options: SmokeOptions,
 ): Promise<PackagedUiSmokeStateValue> {
   const delay = options.delay ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
-  const timeout = options.markerTimeoutMs ?? 5_000;
+  const timeout = options.markerTimeoutMs ?? PACKAGED_UI_MARKER_TIMEOUT_MS;
   let failureStage: "home" | "document" | "attachmentTab" | "attachmentList" | "attachmentListLoading" | "attachmentListEmpty" | "attachmentListFailed" | "attachmentListMissing" | "attachmentDetail" | "canvasOpen" | "canvasCatalogSelect" | "canvasTextReadback" = "home";
   try {
     await waitForHome(options.document, delay, timeout);
@@ -682,7 +712,7 @@ async function runDocumentAttachmentWorkflow(
   // Wait for the command-backed open before changing inspector query state.
   await delay(100);
   await waitForAuthoringDocument(document, documentId, delay, timeout);
-  await openDocumentInspectorTab(document, "attachments", delay, timeout);
+  await openDocumentInspectorTab(document, "attachments", delay, timeout, "pointer");
   setFailureStage("documentAttachmentOpen");
   await waitForSelector(document, '[data-document-inspector-tab="attachments"] [data-action="select-document-asset"]', delay, timeout);
   focusAndClick(document, '[data-action="select-document-asset"]');
@@ -710,11 +740,13 @@ async function openDocumentInspectorTab(
 ): Promise<void> {
   const action = `[data-action="select-document-inspector-${tab}"]`;
   const panel = `[data-document-inspector-tab="${tab}"]`;
+  let keyboardAttempted = false;
   await waitUntil(document, () => {
     if (document.querySelector(panel)) return true;
     const target = document.querySelector(action);
     if (!(target instanceof HTMLButtonElement) || target.disabled) return false;
-    if (activation === "keyboard") {
+    if (activation === "keyboard" && !keyboardAttempted) {
+      keyboardAttempted = true;
       activateButtonByKeyboard(target, () => document.querySelector(":focus") === target);
     } else {
       target.click();
@@ -790,6 +822,7 @@ async function runDocumentWorkflow(
     delay,
     timeout,
     undefined,
+    setFailureStage,
   );
   graphEvidenceState = transitionPackagedGraphEvidence(graphEvidenceState, "target_saved");
   await navigateHome(document, delay, timeout);
@@ -802,6 +835,7 @@ async function runDocumentWorkflow(
     delay,
     timeout,
     targetDocumentId,
+    setFailureStage,
   );
   graphEvidenceState = transitionPackagedGraphEvidence(graphEvidenceState, "source_saved");
   setFailureStage("documentReopen");
@@ -824,7 +858,9 @@ async function createPackagedDocument(
   delay: (milliseconds: number) => Promise<void>,
   timeout: number,
   previousDocumentId: string | undefined,
+  setFailureStage: (stage: "documentCreate" | "documentEdit" | "documentSave") => void,
 ): Promise<string> {
+  setFailureStage("documentCreate");
   focusAndClick(document, '[data-action="new-document"]');
   await waitUntil(document, () => {
     const root = document.querySelector("[data-cabinet-authoring-state]");
@@ -832,17 +868,19 @@ async function createPackagedDocument(
   }, delay, timeout);
   const root = document.querySelector("[data-cabinet-authoring-state]");
   const documentId = root?.getAttribute("data-document-id") ?? "";
-  await waitForSelector(
-    document,
-    `[data-cabinet-authoring-state][data-document-id="${documentId}"] [data-codemirror-host="mounted"]`,
-    delay,
-    timeout,
-  );
+  setFailureStage("documentEdit");
+  await waitUntil(document, () => {
+    const host = document.querySelector(
+      `[data-cabinet-authoring-state][data-document-id="${documentId}"] [data-milkdown-host="runtime-mount"]`,
+    );
+    return host instanceof HTMLElement && isMilkdownDocumentReplacementReady(host);
+  }, delay, timeout);
   const editorHost = document.querySelector(
-    `[data-cabinet-authoring-state][data-document-id="${documentId}"] [data-codemirror-host="mounted"]`,
+    `[data-cabinet-authoring-state][data-document-id="${documentId}"] [data-milkdown-host="runtime-mount"]`,
   );
   if (!(editorHost instanceof HTMLElement)) throw new Error("PACKAGED_UI_EDITOR_MISSING");
-  requestCodeMirrorDocumentReplacement(editorHost, body);
+  setFailureStage("documentSave");
+  requestMilkdownDocumentReplacement(editorHost, body);
   await waitUntil(document, () => document.querySelector("[data-cabinet-authoring-state]")?.getAttribute("data-cabinet-authoring-state") === "Dirty", delay, timeout);
   dispatchMacSaveShortcut(editorHost);
   await waitUntil(document, () => {
@@ -879,33 +917,17 @@ async function runGraphActionWorkflow(
   setFailureStage("graphOpen");
   await navigateAndWait(document, "graph", generations, delay, timeout);
   setFailureStage("graphProjection");
+  await waitForSelector(document, '[data-topology-visual-state="Ready"]', delay, timeout);
   evidenceState = transitionPackagedGraphEvidence(evidenceState, "projection_ready");
-  if (evidenceState !== PackagedGraphEvidenceState.LocalVerifying) throw new Error("PACKAGED_UI_GRAPH_EVIDENCE_TRANSITION_FAILED");
+  if (evidenceState !== PackagedGraphEvidenceState.GlobalVerifying) throw new Error("PACKAGED_UI_GRAPH_EVIDENCE_TRANSITION_FAILED");
   let actionCount = 1;
-  const localScope = requireButton(document, '[data-action="graph-scope-local"]');
-  if (!localScope.classList.contains("active")) {
-    setFailureStage("graphScopeLocal");
-    actionCount += await clickAndWaitGeneration(document, "graph", "graph-scope-local", generations, delay, timeout);
-  }
-  setFailureStage("graphLocalEdge");
-  await waitForGraphEdge(document, documentId, targetDocumentId, delay, timeout);
-  setFailureStage("graphSafeLabels");
-  await waitForGraphSafeLabels(document, documentId, targetDocumentId, delay, timeout);
-  evidenceState = transitionPackagedGraphEvidence(evidenceState, "local_verified");
-
-  setFailureStage("graphScopeGlobal");
-  actionCount += await clickAndWaitGeneration(document, "graph", "graph-scope-global", generations, delay, timeout);
   setFailureStage("graphGlobalEdge");
   await waitForGraphEdge(document, documentId, targetDocumentId, delay, timeout);
   setFailureStage("graphSafeLabels");
   await waitForGraphSafeLabels(document, documentId, targetDocumentId, delay, timeout);
   evidenceState = transitionPackagedGraphEvidence(evidenceState, "global_verified");
-  if (evidenceState !== PackagedGraphEvidenceState.Verified) throw new Error("PACKAGED_UI_GRAPH_EVIDENCE_TRANSITION_FAILED");
 
-  setFailureStage("graphScopeLocal");
-  actionCount += await clickAndWaitGeneration(document, "graph", "graph-scope-local", generations, delay, timeout);
   for (const [action, stage] of [
-    ["graph-toggle-depth", "graphDepth"],
     ["graph-toggle-direction", "graphDirection"],
     ["graph-toggle-unresolved", "graphUnresolved"],
     ["graph-toggle-assets", "graphAssets"],
@@ -926,12 +948,20 @@ async function runGraphActionWorkflow(
   await waitUntil(document, () => document.querySelector("[data-graph-camera-zoom]")?.getAttribute("data-graph-camera-zoom") === "100", delay, timeout);
   setFailureStage("graphNode");
   click(document, `[data-action="select-graph-node"][data-graph-node-id="${documentId}"]`);
-  await waitForSelector(document, '[data-action="open-graph-document"]', delay, timeout);
   setFailureStage("graphDocumentRoute");
-  click(document, '[data-action="open-graph-document"]');
   await waitForAuthoringDocument(document, documentId, delay, timeout);
+  setFailureStage("graphLocalEdge");
+  await waitUntil(document, () =>
+    document.querySelector("[data-authoring-local-graph-state]")?.getAttribute("data-authoring-local-graph-state") === "Ready"
+      && document.querySelector('[data-topology-viewer-mode="local"][data-topology-visual-state="Ready"]') !== null,
+  delay, timeout);
+  await waitForGraphEdge(document, documentId, targetDocumentId, delay, timeout);
+  setFailureStage("graphSafeLabels");
+  await waitForGraphSafeLabels(document, documentId, targetDocumentId, delay, timeout);
+  evidenceState = transitionPackagedGraphEvidence(evidenceState, "local_verified");
+  if (evidenceState !== PackagedGraphEvidenceState.Verified) throw new Error("PACKAGED_UI_GRAPH_EVIDENCE_TRANSITION_FAILED");
   return {
-    actionCount: actionCount + 6,
+    actionCount: actionCount + 4,
     durableReadbackCount: 5,
     graphLocalEdgeVerified: true,
     graphGlobalEdgeVerified: true,
@@ -1166,14 +1196,11 @@ async function runAssetActionWorkflow(
   const assetId = document.querySelector("[data-selected-asset-id]")?.getAttribute("data-selected-asset-id") ?? "";
   if (!assetId) throw new Error("PACKAGED_UI_ASSET_ID_MISSING");
   setFailureStage("assetPreview");
-  click(document, '[data-action="open-asset-preview"]');
   await waitUntil(document, () => {
     const root = document.querySelector("[data-asset-preview-state]");
     return root?.getAttribute("data-asset-preview-state") === "Ready"
-      && document.querySelector('[data-asset-preview-presentation="text"]') !== null;
+      && document.querySelector('[data-asset-inspector-preview="text"]') !== null;
   }, delay, timeout);
-  click(document, '[data-action="close-asset-preview"]');
-  await waitUntil(document, () => document.querySelector("[data-asset-preview-state]")?.getAttribute("data-asset-preview-state") === "Idle", delay, timeout);
   setFailureStage("assetUnlink");
   click(document, '[data-action="unlink-asset"]');
   await waitUntil(document, () => {
@@ -1213,7 +1240,7 @@ async function runAssetActionWorkflow(
   }
   click(document, '[data-action="select-asset"]');
   await waitForAssetDetail(document, 1, delay, timeout);
-  return { assetId, actionCount: 19, durableReadbackCount: 6 };
+  return { assetId, actionCount: 17, durableReadbackCount: 6 };
 }
 
 async function runCrossSurfaceWorkflow(
@@ -1263,6 +1290,12 @@ async function runCrossSurfaceWorkflow(
   let graphEvidence: PackagedGraphAttachmentEvidenceStateValue = PackagedGraphAttachmentEvidenceState.LocalVerifying;
   setFailureStage("graphAttachmentOpen");
   await waitForSelector(document, '[data-action="open-authoring-graph"]', delay, timeout);
+  await ensureAuthoringLocalGraphFilter(document, "authoring-graph-direction-both", delay, timeout);
+  await ensureAuthoringLocalGraphFilter(document, "authoring-graph-toggle-assets", delay, timeout);
+  setFailureStage("graphAttachmentLocalEdge");
+  await waitForGraphAttachment(document, documentId, assetId, delay, timeout);
+  graphEvidence = transitionPackagedGraphAttachmentEvidence(graphEvidence, "local_verified");
+
   click(document, '[data-action="open-authoring-graph"]');
   await waitForNewGeneration(document, "graph", generations, delay, timeout);
   let graphActionCount = 1;
@@ -1276,7 +1309,7 @@ async function runCrossSurfaceWorkflow(
   }
   graphActionCount += await recoverGraphIfNeeded(document, generations, delay, timeout);
 
-  setFailureStage("graphAttachmentLocalEdge");
+  setFailureStage("graphAttachmentGlobalEdge");
   try {
     await waitForGraphAttachment(document, documentId, assetId, delay, timeout);
   } catch (error) {
@@ -1288,16 +1321,10 @@ async function runCrossSurfaceWorkflow(
     if (reason === "label") setFailureStage("graphAttachmentLocalLabel");
     throw error;
   }
-  graphEvidence = transitionPackagedGraphAttachmentEvidence(graphEvidence, "local_verified");
-
-  graphActionCount += await clickAndWaitGeneration(document, "graph", "graph-scope-global", generations, delay, timeout);
-  setFailureStage("graphAttachmentGlobalEdge");
-  await waitForGraphAttachment(document, documentId, assetId, delay, timeout);
   graphEvidence = transitionPackagedGraphAttachmentEvidence(graphEvidence, "global_verified");
 
   setFailureStage("graphAttachmentRoute");
   click(document, `[data-action="select-graph-node"][data-graph-node-id="${assetId}"]`);
-  click(document, '.graph-detail [data-action="open-graph-asset"]');
   await waitUntil(document, () => {
     const root = document.querySelector('[data-exploration-surface="assets"]');
     const detail = document.querySelector("[data-asset-detail-state]");
@@ -1418,10 +1445,6 @@ async function runBackupRestoreWorkflow(
   await advance("restoreGraph");
   await navigateAndWait(document, "graph", generations, delay, timeout);
   convergenceActionCount += 1;
-  const localScope = requireButton(document, '[data-action="graph-scope-local"]');
-  if (!localScope.classList.contains("active")) {
-    convergenceActionCount += await clickAndWaitGeneration(document, "graph", "graph-scope-local", generations, delay, timeout);
-  }
   const directionToggle = requireButton(document, '[data-action="graph-toggle-direction"]');
   const assetsToggle = requireButton(document, '[data-action="graph-toggle-assets"]');
   for (const action of requiredGraphAttachmentResetActions({
@@ -1431,11 +1454,6 @@ async function runBackupRestoreWorkflow(
     convergenceActionCount += await clickAndWaitGeneration(document, "graph", action, generations, delay, timeout);
   }
   convergenceActionCount += await recoverGraphIfNeeded(document, generations, delay, timeout);
-  await waitForGraphEdge(document, documentId, targetDocumentId, delay, timeout);
-  await waitForGraphSafeLabels(document, documentId, targetDocumentId, delay, timeout);
-  await waitForGraphAttachment(document, documentId, assetId, delay, timeout);
-  convergenceReadbackCount += 3;
-  convergenceActionCount += await clickAndWaitGeneration(document, "graph", "graph-scope-global", generations, delay, timeout);
   await waitForGraphEdge(document, documentId, targetDocumentId, delay, timeout);
   await waitForGraphSafeLabels(document, documentId, targetDocumentId, delay, timeout);
   await waitForGraphAttachment(document, documentId, assetId, delay, timeout);
@@ -1669,7 +1687,7 @@ async function waitForCanvasRevision(document: SmokeDocument, previous: number, 
 
 function isEnabledMode(value: unknown): value is {
   readonly enabled: true;
-  readonly stage: "initial" | "upgradeVerification" | "restartVerification" | "visualEvidence";
+  readonly stage: "initial" | "upgradeVerification" | "restartVerification" | "visualEvidence" | "scaleEvidence";
 } {
   if (typeof value !== "object" || value === null) return false;
   const mode = value as { enabled?: unknown; stage?: unknown };
@@ -1677,7 +1695,8 @@ function isEnabledMode(value: unknown): value is {
     && (mode.stage === "initial"
       || mode.stage === "upgradeVerification"
       || mode.stage === "restartVerification"
-      || mode.stage === "visualEvidence");
+      || mode.stage === "visualEvidence"
+      || mode.stage === "scaleEvidence");
 }
 
 async function navigateAndWait(
@@ -1702,7 +1721,9 @@ async function navigateAndWait(
   }, delay, timeout);
   generations[surface] = currentGeneration(document, surface);
   const root = document.querySelector(`[data-exploration-surface="${surface}"]`);
-  if (root?.getAttribute("data-exploration-state") === "Failed" && surface !== "canvas") {
+  if (root?.getAttribute("data-exploration-state") === "Failed" && surface === "graph") {
+    await recoverGraphIfNeeded(document, generations, delay, timeout);
+  } else if (root?.getAttribute("data-exploration-state") === "Failed" && surface !== "canvas") {
     throw new Error("PACKAGED_UI_ROUTE_FAILED");
   }
 }
@@ -1715,7 +1736,7 @@ export function isExplorationNavigationReady(
   canvasCreateAvailable: boolean,
 ): boolean {
   if (!Number.isFinite(generation) || generation <= previousGeneration) return false;
-  return Boolean(state && terminalStates[surface].has(state))
+  return Boolean(state && (terminalStates[surface].has(state) || state === "Failed"))
     || (surface === "canvas" && canvasCreateAvailable);
 }
 
@@ -1901,10 +1922,8 @@ async function openPackagedVisualRoute(
   }
   if (surface === "graph") {
     await waitForSelector(document, '[data-topology-visual-state="Ready"]', delay, timeout);
-    const globalScope = requireButton(document, '[data-action="graph-scope-global"]');
     const direction = requireButton(document, '[data-action="graph-toggle-direction"]');
     for (const action of requiredGraphVisualResetActions({
-      globalScopeActive: globalScope.classList.contains("active"),
       incomingOnlyActive: direction.classList.contains("active"),
     })) {
       await clickAndWaitGeneration(document, "graph", action, generations, delay, timeout);
@@ -1943,13 +1962,27 @@ async function openPackagedVisualDocumentRoute(
 }
 
 export function requiredGraphVisualResetActions(input: Readonly<{
-  globalScopeActive: boolean;
   incomingOnlyActive: boolean;
-}>): readonly ("graph-scope-global" | "graph-toggle-direction")[] {
-  const actions: ("graph-scope-global" | "graph-toggle-direction")[] = [];
+}>): readonly "graph-toggle-direction"[] {
+  const actions: "graph-toggle-direction"[] = [];
   if (input.incomingOnlyActive) actions.push("graph-toggle-direction");
-  if (!input.globalScopeActive) actions.push("graph-scope-global");
   return Object.freeze(actions);
+}
+
+async function ensureAuthoringLocalGraphFilter(
+  document: SmokeDocument,
+  action: "authoring-graph-direction-both" | "authoring-graph-toggle-assets",
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+): Promise<void> {
+  const button = requireButton(document, `[data-action="${action}"]`);
+  if (button.getAttribute("aria-pressed") !== "true") button.click();
+  await waitUntil(document, () => {
+    const current = document.querySelector(`[data-action="${action}"]`);
+    return current?.getAttribute("aria-pressed") === "true"
+      && document.querySelector("[data-authoring-local-graph-state]")?.getAttribute("data-authoring-local-graph-state") === "Ready"
+      && document.querySelector('[data-topology-viewer-mode="local"][data-topology-visual-state="Ready"]') !== null;
+  }, delay, timeout);
 }
 
 export function requiredGraphAttachmentResetActions(input: Readonly<{

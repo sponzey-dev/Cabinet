@@ -96,8 +96,15 @@ impl ProjectCurrentDocumentRevisionUsecase {
         let metadata = DocumentMetadata::new(document_id.clone(), title, path)
             .map_err(|_| ProjectCurrentDocumentRevisionError::InvalidInput)?;
         let current_snapshot = CurrentDocumentSnapshot::new(document_id, body);
-        let current_record = CurrentDocumentRecord::new(metadata, current_snapshot)
+        let mut current_record = CurrentDocumentRecord::new(metadata, current_snapshot)
             .map_err(|_| ProjectCurrentDocumentRevisionError::InvalidInput)?;
+        if revision_number.value() == 1 {
+            if let Some(created_at_epoch_ms) = input.record.entry().created_at_epoch_ms() {
+                current_record = current_record
+                    .with_created_at_epoch_ms(created_at_epoch_ms)
+                    .map_err(|_| ProjectCurrentDocumentRevisionError::InvalidInput)?;
+            }
+        }
         let projection = CurrentDocumentRevisionProjection::new(
             current_record,
             version_id.clone(),

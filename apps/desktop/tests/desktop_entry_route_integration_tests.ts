@@ -22,10 +22,10 @@ test("all primary route kinds are mapped through the shared request", () => {
   assert.match(source, /requestDesktopRoute\(intent\.route, intent\.selection\)/);
 });
 
-test("Graph mode controls transition the route instead of mutating query scope alone", () => {
-  assert.match(source, /createDesktopGraphScopeIntent/);
-  assert.match(source, /onGraphScopeChange:\s*changeGraphScope/);
-  assert.match(source, /requestDesktopRoute\(intent\.route, intent\.selection\)/);
+test("Graph route renders the global workspace map without local scope controls", () => {
+  assert.doesNotMatch(source, /createDesktopGraphScopeIntent/);
+  assert.doesNotMatch(source, /onGraphScopeChange:\s*changeGraphScope/);
+  assert.match(source, /surface\s*===\s*"Graph"[\s\S]{0,260}scope:\s*"global"/);
 });
 
 test("backup route uses the typed transport, controller, and recovery surface", () => {
@@ -170,6 +170,15 @@ test("desktop entry wires global shell actions into every routed surface", async
 });
 
 test("desktop entry owns one route-invariant sidebar document list", () => {
-  assert.match(source, /const sidebarDocumentShortcuts = homeModel\.recentDocuments\.slice\(0, 5\)\.map/);
-  assert.ok((source.match(/documentShortcuts: sidebarDocumentShortcuts/g) ?? []).length >= 6);
+  assert.match(source, /const sidebarDocumentShortcuts = homeModel\.recentDocuments\.map/);
+  assert.match(source, /documentKey: document\.documentId/);
+  assert.match(source, /documentGroupId: documentTreePreference\.documentGroupIds\[document\.documentId\]/);
+  assert.match(source, /groupLabel: documentGroupLabels\.get\(documentTreePreference\.documentGroupIds\[document\.documentId\]\)/);
+  assert.match(source, /createDocumentTreeGroup = useCallback\(\(label: string, parentGroupId\?: string\)/);
+  assert.match(source, /parentId: parentGroupId/);
+  assert.doesNotMatch(source, /path: document\.path/);
+  assert.match(source, /active: document\.documentId === authoringSnapshot\.documentId/);
+  assert.match(source, /const sidebarDocumentTree = \{/);
+  assert.ok((source.match(/\.\.\.sidebarDocumentTree/g) ?? []).length >= 4);
+  assert.match(source, /}, sidebarDocumentTree\);/);
 });

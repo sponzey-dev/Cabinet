@@ -49,6 +49,7 @@ fn applies_current_projection_and_replays_idempotently_after_restart() {
     assert_eq!(current.metadata().title().as_str(), "첫 제목");
     assert_eq!(current.path().as_str(), "notes/doc.md");
     assert_eq!(current.body().as_str(), "# 첫 제목\n본문");
+    assert_eq!(current.created_at_epoch_ms(), Some(100));
     assert!(identity_path(&temp.path).is_file());
 }
 
@@ -100,6 +101,10 @@ fn applies_higher_revision_and_rejects_stale_or_same_revision_conflict_without_c
             .title()
             .as_str(),
         "두 번째 제목"
+    );
+    assert_eq!(
+        current_record(&temp.path).unwrap().created_at_epoch_ms(),
+        Some(100)
     );
 }
 
@@ -204,6 +209,8 @@ fn version_record(version_id: &str, revision: u64, body: &str) -> VersionRecord 
         VersionAuthor::new("local-user").unwrap(),
         VersionSummary::new("save").unwrap(),
     )
+    .unwrap()
+    .with_created_at_epoch_ms(revision * 100)
     .unwrap()
     .with_revision_number(DocumentRevisionNumber::new(revision).unwrap())
     .unwrap();

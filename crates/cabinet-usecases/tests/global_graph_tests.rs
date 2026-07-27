@@ -1,11 +1,16 @@
 use cabinet_domain::{
-    document::DocumentId,
+    document::{
+        DocumentBody, DocumentBodyPolicy, DocumentId, DocumentMetadata, DocumentPath, DocumentTitle,
+    },
     graph::{GraphEdge, GraphEdgeKind, GraphNode, GraphProjectionStatus, KnowledgeGraph},
-    version::VersionId,
+    version::{CurrentDocumentSnapshot, VersionId},
     workspace::WorkspaceId,
 };
 use cabinet_ports::current_document_version::{
     CurrentDocumentVersionPointerError, CurrentDocumentVersionPointerPort,
+};
+use cabinet_ports::document_repository::{
+    CurrentDocumentPage, CurrentDocumentReader, CurrentDocumentRecord, DocumentRepositoryError,
 };
 use cabinet_ports::graph_projection::{
     GraphProjectionError, GraphProjectionRecord, WorkspaceGraphProjectionPage,
@@ -27,12 +32,13 @@ fn global_graph_deduplicates_shared_identity_and_honors_hard_limits() {
         .execute(
             GetGlobalKnowledgeGraphInput::new("workspace-1", None, true, true, 10, 3, 2),
             &reader,
+            &FakeDocuments::with_ids(["doc-a", "doc-b", "doc-c"]),
             &FakePointer::matching(),
         )
         .unwrap();
     assert_eq!(output.nodes().len(), 3);
     assert_eq!(output.edges().len(), 1);
-    assert_eq!(output.candidate_count(), 4);
+    assert_eq!(output.candidate_count(), 3);
 }
 
 #[test]
@@ -44,11 +50,64 @@ fn global_graph_propagates_cursor_and_degraded_status() {
         .execute(
             GetGlobalKnowledgeGraphInput::new("workspace-1", Some("doc-0"), true, true, 1, 10, 10),
             &reader,
+            &FakeDocuments::with_ids(["doc-a"]),
             &FakePointer::matching(),
         )
         .unwrap();
     assert_eq!(output.next_cursor(), Some("next-center"));
     assert_eq!(output.status(), GraphProjectionStatus::Degraded);
+}
+
+#[test]
+fn global_graph_includes_isolated_document_projection_nodes() {
+    let reader = FakeReader {
+        records: vec![
+            clean_record("doc-a"),
+            clean_record("doc-b"),
+            clean_record("doc-c"),
+            clean_record("doc-d"),
+        ],
+    };
+    let output = GetGlobalKnowledgeGraphUsecase::new()
+        .execute(
+            GetGlobalKnowledgeGraphInput::new("workspace-1", None, true, false, 10, 10, 10),
+            &reader,
+            &FakeDocuments::with_ids(["doc-a", "doc-b", "doc-c", "doc-d"]),
+            &FakePointer::matching(),
+        )
+        .unwrap();
+
+    assert_eq!(output.nodes().len(), 4);
+    assert!(output.edges().is_empty());
+    assert_eq!(output.candidate_count(), 4);
+    assert_eq!(output.status(), GraphProjectionStatus::Clean);
+}
+
+#[test]
+fn global_graph_includes_all_current_documents_even_when_they_have_no_projection_or_links() {
+    let reader = FakeReader {
+        records: vec![clean_record("doc-a")],
+    };
+    let output = GetGlobalKnowledgeGraphUsecase::new()
+        .execute(
+            GetGlobalKnowledgeGraphInput::new("workspace-1", None, false, false, 10, 10, 10),
+            &reader,
+            &FakeDocuments::with_ids(["doc-a", "doc-b", "doc-c", "doc-d"]),
+            &FakePointer::matching(),
+        )
+        .unwrap();
+
+    assert_eq!(
+        output
+            .nodes()
+            .iter()
+            .map(|node| node.id())
+            .collect::<Vec<_>>(),
+        vec!["doc-a", "doc-b", "doc-c", "doc-d"]
+    );
+    assert!(output.edges().is_empty());
+    assert_eq!(output.candidate_count(), 4);
+    assert_eq!(output.status(), GraphProjectionStatus::Clean);
 }
 
 #[test]
@@ -60,6 +119,7 @@ fn global_graph_rejects_a_page_that_cannot_fit_without_silent_cursor_skips() {
         GetGlobalKnowledgeGraphUsecase::new().execute(
             GetGlobalKnowledgeGraphInput::new("workspace-1", None, true, true, 1, 1, 10),
             &reader,
+            &FakeDocuments::with_ids(["doc-a"]),
             &FakePointer::matching(),
         ),
         Err(GetGlobalKnowledgeGraphError::InvalidInput)
@@ -73,6 +133,7 @@ fn global_graph_rejects_a_malformed_center_cursor() {
         GetGlobalKnowledgeGraphUsecase::new().execute(
             GetGlobalKnowledgeGraphInput::new("workspace-1", Some("\n"), true, true, 1, 10, 10,),
             &reader,
+            &FakeDocuments::default(),
             &FakePointer::matching(),
         ),
         Err(GetGlobalKnowledgeGraphError::InvalidInput)
@@ -114,11 +175,12 @@ fn global_graph_filters_optional_node_kinds_without_dangling_edges() {
         .execute(
             GetGlobalKnowledgeGraphInput::new("workspace-1", None, false, false, 1, 10, 10),
             &reader,
+            &FakeDocuments::with_ids(["doc-a"]),
             &FakePointer::matching(),
         )
         .unwrap();
 
-    assert_eq!(output.candidate_count(), 3);
+    assert_eq!(output.candidate_count(), 1);
     assert_eq!(output.nodes(), &[document]);
     assert!(output.edges().is_empty());
     assert_eq!(output.status(), GraphProjectionStatus::Clean);
@@ -134,6 +196,7 @@ fn global_graph_marks_missing_or_mismatched_current_pointer_as_degraded() {
             .execute(
                 GetGlobalKnowledgeGraphInput::new("workspace-1", None, true, true, 1, 10, 10),
                 &reader,
+                &FakeDocuments::with_ids(["doc-a"]),
                 &pointer,
             )
             .unwrap();
@@ -160,6 +223,7 @@ fn global_graph_maps_current_pointer_storage_and_corruption_failures() {
             GetGlobalKnowledgeGraphUsecase::new().execute(
                 GetGlobalKnowledgeGraphInput::new("workspace-1", None, true, true, 1, 10, 10,),
                 &reader,
+                &FakeDocuments::with_ids(["doc-a"]),
                 &pointer,
             ),
             Err(expected)
@@ -211,6 +275,45 @@ impl CurrentDocumentVersionPointerPort for FakePointer {
     }
 }
 
+#[derive(Default)]
+struct FakeDocuments {
+    records: Vec<CurrentDocumentRecord>,
+}
+
+impl FakeDocuments {
+    fn with_ids<const N: usize>(ids: [&str; N]) -> Self {
+        Self {
+            records: ids.into_iter().map(current_record).collect(),
+        }
+    }
+}
+
+impl CurrentDocumentReader for FakeDocuments {
+    fn list_current_documents(
+        &self,
+        _: &WorkspaceId,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<CurrentDocumentPage, DocumentRepositoryError> {
+        let mut records = self
+            .records
+            .iter()
+            .filter(|record| cursor.is_none_or(|cursor| record.document_id().as_str() > cursor))
+            .cloned()
+            .collect::<Vec<_>>();
+        records.sort_by(|left, right| {
+            left.document_id()
+                .as_str()
+                .cmp(right.document_id().as_str())
+        });
+        let next_cursor = records
+            .get(limit)
+            .map(|_| records[limit - 1].document_id().as_str().to_string());
+        records.truncate(limit);
+        Ok(CurrentDocumentPage::new(records, next_cursor))
+    }
+}
+
 fn clean_record(center: &str) -> GraphProjectionRecord {
     let center = DocumentId::new(center).unwrap();
     GraphProjectionRecord::new_with_revision(
@@ -259,4 +362,18 @@ fn record(center: &str, neighbor: &str, edge: &str) -> GraphProjectionRecord {
     )
     .unwrap();
     GraphProjectionRecord::new_with_revision(graph, "v1").unwrap()
+}
+
+fn current_record(id: &str) -> CurrentDocumentRecord {
+    let metadata = DocumentMetadata::new(
+        DocumentId::new(id).unwrap(),
+        DocumentTitle::new(id).unwrap(),
+        DocumentPath::new(&format!("notes/{id}.md")).unwrap(),
+    )
+    .unwrap();
+    let snapshot = CurrentDocumentSnapshot::new(
+        DocumentId::new(id).unwrap(),
+        DocumentBody::new("", DocumentBodyPolicy::new(1024).unwrap()).unwrap(),
+    );
+    CurrentDocumentRecord::new(metadata, snapshot).unwrap()
 }

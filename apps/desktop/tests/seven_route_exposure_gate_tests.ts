@@ -13,7 +13,11 @@ import { auditUserExposedMarkup } from "../src/ui_exposure_audit.ts";
 
 const home = createPersonalWorkspaceHomeModelFromResult(createPersonalLocalDesktopCapabilityProfile(), { workspaceId: "workspace-secret", state: "Ready", healthStatus: "Healthy", backupStatus: "Fresh", recentDocuments: [{ documentId: "doc-secret", title: "설계 문서", path: "project/design.md" }], favorites: [], tags: [], recentChanges: [], unfinishedItems: [] });
 const callbacks: any = new Proxy({}, {
-  get: (_target, property) => property === "documentShortcuts" ? [] : () => {},
+  get: (_target, property) => {
+    if (property === "documentShortcuts") return [];
+    if (property === "graphPreference" || property === "graphCameraPreference") return undefined;
+    return () => {};
+  },
 });
 
 test("all seven ready routes expose no internal identity, error, path, or banned English action", () => {

@@ -29,21 +29,25 @@ use cabinet_desktop_shell::{
     DesktopGlobalKnowledgeGraphRuntime, DesktopGraphPreferenceLoadRequestDto,
     DesktopGraphPreferenceLoadResponse, DesktopGraphPreferenceRuntime,
     DesktopGraphPreferenceSaveRequestDto, DesktopGraphPreferenceSaveResponse,
-    DesktopKnowledgeGraphCommandResponse, DesktopKnowledgeGraphRuntime,
-    DesktopLocalCommandRequestDto, DesktopLocalCommandRuntimeResponse,
-    DesktopProjectionFreshnessResponse, DesktopProjectionIdentityRequestDto,
-    DesktopProjectionReindexResponse, DesktopProjectionRepairOperationRequestDto,
-    DesktopProjectionRepairOperationResponse, DesktopProjectionRepairOperationRuntime,
-    DesktopProjectionRepairStartRequestDto, DesktopProjectionRunResponse, DesktopProjectionRuntime,
-    DesktopRestoreCancelRequestDto, DesktopRestoreConfirmRequestDto,
-    DesktopRevisionGuardedAssetImportRequestDto, DesktopShellRequest,
-    DesktopWorkspaceAssetsRequestDto, DesktopWorkspaceAssetsResponse,
-    DesktopWorkspaceHomeCommandResponse, DesktopWorkspaceHomeRuntime, PackagedUiSmokeAssetFixture,
-    PackagedUiSmokeCanvasFixture, PackagedUiSmokeMode, PackagedUiSmokeModeResponse,
-    PackagedUiSmokeReport, PackagedUiSmokeRestartReport, PackagedUiSmokeStage,
-    create_desktop_package_smoke_report, route_desktop_command,
+    DesktopInlineImageAssetImportRequestDto, DesktopKnowledgeGraphCommandResponse,
+    DesktopKnowledgeGraphRuntime, DesktopLocalCommandRequestDto,
+    DesktopLocalCommandRuntimeResponse, DesktopProjectionFreshnessResponse,
+    DesktopProjectionIdentityRequestDto, DesktopProjectionReindexResponse,
+    DesktopProjectionRepairOperationRequestDto, DesktopProjectionRepairOperationResponse,
+    DesktopProjectionRepairOperationRuntime, DesktopProjectionRepairStartRequestDto,
+    DesktopProjectionRunResponse, DesktopProjectionRuntime, DesktopRestoreCancelRequestDto,
+    DesktopRestoreConfirmRequestDto, DesktopRevisionGuardedAssetImportRequestDto,
+    DesktopShellRequest, DesktopWorkspaceAssetsRequestDto, DesktopWorkspaceAssetsResponse,
+    DesktopWorkspaceHomeCommandResponse, DesktopWorkspaceHomeRuntime,
+    PackagedTopologyScaleCompletionRequest, PackagedTopologyScaleIdentity,
+    PackagedTopologyScaleIdentityResponse, PackagedTopologyScaleMemoryProvider,
+    PackagedTopologyScaleMemoryResponse, PackagedUiSmokeAssetFixture, PackagedUiSmokeCanvasFixture,
+    PackagedUiSmokeMode, PackagedUiSmokeModeResponse, PackagedUiSmokeReport,
+    PackagedUiSmokeRestartReport, PackagedUiSmokeStage, create_desktop_package_smoke_report,
+    read_packaged_topology_scale_memory, route_desktop_command,
     route_local_desktop_command_request, route_tauri_command,
-    validate_packaged_ui_smoke_initial_report, validate_packaged_ui_smoke_restart_report,
+    validate_packaged_topology_scale_completion, validate_packaged_ui_smoke_initial_report,
+    validate_packaged_ui_smoke_restart_report,
 };
 use cabinet_domain::document::DocumentBodyPolicy;
 use cabinet_ports::asset_external_open::AssetExternalOpener;
@@ -166,6 +170,64 @@ impl ExternalPathLauncher for PackagedSmokeExternalPathLauncher {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct NativePackagedTopologyScaleMemoryProvider;
+
+impl PackagedTopologyScaleMemoryProvider for NativePackagedTopologyScaleMemoryProvider {
+    fn resident_bytes(&self) -> Result<u64, ()> {
+        native_process_resident_bytes()
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn native_process_resident_bytes() -> Result<u64, ()> {
+    #[repr(C)]
+    struct TimeValue {
+        seconds: i32,
+        microseconds: i32,
+    }
+    #[repr(C)]
+    struct MachTaskBasicInfo {
+        virtual_size: u64,
+        resident_size: u64,
+        resident_size_max: u64,
+        user_time: TimeValue,
+        system_time: TimeValue,
+        policy: i32,
+        suspend_count: i32,
+    }
+    unsafe extern "C" {
+        fn mach_task_self() -> u32;
+        fn task_info(
+            target_task: u32,
+            flavor: i32,
+            task_info_out: *mut i32,
+            task_info_count: *mut u32,
+        ) -> i32;
+    }
+    const MACH_TASK_BASIC_INFO: i32 = 20;
+    let mut info = std::mem::MaybeUninit::<MachTaskBasicInfo>::zeroed();
+    let mut count = (std::mem::size_of::<MachTaskBasicInfo>() / std::mem::size_of::<i32>()) as u32;
+    let result = unsafe {
+        task_info(
+            mach_task_self(),
+            MACH_TASK_BASIC_INFO,
+            info.as_mut_ptr().cast(),
+            &mut count,
+        )
+    };
+    if result != 0 {
+        return Err(());
+    }
+    let resident_size = unsafe { info.assume_init() }.resident_size;
+    (resident_size > 0).then_some(resident_size).ok_or(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn native_process_resident_bytes() -> Result<u64, ()> {
+    Err(())
+}
+
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
 
@@ -185,7 +247,7 @@ fn main() {
             println!("error_code=PHASE012_PACKAGED_UI_PROFILE_MISSING");
             std::process::exit(1);
         };
-        run_tauri_app(Some(root), Some(PackagedUiSmokeStage::Initial));
+        run_tauri_app(Some(root), Some(PackagedUiSmokeStage::Initial), None);
         return;
     }
 
@@ -205,7 +267,11 @@ fn main() {
             println!("error_code={error_code}");
             std::process::exit(1);
         }
-        run_tauri_app(Some(root), Some(PackagedUiSmokeStage::UpgradeVerification));
+        run_tauri_app(
+            Some(root),
+            Some(PackagedUiSmokeStage::UpgradeVerification),
+            None,
+        );
         return;
     }
 
@@ -218,7 +284,11 @@ fn main() {
             println!("error_code=PHASE015_PACKAGED_UI_PROFILE_MISSING");
             std::process::exit(1);
         };
-        run_tauri_app(Some(root), Some(PackagedUiSmokeStage::RestartVerification));
+        run_tauri_app(
+            Some(root),
+            Some(PackagedUiSmokeStage::RestartVerification),
+            None,
+        );
         return;
     }
 
@@ -231,11 +301,36 @@ fn main() {
             println!("error_code=PHASE016_PACKAGED_UI_PROFILE_MISSING");
             std::process::exit(1);
         };
-        run_tauri_app(Some(root), Some(PackagedUiSmokeStage::VisualEvidence));
+        run_tauri_app(Some(root), Some(PackagedUiSmokeStage::VisualEvidence), None);
         return;
     }
 
-    run_tauri_app(None, None);
+    if args
+        .first()
+        .is_some_and(|arg| arg == "--packaged-ui-scale-smoke")
+    {
+        let Some(root) = args.get(1).map(PathBuf::from) else {
+            println!("topology_scale_budget=failed");
+            println!("error_code=PACKAGED_TOPOLOGY_SCALE_PROFILE_MISSING");
+            std::process::exit(1);
+        };
+        let identity = args.get(2).zip(args.get(3)).and_then(|(source, app)| {
+            PackagedTopologyScaleIdentity::enabled(source.clone(), app.clone()).ok()
+        });
+        let Some(identity) = identity else {
+            println!("topology_scale_budget=failed");
+            println!("error_code=PACKAGED_TOPOLOGY_SCALE_FINGERPRINT_INVALID");
+            std::process::exit(1);
+        };
+        run_tauri_app(
+            Some(root),
+            Some(PackagedUiSmokeStage::ScaleEvidence),
+            Some(identity),
+        );
+        return;
+    }
+
+    run_tauri_app(None, None, None);
 }
 
 fn run_shell_smoke(command: Option<String>) {
@@ -522,6 +617,28 @@ async fn import_desktop_asset(
 }
 
 #[tauri::command]
+async fn import_desktop_inline_image_asset(
+    request: DesktopInlineImageAssetImportRequestDto,
+    runtime: tauri::State<'_, DesktopAssetImportSelectionRuntime>,
+) -> Result<DesktopAssetImportResponse, ()> {
+    let runtime = runtime.inner().clone();
+    let request = match runtime.prepare_inline_image_import(request) {
+        Ok(request) => request,
+        Err(response) => return Ok(response),
+    };
+    let started = runtime.start_revision_guarded(&request);
+    if let Some(operation_id) = started.operation_id.clone() {
+        tauri::async_runtime::spawn(async move {
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                runtime.run_started_revision_guarded(request, &operation_id)
+            })
+            .await;
+        });
+    }
+    Ok(started)
+}
+
+#[tauri::command]
 fn get_desktop_asset_import_status(
     request: DesktopAssetImportOperationRequestDto,
     runtime: tauri::State<'_, DesktopAssetImportSelectionRuntime>,
@@ -712,6 +829,53 @@ fn get_packaged_ui_smoke_mode(
     mode: tauri::State<'_, PackagedUiSmokeMode>,
 ) -> PackagedUiSmokeModeResponse {
     mode.public_response()
+}
+
+#[tauri::command]
+fn get_packaged_topology_scale_identity(
+    identity: tauri::State<'_, PackagedTopologyScaleIdentity>,
+) -> PackagedTopologyScaleIdentityResponse {
+    identity.public_response()
+}
+
+#[tauri::command]
+fn complete_packaged_topology_scale_smoke(
+    app: tauri::AppHandle,
+    mode: tauri::State<'_, PackagedUiSmokeMode>,
+    identity: tauri::State<'_, PackagedTopologyScaleIdentity>,
+    report: PackagedTopologyScaleCompletionRequest,
+) {
+    if !mode.is_enabled() {
+        return;
+    }
+    let validation = validate_packaged_topology_scale_completion(*mode, &identity, &report);
+    let passed = validation.is_ok();
+    println!(
+        "topology_scale_budget={}",
+        if passed { "passed" } else { "failed" }
+    );
+    println!("source_fingerprint={}", report.source_fingerprint);
+    println!("app_fingerprint={}", report.app_fingerprint);
+    println!("profile_count={}", report.profile_count);
+    println!("finding_count={}", report.finding_ids.len());
+    if !report.finding_ids.is_empty() {
+        println!("finding_ids={}", report.finding_ids.join(","));
+    }
+    if let Err(error_code) = validation {
+        println!("error_code={error_code}");
+    }
+    let _ = std::io::stdout().flush();
+    let exit_code = if passed { 0 } else { 1 };
+    app.exit(exit_code);
+    std::process::exit(exit_code);
+}
+
+#[tauri::command]
+fn get_packaged_topology_scale_memory(
+    mode: tauri::State<'_, PackagedUiSmokeMode>,
+    provider: tauri::State<'_, NativePackagedTopologyScaleMemoryProvider>,
+) -> Result<PackagedTopologyScaleMemoryResponse, String> {
+    read_packaged_topology_scale_memory(*mode, &*provider).map_err(str::to_owned)
 }
 
 #[tauri::command]
@@ -1267,6 +1431,7 @@ fn complete_packaged_ui_smoke_restart(
 fn run_tauri_app(
     packaged_ui_smoke_root: Option<PathBuf>,
     packaged_ui_smoke_stage: Option<PackagedUiSmokeStage>,
+    packaged_topology_scale_identity: Option<PackagedTopologyScaleIdentity>,
 ) {
     let smoke_mode = packaged_ui_smoke_stage
         .map_or_else(PackagedUiSmokeMode::disabled, PackagedUiSmokeMode::enabled);
@@ -1296,6 +1461,12 @@ fn run_tauri_app(
                 PackagedUiSmokeAssetFixture::disabled()
             };
             app.manage(smoke_mode);
+            app.manage(NativePackagedTopologyScaleMemoryProvider);
+            app.manage(
+                packaged_topology_scale_identity
+                    .clone()
+                    .unwrap_or_else(PackagedTopologyScaleIdentity::disabled),
+            );
             app.manage(asset_fixture);
             app.manage(PackagedUiSmokeVisualFixture::new(
                 packaged_ui_smoke_root.clone(),
@@ -1528,6 +1699,7 @@ fn run_tauri_app(
             unlink_desktop_asset,
             select_desktop_asset_import_files,
             import_desktop_asset,
+            import_desktop_inline_image_asset,
             get_desktop_asset_import_status,
             cancel_desktop_asset_import,
             run_desktop_projection_worker,
@@ -1550,6 +1722,9 @@ fn run_tauri_app(
             start_desktop_restore_operation,
             get_desktop_restore_operation_status,
             get_packaged_ui_smoke_mode,
+            get_packaged_topology_scale_identity,
+            complete_packaged_topology_scale_smoke,
+            get_packaged_topology_scale_memory,
             corrupt_packaged_ui_smoke_canvas,
             configure_packaged_ui_smoke_viewport,
             capture_packaged_ui_smoke_window,
@@ -1604,6 +1779,8 @@ fn upgraded_profile_readback_verified(runtime: &DesktopDocumentQueryRuntime) -> 
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "macos")]
+    use super::native_process_resident_bytes;
     use super::{
         PackagedUiSmokeMode, PackagedUiSmokeStage, PackagedUiSmokeVisualSummary,
         seed_packaged_upgrade_profile, should_focus_packaged_smoke_window,
@@ -1681,6 +1858,12 @@ mod tests {
         assert!(should_focus_packaged_smoke_window(
             PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::RestartVerification)
         ));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_scale_memory_provider_reads_positive_resident_bytes() {
+        assert!(native_process_resident_bytes().is_ok_and(|bytes| bytes > 0));
     }
 
     #[test]

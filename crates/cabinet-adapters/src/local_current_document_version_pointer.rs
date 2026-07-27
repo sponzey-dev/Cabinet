@@ -6,7 +6,8 @@ use cabinet_domain::document::DocumentId;
 use cabinet_domain::version::VersionId;
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::current_document_version::{
-    CurrentDocumentVersionPointerError, CurrentDocumentVersionPointerPort,
+    CurrentDocumentVersionPointerDeletionPort, CurrentDocumentVersionPointerError,
+    CurrentDocumentVersionPointerPort,
 };
 
 use crate::local_atomic_file::write_text_atomically;
@@ -62,6 +63,22 @@ impl CurrentDocumentVersionPointerPort for LocalCurrentDocumentVersionPointer {
         )
         .map(|_| ())
         .map_err(|_| CurrentDocumentVersionPointerError::StorageUnavailable)
+    }
+}
+
+impl CurrentDocumentVersionPointerDeletionPort for LocalCurrentDocumentVersionPointer {
+    fn compare_and_delete_current_version(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        document_id: &DocumentId,
+        expected: &VersionId,
+    ) -> Result<(), CurrentDocumentVersionPointerError> {
+        let path = self.pointer_path(workspace_id, document_id);
+        let current = self.load_current_version(workspace_id, document_id)?;
+        if current.as_ref() != Some(expected) {
+            return Err(CurrentDocumentVersionPointerError::Conflict);
+        }
+        fs::remove_file(path).map_err(|_| CurrentDocumentVersionPointerError::StorageUnavailable)
     }
 }
 

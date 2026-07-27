@@ -3,6 +3,8 @@ import type {
   CreateLocalDocumentResult,
   CurrentDocumentQuery,
   CurrentDocumentView,
+  DeleteLocalDocumentCommand,
+  DeleteLocalDocumentResult,
   DocumentHistoryPage,
   DocumentHistoryQuery,
   DocumentVersionQuery,
@@ -24,7 +26,11 @@ import type {
 import type { TauriInvoke } from "./tauri_home_transport.ts";
 import { mapNativeDocumentDiffPayload } from "./tauri_document_diff_transport.ts";
 
-const mutationCommands = new Set(["create_document", "save_document_revision"]);
+const mutationCommands = new Set([
+  "create_document",
+  "delete_document",
+  "save_document_revision",
+]);
 const queryCommands = new Set([
   "get_current_document",
   "get_document_history",
@@ -68,6 +74,7 @@ function nativeCommandFor(commandName: string): string | undefined {
 
 function triggersProjection(commandName: string): boolean {
   return commandName === "create_document" ||
+    commandName === "delete_document" ||
     commandName === "rename_document" ||
     commandName === "save_document_revision" ||
     commandName === "restore_document_version";
@@ -98,6 +105,14 @@ function toNativeRequest(
       body: payload.body,
       author: payload.author,
       summary: payload.summary,
+    };
+  }
+  if (envelope.commandName === "delete_document" && isDeleteCommand(payload)) {
+    return {
+      kind: "delete",
+      workspaceId: payload.workspaceId,
+      documentId: payload.documentId,
+      expectedCurrentVersionId: payload.expectedVersionId,
     };
   }
   if (envelope.commandName === "get_current_document" && isCurrentQuery(payload)) {
@@ -159,6 +174,7 @@ function toNativeRequest(
 
 type AuthoringResponseData =
   | CreateLocalDocumentResult
+  | DeleteLocalDocumentResult
   | CurrentDocumentView
   | SaveDocumentRevisionResult
   | DocumentHistoryPage
@@ -209,6 +225,22 @@ function mapNativeResponse(
         currentVersionId: data.currentVersionId,
         versionAppended: true,
         revision: payload.revision,
+      },
+    };
+  }
+  if (
+    envelope.commandName === "delete_document" &&
+    isDeleteCommand(payload) &&
+    data.kind === "deleted" &&
+    typeof data.documentId === "string" &&
+    typeof data.currentVersionId === "string"
+  ) {
+    return {
+      ok: true,
+      data: {
+        workspaceId: payload.workspaceId,
+        documentId: data.documentId,
+        deletedVersionId: data.currentVersionId,
       },
     };
   }
@@ -375,6 +407,16 @@ function isSaveRevisionCommand(
     "summary",
   ]) && typeof value.revision === "number" && Number.isInteger(value.revision) &&
     value.revision >= 0;
+}
+
+function isDeleteCommand(
+  value: Record<string, unknown>,
+): value is DeleteLocalDocumentCommand & Record<string, unknown> {
+  return hasStringFields(value, [
+    "workspaceId",
+    "documentId",
+    "expectedVersionId",
+  ]);
 }
 
 function isCurrentQuery(

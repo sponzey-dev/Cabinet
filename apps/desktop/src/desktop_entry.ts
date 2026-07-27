@@ -16,7 +16,7 @@ import {
   type DocumentNavigatorModel,
   type PersonalWorkspaceHomeModel,
 } from "@sponzey-cabinet/ui";
-import { applyMarkdownFormattingCommand } from "@sponzey-cabinet/editor";
+import { applyMarkdownFormattingCommand, findAssetReferenceDecorations } from "@sponzey-cabinet/editor";
 import type { DocumentDiffQuery, DocumentNavigatorView } from "@sponzey-cabinet/client-core";
 
 import { loadDesktopDocumentNavigator } from "./desktop_navigator_controller.ts";
@@ -44,6 +44,7 @@ import {
 import {
   applyDesktopAssetDragState,
   applyDesktopAssetDetailResult,
+  applyDesktopInlineImagePreviewResult,
   createDesktopAssetPlacementOptions,
   createDesktopAssetSnapshot,
   beginDesktopAssetImport,
@@ -52,6 +53,7 @@ import {
   linkDesktopSelectedAsset,
   loadDesktopAssetDetail,
   loadDesktopAssetPreview,
+  mergeDesktopAssetPreviewResult,
   openDesktopSelectedAsset,
   loadDesktopDocumentAssets,
   loadDesktopWorkspaceAssets,
@@ -109,9 +111,10 @@ import {
 } from "./desktop_canvas_catalog_controller.ts";
 import {
   HOME_GRAPH_PROJECTION_LIMIT,
+  applyOptimisticCurrentDocumentLinks,
   createDesktopGraphSnapshot,
   loadDesktopKnowledgeGraphWithFreshness,
-  loadDesktopGlobalKnowledgeGraph,
+  loadDesktopGlobalKnowledgeGraphToCompletion,
   repairDesktopKnowledgeGraph,
   requestDesktopGraphRepair,
   requestDesktopGraphLoad,
@@ -125,9 +128,7 @@ import {
 } from "./desktop_document_authoring_controller.ts";
 import { createDesktopRevisionMetadataGenerator } from "./desktop_revision_metadata_generator.ts";
 import {
-  createDesktopGraphScopeIntent,
   createDesktopRouteControllerState,
-  graphQueryScopeForRoute,
   transitionDesktopRoute,
   type DesktopRoute,
   type DesktopRouteControllerState,
@@ -151,12 +152,24 @@ import { createTauriDesktopTransport } from "./tauri_desktop_transport.ts";
 import { getGlobalTauriInvoke } from "./tauri_home_transport.ts";
 import { createTauriProjectionTransport } from "./tauri_projection_transport.ts";
 import { synchronizeCurrentDocumentProjections } from "./desktop_projection_synchronizer.ts";
+import {
+  createGraphRefreshRequest,
+  type GraphRefreshCause,
+} from "./graph_refresh_contract.ts";
+import {
+  createGraphRefreshCoordinator,
+  type GraphRefreshCoordinator,
+} from "./graph_refresh_coordinator.ts";
 import { createTauriGlobalGraphTransport } from "./tauri_global_graph_transport.ts";
 import { createTauriGraphPreferenceTransport } from "./tauri_graph_preference_transport.ts";
 import {
   createDefaultDesktopGraphPreference,
+  graphModePreference,
+  graphQueryPatchForModeTransition,
   graphQueryPatchFromPreference,
   preferenceFromGraphQuery,
+  type DesktopGraphCameraPreference,
+  type DesktopGraphPreferenceMode,
 } from "./desktop_graph_preference.ts";
 import { createDesktopGraphCameraSaveScheduler } from "./desktop_graph_camera_save_scheduler.ts";
 import {
@@ -167,7 +180,11 @@ import {
   requestDesktopGraphPreferenceLoad,
   requestDesktopGraphPreferenceSave,
 } from "./desktop_graph_preference_controller.ts";
-import { createTauriAssetImportTransport, type DesktopAssetImportSelection } from "./tauri_asset_import_transport.ts";
+import {
+  createTauriAssetImportTransport,
+  type DesktopAssetImportSelection,
+  type DesktopAssetImportStatus,
+} from "./tauri_asset_import_transport.ts";
 import { getGlobalTauriEventListen, subscribeTauriAssetDrop } from "./tauri_asset_drop_transport.ts";
 import { createTauriCanvasTransport, type DesktopCanvasMutationDraft } from "./tauri_canvas_transport.ts";
 import { createTauriCanvasCatalogTransport } from "./tauri_canvas_catalog_transport.ts";
@@ -222,6 +239,11 @@ import {
 import { focusWorkspaceRouteMain } from "./route_main_focus.ts";
 import { resolveDesktopDocumentMenuTarget } from "./desktop_document_menu_target.ts";
 import {
+  createDocumentDeletePresentationState,
+  transitionDocumentDeletePresentation,
+  type DocumentDeletePresentationState,
+} from "./document_delete_presentation.ts";
+import {
   createDocumentInspectorState,
   transitionDocumentInspector,
   type DocumentInspectorState,
@@ -242,6 +264,10 @@ import {
   type DocumentAssetLibraryState,
 } from "./document_asset_library_state.ts";
 import {
+  appendCompletedImageAssetReferences,
+  repairUnattachedImageFallbackReferences,
+} from "./document_inline_asset_reference.ts";
+import {
   beginRestoreApply,
   beginRestorePreview,
   cancelRestoreConfirmation,
@@ -256,6 +282,22 @@ import {
   isCurrentDocumentRestoreRequest,
   type DocumentRestoreRequestContext,
 } from "./document_restore_request_context.ts";
+import {
+  findEditorBlobImageReferences,
+  readBrowserBlobImagePayload,
+  replaceEditorBlobImageReferences,
+  sanitizeInlineImageLabel,
+} from "./document_inline_image_auto_registration.ts";
+import { restoreCabinetMarkdownSyntax } from "./milkdown_cabinet_syntax_contract.ts";
+import {
+  addDesktopDocumentTreeGroup,
+  assignDesktopDocumentTreeGroup,
+  loadDesktopDocumentTreePreference,
+  removeDesktopDocumentTreeGroup,
+  saveDesktopDocumentTreePreference,
+} from "./desktop_document_tree_preference.ts";
+import { createBrowserDocumentTreeStorage } from "./browser_document_tree_storage.ts";
+import { createIndexedDocumentLinkSuggestionProvider } from "./document_link_suggestion_controller.ts";
 
 const profile = createPersonalLocalDesktopCapabilityProfile();
 const homeQuery = Object.freeze({
@@ -269,6 +311,9 @@ const homeQuery = Object.freeze({
 const bootstrapInvoke = getGlobalTauriInvoke();
 const desktopClient = bootstrapInvoke
   ? createLocalDesktopCommandClient(createTauriDesktopTransport(bootstrapInvoke))
+  : undefined;
+const documentLinkSuggestionProvider = desktopClient
+  ? createIndexedDocumentLinkSuggestionProvider(desktopClient)
   : undefined;
 const projectionClient = bootstrapInvoke ? createTauriProjectionTransport(bootstrapInvoke) : undefined;
 const globalGraphClient = bootstrapInvoke ? createTauriGlobalGraphTransport(bootstrapInvoke) : undefined;
@@ -306,10 +351,18 @@ const authoringController = desktopClient && bootstrapUuidSource
     })
   : undefined;
 const historyDateFormatter = createKoKrHistoryDateFormatter();
+const documentTreeStorage = createBrowserDocumentTreeStorage(globalThis.window);
+
+function createDocumentTreeGroupId(): string | undefined {
+  return bootstrapUuidSource ? `group-${bootstrapUuidSource()}` : undefined;
+}
 
 function DesktopApp(): React.ReactElement {
   const [homeModel, setHomeModel] = useState<PersonalWorkspaceHomeModel>(() =>
     createPersonalWorkspaceHomeModel({ profile, healthState: "Loading" }),
+  );
+  const [documentTreePreference, setDocumentTreePreference] = useState(() =>
+    loadDesktopDocumentTreePreference(documentTreeStorage),
   );
   const [routeState, setRouteState] = useState<DesktopRouteControllerState>(() =>
     createDesktopRouteControllerState({ kind: "Home" }, {
@@ -319,6 +372,7 @@ function DesktopApp(): React.ReactElement {
   );
   const routeStateRef = useRef(routeState);
   const routeQueryLifecycleRef = useRef(createDesktopRouteQueryLifecycle("Home"));
+  const inlineImageRegistrationRef = useRef(new Set<string>());
   const generation = useRef(0);
   const [navigatorModel, setNavigatorModel] = useState<DocumentNavigatorModel>(() =>
     createDocumentNavigatorLoadingModel({
@@ -355,6 +409,9 @@ function DesktopApp(): React.ReactElement {
   } | undefined>(undefined);
   const [authoringSnapshot, setAuthoringSnapshot] = useState<DesktopDocumentAuthoringSnapshot>(
     () => authoringController?.snapshot() ?? emptyAuthoringSnapshot(),
+  );
+  const [documentDeleteState, setDocumentDeleteState] = useState<DocumentDeletePresentationState>(
+    () => createDocumentDeletePresentationState(),
   );
   const [historyState, setHistoryState] = useState<DesktopDocumentHistoryWorkbenchState>(() => ({
     status: "Idle",
@@ -393,23 +450,33 @@ function DesktopApp(): React.ReactElement {
   const [linkOverviewSnapshot, setLinkOverviewSnapshot] = useState<DesktopLinkOverviewSnapshot>(
     () => createDesktopLinkOverviewSnapshot("workspace-1", "unloaded"),
   );
-  const [plainTextEditorOpen, setPlainTextEditorOpen] = useState(false);
   const [graphSnapshot, setGraphSnapshot] = useState<DesktopGraphSurfaceSnapshot>(() =>
     createDesktopGraphSnapshot("workspace-1"),
   );
   const [graphVisualSearch, setGraphVisualSearch] = useState("");
-  const [graphIncludeExternal, setGraphIncludeExternal] = useState(false);
+  const [graphIncludeExternalByMode, setGraphIncludeExternalByMode] = useState<
+    Readonly<Record<DesktopGraphPreferenceMode, boolean>>
+  >(() => Object.freeze({ global: false, local: false }));
   const graphSnapshotRef = useRef(graphSnapshot);
+  const graphRefreshCoordinatorRef = useRef<GraphRefreshCoordinator | undefined>(undefined);
   const graphPreferenceSnapshotRef = useRef(createDesktopGraphPreferenceSnapshot(homeQuery.workspaceId));
-  const graphCameraSaveSchedulerRef = useRef(createDesktopGraphCameraSaveScheduler({
-    delayMs: 180,
-    schedule: (run, delayMs) => globalThis.setTimeout(run, delayMs),
-    cancel: (handle) => globalThis.clearTimeout(handle as number),
-  }));
+  const graphCameraSaveSchedulerRef = useRef({
+    global: createDesktopGraphCameraSaveScheduler({
+      delayMs: 180,
+      schedule: (run, delayMs) => globalThis.setTimeout(run, delayMs),
+      cancel: (handle) => globalThis.clearTimeout(handle as number),
+    }),
+    local: createDesktopGraphCameraSaveScheduler({
+      delayMs: 180,
+      schedule: (run, delayMs) => globalThis.setTimeout(run, delayMs),
+      cancel: (handle) => globalThis.clearTimeout(handle as number),
+    }),
+  });
   const [assetSnapshot, setAssetSnapshot] = useState<DesktopAssetSurfaceSnapshot>(() =>
     createDesktopAssetSnapshot("workspace-1"),
   );
   const assetSnapshotRef = useRef(assetSnapshot);
+  const inlineImagePreviewHydrationRef = useRef("");
   const [documentAssetLibraryState, setDocumentAssetLibraryState] = useState<DocumentAssetLibraryState>(() =>
     createDocumentAssetLibraryState("workspace-1"),
   );
@@ -449,7 +516,6 @@ function DesktopApp(): React.ReactElement {
     : activeRoute.kind === "Document"
       ? activeRoute.documentId
       : undefined;
-  const graphQueryScope = activeRoute.kind === "Graph" ? graphQueryScopeForRoute(activeRoute) : "local";
   const assetDocumentId = activeRoute.kind === "Assets"
     ? activeRoute.documentId
     : activeRoute.kind === "Document"
@@ -457,6 +523,9 @@ function DesktopApp(): React.ReactElement {
       : undefined;
   const requestedAssetId = activeRoute.kind === "Assets" ? activeRoute.assetId : undefined;
   const activeCanvasId = activeRoute.kind === "Canvas" ? activeRoute.canvasId : undefined;
+  const inlineImagePreviewCacheSignature = (assetSnapshot.inlineImagePreviewCache ?? [])
+    .map((preview) => `${preview.assetId}:${preview.content?.length ?? 0}`)
+    .join("|");
   useEffect(() => {
     const activeDocumentId = activeRoute.kind === "Document" ? activeRoute.documentId : undefined;
     const current = documentAssetLibraryStateRef.current;
@@ -677,17 +746,44 @@ function DesktopApp(): React.ReactElement {
   const runGraphQuery = useCallback(async (
     patch: Partial<DesktopGraphQueryState>,
     globalProjectionLimit?: number,
+    persistPreference = true,
   ) => {
+    const currentScope = graphSnapshotRef.current.query.scope;
+    const requestedScope = patch.scope ?? currentScope;
+    const scopedPatch = graphQueryPatchForModeTransition(
+      graphPreferenceSnapshotRef.current.preference,
+      currentScope,
+      requestedScope,
+      patch,
+    );
     const loading = requestDesktopGraphLoad(graphSnapshotRef.current, {
-      centerDocumentId: graphCenterDocumentId,
-      ...patch,
+      ...scopedPatch,
+      scope: requestedScope,
+      ...(requestedScope === "local"
+        ? { centerDocumentId: patch.centerDocumentId ?? graphCenterDocumentId }
+        : { centerDocumentId: undefined }),
     });
     commitGraphSnapshot(loading);
-    const preferenceFieldsChanged = ["depth", "direction", "includeUnresolved", "includeAssets"]
+    const preferenceFieldsChanged = [
+      "depth",
+      "direction",
+      "includeUnresolved",
+      "includeAssets",
+      "showOrphans",
+      "existingDocumentsOnly",
+    ]
       .some((key) => Object.prototype.hasOwnProperty.call(patch, key));
-    if (graphPreferenceClient && preferenceFieldsChanged) {
+    if (graphPreferenceClient && preferenceFieldsChanged && persistPreference) {
       const currentPreference = graphPreferenceSnapshotRef.current.preference;
-      const candidate = preferenceFromGraphQuery(loading.query, currentPreference.camera, currentPreference.includeExternal);
+      const mode = requestedScope satisfies DesktopGraphPreferenceMode;
+      const currentMode = graphModePreference(currentPreference, mode);
+      const candidate = preferenceFromGraphQuery(
+        currentPreference,
+        mode,
+        loading.query,
+        currentMode.camera,
+        currentMode.includeExternal,
+      );
       const saving = requestDesktopGraphPreferenceSave(graphPreferenceSnapshotRef.current, candidate);
       graphPreferenceSnapshotRef.current = saving;
       if (saving.state === "Saving") {
@@ -707,7 +803,7 @@ function DesktopApp(): React.ReactElement {
     if (loading.state !== "Loading") return;
     if (loading.query.scope === "global") {
       if (!globalGraphClient) return;
-      const result = await loadDesktopGlobalKnowledgeGraph(
+      const result = await loadDesktopGlobalKnowledgeGraphToCompletion(
         globalGraphClient,
         loading,
         globalProjectionLimit,
@@ -727,12 +823,66 @@ function DesktopApp(): React.ReactElement {
     if (graphSnapshotRef.current.generation === result.generation) commitGraphSnapshot(result);
   }, [commitGraphSnapshot, graphCenterDocumentId]);
 
-  const queueGraphCameraPreference = useCallback((camera: ReturnType<typeof createDefaultDesktopGraphPreference>["camera"]) => {
+  if (!graphRefreshCoordinatorRef.current) {
+    graphRefreshCoordinatorRef.current = createGraphRefreshCoordinator({
+      async refreshGlobal() {
+        const visible = visibleRoute(routeStateRef.current);
+        if (visible.kind === "Graph" && graphSnapshotRef.current.query.scope === "global") {
+          await runGraphQuery(
+            { scope: "global", globalCursor: undefined },
+            HOME_GRAPH_PROJECTION_LIMIT,
+          );
+        }
+      },
+      async refreshLocal(centerDocumentId) {
+        const visible = visibleRoute(routeStateRef.current);
+        if (visible.kind === "Document"
+          || visible.kind === "Graph" && graphSnapshotRef.current.query.scope === "local") {
+          await runGraphQuery({ scope: "local", centerDocumentId });
+        }
+      },
+      async refreshHomeSummary() {
+        const visible = visibleRoute(routeStateRef.current);
+        if (visible.kind === "Home") {
+          await runGraphQuery(
+            { scope: "global", globalCursor: undefined },
+            HOME_GRAPH_PROJECTION_LIMIT,
+          );
+        }
+      },
+      async closeLocalCenter() {
+        const current = graphSnapshotRef.current;
+        if (current.query.scope !== "local") return;
+        commitGraphSnapshot(Object.freeze({
+          ...current,
+          state: "Empty",
+          generation: current.generation + 1,
+          query: Object.freeze({ ...current.query, centerDocumentId: undefined }),
+          graph: undefined,
+          selectedNodeId: undefined,
+          errorCode: undefined,
+          retryable: undefined,
+        }));
+      },
+    });
+  }
+
+  const queueGraphCameraPreference = useCallback((
+    mode: DesktopGraphPreferenceMode,
+    camera: DesktopGraphCameraPreference,
+  ) => {
     const current = graphPreferenceSnapshotRef.current;
-    const candidate = preferenceFromGraphQuery(current.preference, camera, current.preference.includeExternal);
+    const selected = graphModePreference(current.preference, mode);
+    const candidate = preferenceFromGraphQuery(
+      current.preference,
+      mode,
+      selected,
+      camera,
+      selected.includeExternal,
+    );
     const saving = requestDesktopGraphPreferenceSave(current, candidate);
     graphPreferenceSnapshotRef.current = saving;
-    graphCameraSaveSchedulerRef.current.queue(camera, () => {
+    graphCameraSaveSchedulerRef.current[mode].queue(camera, () => {
       const latest = graphPreferenceSnapshotRef.current;
       if (!graphPreferenceClient || latest.state !== "Saving") return;
       void graphPreferenceClient.save(latest.workspaceId, latest.preference)
@@ -749,10 +899,66 @@ function DesktopApp(): React.ReactElement {
     });
   }, []);
 
-  const updateGraphIncludeExternal = useCallback((includeExternal: boolean) => {
-    setGraphIncludeExternal(includeExternal);
+  const applyGraphModePreference = useCallback((
+    mode: DesktopGraphPreferenceMode,
+    preference: ReturnType<typeof createDefaultDesktopGraphPreference>,
+  ) => {
     const current = graphPreferenceSnapshotRef.current;
-    const saving = requestDesktopGraphPreferenceSave(current, Object.freeze({ ...current.preference, includeExternal }));
+    const previous = graphModePreference(current.preference, mode);
+    const saving = requestDesktopGraphPreferenceSave(current, preference);
+    if (saving === current) return;
+    graphPreferenceSnapshotRef.current = saving;
+    const selected = graphModePreference(saving.preference, mode);
+    setGraphIncludeExternalByMode((values) => Object.freeze({
+      ...values,
+      [mode]: selected.includeExternal,
+    }));
+    const queryChanged = previous.depth !== selected.depth
+      || previous.direction !== selected.direction
+      || previous.includeUnresolved !== selected.includeUnresolved
+      || previous.includeAssets !== selected.includeAssets
+      || previous.showOrphans !== selected.showOrphans
+      || previous.existingDocumentsOnly !== selected.existingDocumentsOnly;
+    if (queryChanged) {
+      void runGraphQuery({
+        scope: mode,
+        depth: selected.depth,
+        direction: selected.direction,
+        includeUnresolved: selected.includeUnresolved,
+        includeAssets: selected.includeAssets,
+        showOrphans: selected.showOrphans,
+        existingDocumentsOnly: selected.existingDocumentsOnly,
+      }, mode === "global" ? HOME_GRAPH_PROJECTION_LIMIT : undefined, false);
+    }
+    if (!graphPreferenceClient || saving.state !== "Saving") return;
+    void graphPreferenceClient.save(saving.workspaceId, saving.preference)
+      .then(() => {
+        graphPreferenceSnapshotRef.current = applyDesktopGraphPreferenceSave(
+          graphPreferenceSnapshotRef.current, saving.generation, saving.workspaceId,
+        );
+      })
+      .catch(() => {
+        graphPreferenceSnapshotRef.current = applyDesktopGraphPreferenceSaveFailure(
+          graphPreferenceSnapshotRef.current, saving.generation, saving.workspaceId,
+        );
+      });
+  }, [runGraphQuery]);
+
+  const updateGraphIncludeExternal = useCallback((
+    mode: DesktopGraphPreferenceMode,
+    includeExternal: boolean,
+  ) => {
+    setGraphIncludeExternalByMode((current) => Object.freeze({ ...current, [mode]: includeExternal }));
+    const current = graphPreferenceSnapshotRef.current;
+    const selected = graphModePreference(current.preference, mode);
+    const candidate = preferenceFromGraphQuery(
+      current.preference,
+      mode,
+      selected,
+      selected.camera,
+      includeExternal,
+    );
+    const saving = requestDesktopGraphPreferenceSave(current, candidate);
     graphPreferenceSnapshotRef.current = saving;
     if (!graphPreferenceClient || saving.state !== "Saving") return;
     void graphPreferenceClient.save(saving.workspaceId, saving.preference)
@@ -776,38 +982,34 @@ function DesktopApp(): React.ReactElement {
     if (graphSnapshotRef.current.generation === result.generation) commitGraphSnapshot(result);
   }, [commitGraphSnapshot]);
 
-  const refreshVisibleKnowledgeSurfaces = useCallback((documentId: string) => {
-    const visible = visibleRoute(routeState);
-    if (visible.kind === "Home") {
-      void runGraphQuery({ scope: "global", globalCursor: undefined }, HOME_GRAPH_PROJECTION_LIMIT);
-      return;
-    }
-    if (visible.kind === "Graph") {
-      if (graphSnapshotRef.current.query.scope === "global") {
-        void runGraphQuery({ scope: "global", globalCursor: undefined }, HOME_GRAPH_PROJECTION_LIMIT);
-        return;
-      }
-      void runGraphQuery({
-        scope: "local",
-        centerDocumentId: graphSnapshotRef.current.query.centerDocumentId ?? documentId,
-      });
-      return;
-    }
-    if (visible.kind === "Document") {
-      void runGraphQuery({ scope: "local", centerDocumentId: documentId });
-    }
-  }, [routeState, runGraphQuery]);
-
-  const synchronizeDocumentKnowledgeSurfaces = useCallback(async (workspaceId: string, documentId: string) => {
+  const synchronizeDocumentKnowledgeSurfaces = useCallback(async (
+    workspaceId: string,
+    documentId: string,
+    cause: GraphRefreshCause,
+  ) => {
     if (!projectionClient) return undefined;
     const result = await synchronizeCurrentDocumentProjections(
       projectionClient,
       workspaceId,
       documentId,
     );
-    if (result.state === "Completed") refreshVisibleKnowledgeSurfaces(documentId);
+    if (result.state === "Completed") {
+      const request = createGraphRefreshRequest({
+        workspaceId,
+        sourceRevision: result.sourceRevision,
+        cause,
+        affectedDocumentId: documentId,
+      });
+      const coordinator = graphRefreshCoordinatorRef.current;
+      coordinator?.request(request, {
+        activeLocalCenterId: graphSnapshotRef.current.query.scope === "local"
+          ? graphSnapshotRef.current.query.centerDocumentId
+          : undefined,
+      });
+      await coordinator?.runPending();
+    }
     return result;
-  }, [projectionClient, refreshVisibleKnowledgeSurfaces]);
+  }, [projectionClient]);
 
   const commitAssetSnapshot = useCallback((snapshot: DesktopAssetSurfaceSnapshot) => {
     assetSnapshotRef.current = snapshot;
@@ -824,6 +1026,7 @@ function DesktopApp(): React.ReactElement {
     return synchronizeDocumentKnowledgeSurfaces(
       snapshot.workspaceId,
       snapshot.documentId,
+      "AssetAssociationChanged",
     );
   }, [synchronizeDocumentKnowledgeSurfaces]);
 
@@ -912,7 +1115,7 @@ function DesktopApp(): React.ReactElement {
       ? await loadDesktopWorkspaceAssets(assetImportClient, loading)
       : Object.freeze({ ...loading, state: "Failed" as const, errorCode: "COMMAND_BRIDGE_FAILED", retryable: false });
     if (assetSnapshotRef.current.generation === result.generation) commitAssetSnapshot(result);
-  }, [commitAssetSnapshot]);
+  }, [assetImportClient, commitAssetSnapshot]);
 
   const runAssetLoadMore = useCallback(async () => {
     const loading = requestDesktopWorkspaceAssetNextPage(assetSnapshotRef.current);
@@ -922,7 +1125,7 @@ function DesktopApp(): React.ReactElement {
       ? await loadDesktopWorkspaceAssets(assetImportClient, loading)
       : Object.freeze({ ...loading, state: "Failed" as const, errorCode: "COMMAND_BRIDGE_FAILED", retryable: false });
     if (assetSnapshotRef.current.generation === result.generation) commitAssetSnapshot(result);
-  }, [commitAssetSnapshot]);
+  }, [assetImportClient, commitAssetSnapshot]);
 
   const runAssetImport = useCallback(async (preparedSelection?: DesktopAssetImportSelection) => {
     const selecting = beginDesktopAssetImport(assetSnapshotRef.current);
@@ -949,12 +1152,105 @@ function DesktopApp(): React.ReactElement {
       preparedSelection,
     );
     if (assetSnapshotRef.current.importGeneration === importGeneration) commitAssetSnapshot(result);
-    if (result.importState === "Completed") await synchronizeAssetProjection(result);
+    if (result.importState === "Completed") {
+      if (authoringController && result.documentId && authoringController.snapshot().documentId === result.documentId) {
+        const current = authoringController.snapshot();
+        const nextBody = appendCompletedImageAssetReferences(
+          current.body ?? "",
+          result.page?.assets ?? [],
+          result.importOperations ?? [],
+        );
+        if (nextBody !== (current.body ?? "")) {
+          setAuthoringSnapshot(authoringController.changeContent(nextBody));
+        }
+      }
+      await synchronizeAssetProjection(result);
+    }
     return result;
   }, [commitAssetSnapshot, synchronizeAssetProjection]);
 
+  const runInlineImageAutoRegistration = useCallback(async (editorMarkdown: string) => {
+    const references = findEditorBlobImageReferences(editorMarkdown);
+    if (references.length === 0) return;
+    if (!assetImportClient || !desktopClient || !bootstrapUuidSource || !authoringController) return;
+    const snapshot = authoringController.snapshot();
+    if (!snapshot.workspaceId || !snapshot.documentId) return;
+    const pendingKeys = references.map((reference) => reference.sourceText);
+    if (pendingKeys.every((key) => inlineImageRegistrationRef.current.has(key))) return;
+    pendingKeys.forEach((key) => inlineImageRegistrationRef.current.add(key));
+
+    try {
+      const currentDocument = await desktopClient.getCurrentDocument({
+        queryName: "get-current-document",
+        workspaceId: snapshot.workspaceId,
+        documentId: snapshot.documentId,
+      });
+      const expectedCurrentVersionToken = currentDocument.versionId.trim();
+      if (!expectedCurrentVersionToken) return;
+
+      const replacements = [];
+      for (const reference of references) {
+        const payload = await readBrowserBlobImagePayload(reference, async (url) => {
+          const response = await fetch(url);
+          if (!response.ok) throw new Error("INLINE_IMAGE_FETCH_FAILED");
+          return response.blob();
+        });
+        const label = sanitizeInlineImageLabel(reference.alt || payload.fileName);
+        let result: DesktopAssetImportStatus = await assetImportClient.importInlineImage({
+          workspaceId: snapshot.workspaceId,
+          documentId: snapshot.documentId,
+          fileName: payload.fileName,
+          mediaType: payload.mediaType,
+          dataBase64: payload.dataBase64,
+          label,
+          attachmentOperationId: `document-inline-image-import-${bootstrapUuidSource()}`,
+          expectedCurrentVersionToken,
+        });
+        for (let poll = 0; result.state !== "completed" && poll < 200; poll += 1) {
+          if (result.errorCode || result.state.endsWith("_failed") || result.state === "failed" || result.state === "conflict") break;
+          await new Promise((resolve) => setTimeout(resolve, 25));
+          result = await assetImportClient.getImportStatus({
+            workspaceId: snapshot.workspaceId,
+            operationId: result.operationId,
+          });
+        }
+        if (result.state !== "completed" || !result.assetId) return;
+        replacements.push({
+          sourceText: reference.sourceText,
+          assetId: result.assetId,
+          label,
+        });
+      }
+
+      const canonicalBody = restoreCabinetMarkdownSyntax(
+        replaceEditorBlobImageReferences(editorMarkdown, replacements),
+      );
+      if (findEditorBlobImageReferences(canonicalBody).length > 0) return;
+      const changed = authoringController.changeContent(canonicalBody);
+      setAuthoringSnapshot(changed);
+      commitGraphSnapshot(applyOptimisticCurrentDocumentLinks(graphSnapshotRef.current, {
+        workspaceId: changed.workspaceId,
+        documentId: changed.documentId,
+        title: changed.title,
+        body: canonicalBody,
+      }));
+      await runAssetQuery();
+      await synchronizeDocumentKnowledgeSurfaces(
+        snapshot.workspaceId,
+        snapshot.documentId,
+        "AssetAssociationChanged",
+      );
+    } finally {
+      pendingKeys.forEach((key) => inlineImageRegistrationRef.current.delete(key));
+    }
+  }, [commitGraphSnapshot, runAssetQuery, synchronizeDocumentKnowledgeSurfaces]);
+
   useEffect(() => {
-    return () => graphCameraSaveSchedulerRef.current.dispose();
+    return () => {
+      graphCameraSaveSchedulerRef.current.global.dispose();
+      graphCameraSaveSchedulerRef.current.local.dispose();
+      graphRefreshCoordinatorRef.current?.dispose();
+    };
   }, []);
 
   useEffect(() => {
@@ -999,17 +1295,6 @@ function DesktopApp(): React.ReactElement {
       unsubscribe?.();
     };
   }, [commitAssetSnapshot, runAssetImport]);
-
-  const selectAndLoadAssetDetail = useCallback(async (assetId: string) => {
-    const selected = selectDesktopAsset(assetSnapshotRef.current, assetId);
-    commitAssetSnapshot(selected);
-    if (!assetImportClient || selected.detailState !== "Loading") return;
-    const detailed = await loadDesktopAssetDetail(assetImportClient, selected);
-    const current = assetSnapshotRef.current;
-    if (current.selectedAssetId === assetId) {
-      commitAssetSnapshot(applyDesktopAssetDetailResult(current, detailed));
-    }
-  }, [commitAssetSnapshot]);
 
   const runAssetUnlink = useCallback(async () => {
     const current = assetSnapshotRef.current;
@@ -1074,9 +1359,99 @@ function DesktopApp(): React.ReactElement {
     commitAssetSnapshot(loading);
     if (!assetImportClient) return commitAssetSnapshot(Object.freeze({ ...loading, previewState: "Failed" }));
     const generation = loading.previewGeneration;
+    const assetId = loading.selectedAssetId;
     const result = await loadDesktopAssetPreview(assetImportClient, loading);
-    if (assetSnapshotRef.current.previewGeneration === generation) commitAssetSnapshot(result);
+    if (generation !== undefined && assetId) {
+      commitAssetSnapshot(mergeDesktopAssetPreviewResult(
+        assetSnapshotRef.current,
+        result,
+        generation,
+        assetId,
+      ));
+    }
   }, [commitAssetSnapshot]);
+
+  const selectAndLoadAssetDetail = useCallback(async (assetId: string) => {
+    const selected = selectDesktopAsset(assetSnapshotRef.current, assetId);
+    commitAssetSnapshot(selected);
+    if (!assetImportClient || selected.detailState !== "Loading") return;
+    const detailed = await loadDesktopAssetDetail(assetImportClient, selected);
+    const current = assetSnapshotRef.current;
+    if (current.selectedAssetId !== assetId) return;
+    commitAssetSnapshot(applyDesktopAssetDetailResult(current, detailed));
+    await runAssetPreview();
+  }, [commitAssetSnapshot, runAssetPreview]);
+
+  const runInlineImagePreviewHydration = useCallback(async () => {
+    if (!assetImportClient || !authoringController) return;
+    const route = visibleRoute(routeStateRef.current);
+    if (route.kind !== "Document") return;
+    const authoring = authoringController.snapshot();
+    if (!authoring.workspaceId || !authoring.documentId) return;
+    const assets = assetSnapshotRef.current;
+    if (
+      assets.scope !== "Document"
+      || assets.documentId !== authoring.documentId
+      || assets.state !== "Ready"
+      || !assets.page
+    ) {
+      return;
+    }
+
+    const referencedAssetIds = Array.from(new Set(
+      findAssetReferenceDecorations(authoring.body ?? "").map((reference) => reference.assetId),
+    ));
+    const imageAssetIds = referencedAssetIds.filter((assetId) =>
+      assets.page?.assets.some((asset) => asset.assetId === assetId && asset.mediaType.startsWith("image/")));
+    const missingAssetIds = imageAssetIds.filter((assetId) =>
+      !assets.inlineImagePreviewCache?.some((preview) =>
+        preview.assetId === assetId
+        && preview.presentation === "data_url"
+        && preview.capability === "image"
+        && Boolean(preview.content)));
+    if (missingAssetIds.length === 0) return;
+
+    const signature = `${authoring.documentId}:${assets.generation}:${missingAssetIds.join(",")}`;
+    if (inlineImagePreviewHydrationRef.current === signature) return;
+    inlineImagePreviewHydrationRef.current = signature;
+
+    for (const assetId of missingAssetIds) {
+      try {
+        const preview = await assetImportClient.getPreview({ workspaceId: authoring.workspaceId, assetId });
+        const current = assetSnapshotRef.current;
+        if (
+          current.scope === "Document"
+          && current.documentId === authoring.documentId
+          && current.page?.assets.some((asset) => asset.assetId === assetId)
+        ) {
+          commitAssetSnapshot(applyDesktopInlineImagePreviewResult(current, preview));
+        }
+      } catch {
+        return;
+      }
+    }
+  }, [assetImportClient, authoringController, commitAssetSnapshot]);
+
+  const repairCurrentDocumentInlineImageFallbacks = useCallback(() => {
+    if (!authoringController) return;
+    const route = visibleRoute(routeStateRef.current);
+    if (route.kind !== "Document") return;
+    const authoring = authoringController.snapshot();
+    const assets = assetSnapshotRef.current;
+    if (
+      !authoring.documentId
+      || assets.scope !== "Document"
+      || assets.documentId !== authoring.documentId
+      || assets.state !== "Ready"
+      || !assets.page
+    ) {
+      return;
+    }
+    const currentBody = authoring.body ?? "";
+    const nextBody = repairUnattachedImageFallbackReferences(currentBody, assets.page.assets);
+    if (nextBody === currentBody) return;
+    setAuthoringSnapshot(authoringController.changeContent(nextBody));
+  }, [authoringController]);
 
   const closeAssetPreview = useCallback(() => {
     commitAssetSnapshot(closeDesktopAssetPreview(assetSnapshotRef.current));
@@ -1238,16 +1613,12 @@ function DesktopApp(): React.ReactElement {
     );
   }, [commitCanvasCatalogSnapshot, commitCanvasSnapshot, requestDesktopRoute]);
 
-  const changeGraphScope = useCallback((scope: "local" | "global") => {
-    const intent = createDesktopGraphScopeIntent(
-      scope,
-      homeQuery.workspaceId,
-      graphCenterDocumentId,
-    );
-    requestDesktopRoute(intent.route, intent.selection);
-  }, [graphCenterDocumentId, requestDesktopRoute]);
-
-  const loadHome = useCallback(async () => {
+  const loadHome = useCallback(async (background = false) => {
+    if (background) {
+      if (!desktopClient) return;
+      setHomeModel(await loadDesktopWorkspaceHome(desktopClient, homeQuery));
+      return;
+    }
     const started = beginDesktopRouteQuery(routeQueryLifecycleRef.current, "Home");
     routeQueryLifecycleRef.current = started.state;
     if (!started.ticket) return;
@@ -1543,7 +1914,12 @@ function DesktopApp(): React.ReactElement {
       .then(async (snapshot) => {
         if (authoringGeneration.current === requestGeneration) {
           setAuthoringSnapshot(snapshot);
-          await synchronizeDocumentKnowledgeSurfaces("workspace-1", documentId);
+          await synchronizeDocumentKnowledgeSurfaces(
+            "workspace-1",
+            documentId,
+            "DocumentCreated",
+          );
+          documentLinkSuggestionProvider?.invalidate();
           if (authoringGeneration.current === requestGeneration) {
             void runGraphQuery({ scope: "local", centerDocumentId: documentId });
           }
@@ -1583,12 +1959,113 @@ function DesktopApp(): React.ReactElement {
         snapshot.documentId &&
         snapshot.saveState === DocumentSaveCoordinatorState.Saved
       ) {
-        await synchronizeDocumentKnowledgeSurfaces(snapshot.workspaceId, snapshot.documentId);
+        await synchronizeDocumentKnowledgeSurfaces(
+          snapshot.workspaceId,
+          snapshot.documentId,
+          "CurrentVersionCommitted",
+        );
+        documentLinkSuggestionProvider?.invalidate();
       }
     });
     setAuthoringSnapshot(authoringController.snapshot());
     return pending;
   }, [synchronizeDocumentKnowledgeSurfaces]);
+
+  const requestCurrentDocumentDelete = useCallback(() => {
+    const current = authoringController?.snapshot();
+    if (
+      !current?.workspaceId
+      || !current.documentId
+      || !current.expectedVersionId
+      || ![
+        DocumentSaveCoordinatorState.Clean,
+        DocumentSaveCoordinatorState.Saved,
+      ].includes(current.saveState)
+    ) return;
+    setDocumentDeleteState((state) => transitionDocumentDeletePresentation(state, {
+      type: "Request",
+      workspaceId: current.workspaceId!,
+      documentId: current.documentId!,
+      expectedVersionId: current.expectedVersionId!,
+      title: current.title ?? "제목 없는 문서",
+    }).state);
+  }, []);
+
+  const cancelCurrentDocumentDelete = useCallback(() => {
+    setDocumentDeleteState((state) =>
+      transitionDocumentDeletePresentation(state, { type: "Cancel" }).state);
+  }, []);
+
+  const runCurrentDocumentDelete = useCallback(async () => {
+    const deleting = transitionDocumentDeletePresentation(
+      documentDeleteState,
+      { type: "Confirm" },
+    ).state;
+    if (deleting.status !== "Deleting" || !desktopClient || !authoringController) return;
+    setDocumentDeleteState(deleting);
+    try {
+      const result = await desktopClient.deleteDocument({
+        workspaceId: deleting.workspaceId,
+        documentId: deleting.documentId,
+        expectedVersionId: deleting.expectedVersionId,
+      });
+      const completed = transitionDocumentDeletePresentation(deleting, {
+        type: "Succeeded",
+        documentId: result.documentId,
+        deletedVersionId: result.deletedVersionId,
+      });
+      if (completed.errorCode) throw new LocalDesktopCommandClientError(completed.errorCode, false);
+      const closed = authoringController.closeDeletedDocument({
+        workspaceId: deleting.workspaceId,
+        documentId: deleting.documentId,
+        expectedVersionId: deleting.expectedVersionId,
+      });
+      if (!closed.accepted) {
+        throw new LocalDesktopCommandClientError(
+          closed.errorCode ?? "DOCUMENT_AUTHORING_DELETE_IDENTITY_MISMATCH",
+          false,
+        );
+      }
+      authoringGeneration.current += 1;
+      beginAuthoringDiffGeneration();
+      setHistoryState({ status: "Idle", entries: [] });
+      setAuthoringSnapshot(closed.snapshot);
+      setDocumentDeleteState(completed.state);
+      documentLinkSuggestionProvider?.invalidate();
+      requestDesktopRoute(
+        { kind: "Document" },
+        { workspaceId: deleting.workspaceId, originRoute: "Document" },
+      );
+      const refresh = createGraphRefreshRequest({
+        workspaceId: deleting.workspaceId,
+        sourceRevision: result.deletedVersionId,
+        cause: "DocumentDeleted",
+        affectedDocumentId: deleting.documentId,
+      });
+      graphRefreshCoordinatorRef.current?.request(refresh, {
+        activeLocalCenterId: graphSnapshotRef.current.query.scope === "local"
+          ? graphSnapshotRef.current.query.centerDocumentId
+          : undefined,
+      });
+      await graphRefreshCoordinatorRef.current?.runPending();
+      await loadHome(true);
+    } catch (error) {
+      const mapped = error instanceof LocalDesktopCommandClientError
+        ? error
+        : new LocalDesktopCommandClientError("COMMAND_BRIDGE_FAILED", false);
+      setDocumentDeleteState(transitionDocumentDeletePresentation(deleting, {
+        type: "Failed",
+        documentId: deleting.documentId,
+        errorCode: mapped.code,
+        retryable: mapped.retryable,
+      }).state);
+    }
+  }, [
+    beginAuthoringDiffGeneration,
+    documentDeleteState,
+    loadHome,
+    requestDesktopRoute,
+  ]);
 
   useEffect(() => {
     if (surface !== "Authoring") return undefined;
@@ -2100,7 +2577,11 @@ function DesktopApp(): React.ReactElement {
           limit: 50,
         });
         if (!isCurrentAuthoringRestoreContext(context)) return undefined;
-        await synchronizeDocumentKnowledgeSurfaces(snapshot.workspaceId, snapshot.documentId);
+        await synchronizeDocumentKnowledgeSurfaces(
+          snapshot.workspaceId,
+          snapshot.documentId,
+          "CurrentVersionCommitted",
+        );
         if (!isCurrentAuthoringRestoreContext(context)) return undefined;
         return {
           nextSnapshot,
@@ -2179,7 +2660,11 @@ function DesktopApp(): React.ReactElement {
             snapshot.documentId &&
             snapshot.saveState === DocumentSaveCoordinatorState.Saved
           ) {
-            await synchronizeDocumentKnowledgeSurfaces(snapshot.workspaceId, snapshot.documentId);
+            await synchronizeDocumentKnowledgeSurfaces(
+              snapshot.workspaceId,
+              snapshot.documentId,
+              "CurrentVersionCommitted",
+            );
           }
         }
       });
@@ -2198,10 +2683,17 @@ function DesktopApp(): React.ReactElement {
         loading, loading.generation, loading.workspaceId, createDefaultDesktopGraphPreference(),
       );
       graphPreferenceSnapshotRef.current = defaulted;
-      setGraphIncludeExternal(defaulted.preference.includeExternal);
+      setGraphIncludeExternalByMode(Object.freeze({
+        global: defaulted.preference.global.includeExternal,
+        local: defaulted.preference.local.includeExternal,
+      }));
+      const mode = graphSnapshotRef.current.query.scope;
       commitGraphSnapshot(Object.freeze({
         ...graphSnapshotRef.current,
-        query: Object.freeze({ ...graphSnapshotRef.current.query, ...graphQueryPatchFromPreference(defaulted.preference) }),
+        query: Object.freeze({
+          ...graphSnapshotRef.current.query,
+          ...graphQueryPatchFromPreference(defaulted.preference, mode),
+        }),
       }));
       return;
     }
@@ -2213,11 +2705,15 @@ function DesktopApp(): React.ReactElement {
           graphPreferenceSnapshotRef.current, loading.generation, loading.workspaceId, preference,
         );
         graphPreferenceSnapshotRef.current = loaded;
-        setGraphIncludeExternal(loaded.preference.includeExternal);
-        commitGraphSnapshot(Object.freeze({
-          ...graphSnapshotRef.current,
-          query: Object.freeze({ ...graphSnapshotRef.current.query, ...graphQueryPatchFromPreference(loaded.preference) }),
+        setGraphIncludeExternalByMode(Object.freeze({
+          global: loaded.preference.global.includeExternal,
+          local: loaded.preference.local.includeExternal,
         }));
+        const mode = graphSnapshotRef.current.query.scope;
+        void runGraphQuery({
+          scope: mode,
+          ...graphQueryPatchFromPreference(loaded.preference, mode),
+        }, mode === "global" ? HOME_GRAPH_PROJECTION_LIMIT : undefined, false);
       })
       .catch(() => {
         if (!active) return;
@@ -2225,14 +2721,18 @@ function DesktopApp(): React.ReactElement {
           graphPreferenceSnapshotRef.current, loading.generation, loading.workspaceId, { invalid: true },
         );
         graphPreferenceSnapshotRef.current = defaulted;
-        setGraphIncludeExternal(defaulted.preference.includeExternal);
-        commitGraphSnapshot(Object.freeze({
-          ...graphSnapshotRef.current,
-          query: Object.freeze({ ...graphSnapshotRef.current.query, ...graphQueryPatchFromPreference(defaulted.preference) }),
+        setGraphIncludeExternalByMode(Object.freeze({
+          global: defaulted.preference.global.includeExternal,
+          local: defaulted.preference.local.includeExternal,
         }));
+        const mode = graphSnapshotRef.current.query.scope;
+        void runGraphQuery({
+          scope: mode,
+          ...graphQueryPatchFromPreference(defaulted.preference, mode),
+        }, mode === "global" ? HOME_GRAPH_PROJECTION_LIMIT : undefined, false);
       });
     return () => { active = false; };
-  }, [commitGraphSnapshot]);
+  }, [commitGraphSnapshot, runGraphQuery]);
 
   useEffect(() => {
     void loadHome();
@@ -2244,6 +2744,7 @@ function DesktopApp(): React.ReactElement {
       routeQueryLifecycleRef.current,
       { type: "RouteActivated", route: activeRoute.kind },
     );
+    if (activeRoute.kind === "Graph") setGraphVisualSearch("");
   }, [activeRoute.kind]);
 
   useEffect(() => {
@@ -2256,13 +2757,37 @@ function DesktopApp(): React.ReactElement {
       { scope: "global", globalCursor: undefined },
       HOME_GRAPH_PROJECTION_LIMIT,
     );
-    if (surface === "Graph") void runGraphQuery({ scope: graphQueryScope });
+    if (surface === "Graph") void runGraphQuery(
+      { scope: "global", globalCursor: undefined },
+      HOME_GRAPH_PROJECTION_LIMIT,
+    );
     if (surface === "Authoring") void runGraphQuery({ scope: "local" });
-  }, [surface, graphCenterDocumentId, graphQueryScope]);
+  }, [surface, graphCenterDocumentId]);
 
   useEffect(() => {
     if (surface === "Assets" || surface === "Authoring") void runAssetQuery();
   }, [surface, assetDocumentId, requestedAssetId]);
+
+  useEffect(() => {
+    if (surface === "Authoring") repairCurrentDocumentInlineImageFallbacks();
+  }, [
+    surface,
+    authoringSnapshot.documentId,
+    authoringSnapshot.body,
+    assetSnapshot.generation,
+    repairCurrentDocumentInlineImageFallbacks,
+  ]);
+
+  useEffect(() => {
+    if (surface === "Authoring") void runInlineImagePreviewHydration();
+  }, [
+    surface,
+    authoringSnapshot.documentId,
+    authoringSnapshot.body,
+    assetSnapshot.generation,
+    inlineImagePreviewCacheSignature,
+    runInlineImagePreviewHydration,
+  ]);
 
   useEffect(() => {
     if (surface === "Canvas") {
@@ -2338,15 +2863,47 @@ function DesktopApp(): React.ReactElement {
     setDocumentInspectorState(createDocumentInspectorState());
   }, [authoringSnapshot.documentId]);
 
-  const sidebarDocumentShortcuts = homeModel.recentDocuments.slice(0, 5).map((document) => ({
+  useEffect(() => {
+    saveDesktopDocumentTreePreference(documentTreeStorage, documentTreePreference);
+  }, [documentTreePreference]);
+
+  const createDocumentTreeGroup = useCallback((label: string, parentGroupId?: string) => {
+    const groupId = createDocumentTreeGroupId();
+    if (!groupId) return;
+    setDocumentTreePreference((current) => addDesktopDocumentTreeGroup(current, {
+      id: groupId,
+      label,
+      parentId: parentGroupId,
+    }));
+  }, []);
+  const deleteDocumentTreeGroup = useCallback((groupId: string) => {
+    setDocumentTreePreference((current) => removeDesktopDocumentTreeGroup(current, groupId));
+  }, []);
+  const moveDocumentToTreeGroup = useCallback((documentId: string, groupId: string | undefined) => {
+    setDocumentTreePreference((current) => assignDesktopDocumentTreeGroup(current, documentId, groupId));
+  }, []);
+  const documentGroupLabels = new Map(documentTreePreference.groups.map((group) => [group.id, group.label]));
+
+  const sidebarDocumentShortcuts = homeModel.recentDocuments.map((document) => ({
     label: document.title,
+    documentKey: document.documentId,
+    documentGroupId: documentTreePreference.documentGroupIds[document.documentId],
+    groupLabel: documentGroupLabels.get(documentTreePreference.documentGroupIds[document.documentId]),
+    active: document.documentId === authoringSnapshot.documentId,
     actionId: "open-sidebar-document",
     onOpen: () => openDocument(document.documentId),
   }));
+  const sidebarDocumentTree = {
+    documentShortcuts: sidebarDocumentShortcuts,
+    documentGroups: documentTreePreference.groups,
+    onCreateDocumentGroup: createDocumentTreeGroup,
+    onDeleteDocumentGroup: deleteDocumentTreeGroup,
+    onMoveDocumentToGroup: moveDocumentToTreeGroup,
+  };
 
   if (surface === "Home") {
     return createDesktopWorkspaceHomeElement(homeModel, {
-        documentShortcuts: sidebarDocumentShortcuts,
+        ...sidebarDocumentTree,
         onRetry: loadHome,
         onCreateDocument: createNewDocument,
         onOpenSearchOverlay: openGlobalSearchOverlay,
@@ -2386,11 +2943,11 @@ function DesktopApp(): React.ReactElement {
         onBackup: () => requestDesktopRoute({ kind: "Backup" }, { workspaceId: "workspace-1", originRoute: activeRoute.kind }),
       }, {
         resultWindow: searchResultWindow,
-        documentShortcuts: sidebarDocumentShortcuts,
+        ...sidebarDocumentTree,
       });
   }
   const explorationCallbacks = {
-    documentShortcuts: sidebarDocumentShortcuts,
+    ...sidebarDocumentTree,
     onCreateDocument: createNewDocument,
     onHome: () => requestDesktopRoute({ kind: "Home" }, { workspaceId: "workspace-1", originRoute: activeRoute.kind }),
     onSearchOpen: openGlobalSearchOverlay,
@@ -2413,22 +2970,27 @@ function DesktopApp(): React.ReactElement {
       onCanvas: explorationCallbacks.onCanvas,
       onAssets: explorationCallbacks.onAssets,
       onBackup: explorationCallbacks.onBackup,
-    }, { documentShortcuts: sidebarDocumentShortcuts });
+    }, sidebarDocumentTree);
   }
   if (surface === "Graph") {
     return createDesktopKnowledgeGraphElement(homeModel, graphSnapshot, {
       ...explorationCallbacks,
-      onGraphQuery: (patch) => { void runGraphQuery(patch); },
-      onGraphScopeChange: changeGraphScope,
+      onGraphQuery: (patch) => {
+        void runGraphQuery({ ...patch, scope: "global" }, HOME_GRAPH_PROJECTION_LIMIT);
+      },
       onGraphNodeSelect: (nodeId) => commitGraphSnapshot(selectDesktopGraphNode(graphSnapshotRef.current, nodeId)),
-      onGraphRetry: () => { void runGraphQuery({}); },
+      onGraphRetry: () => {
+        void runGraphQuery({ scope: "global", globalCursor: undefined }, HOME_GRAPH_PROJECTION_LIMIT);
+      },
       onGraphReindex: () => { void runGraphRepair(); },
       graphVisualSearch,
       onGraphVisualSearch: setGraphVisualSearch,
-      graphCameraPreference: graphPreferenceSnapshotRef.current.preference.camera,
-      onGraphCameraPreferenceChanged: queueGraphCameraPreference,
-      graphIncludeExternal,
-      onGraphIncludeExternalChange: updateGraphIncludeExternal,
+      graphCameraPreference: graphPreferenceSnapshotRef.current.preference.global.camera,
+      onGraphCameraPreferenceChanged: (camera) => queueGraphCameraPreference("global", camera),
+      graphIncludeExternal: graphIncludeExternalByMode.global,
+      onGraphIncludeExternalChange: (enabled) => updateGraphIncludeExternal("global", enabled),
+      graphPreference: graphPreferenceSnapshotRef.current.preference,
+      onGraphPreferenceChanged: (preference) => applyGraphModePreference("global", preference),
     });
   }
   if (surface === "Canvas") {
@@ -2589,7 +3151,7 @@ function DesktopApp(): React.ReactElement {
       onReloadCatalog: () => { void runBackupCatalogLoad(); },
       onLoadMoreCatalog: () => { void runBackupCatalogLoad(backupSnapshotRef.current.catalogNextCursor); },
       onSelectCatalogPackage: (packageId) => commitBackupSnapshot(selectDesktopBackupCatalogPackage(backupSnapshotRef.current, packageId)),
-    }, { documentShortcuts: sidebarDocumentShortcuts });
+    }, sidebarDocumentTree);
   }
   return createDesktopDocumentAuthoringWorkbenchElement(
     authoringSnapshot,
@@ -2598,16 +3160,30 @@ function DesktopApp(): React.ReactElement {
         requestDesktopRoute({ kind: "Home" }, { workspaceId: "workspace-1", originRoute: activeRoute.kind });
       },
       onReturnToSearch: searchReturnContext.status === "DocumentOpen" ? returnToSearch : undefined,
-      onOpenPlainTextEditor() {
-        setPlainTextEditorOpen(true);
-      },
-      onClosePlainTextEditor() {
-        setPlainTextEditorOpen(false);
-      },
       onBodyChange(body) {
         if (authoringController) {
-          setAuthoringSnapshot(authoringController.changeContent(body));
+          const current = authoringController.snapshot();
+          const assets = assetSnapshotRef.current;
+          const canonicalBody = assets.scope === "Document"
+            && assets.documentId === current.documentId
+            && assets.state === "Ready"
+            && assets.page
+            ? repairUnattachedImageFallbackReferences(body, assets.page.assets)
+            : body;
+          const changed = authoringController.changeContent(canonicalBody);
+          setAuthoringSnapshot(changed);
+          if (changed.workspaceId && changed.documentId) {
+            commitGraphSnapshot(applyOptimisticCurrentDocumentLinks(graphSnapshotRef.current, {
+              workspaceId: changed.workspaceId,
+              documentId: changed.documentId,
+              title: changed.title,
+              body: canonicalBody,
+            }));
+          }
         }
+      },
+      onInlineImageCreated(editorMarkdown) {
+        void runInlineImageAutoRegistration(editorMarkdown);
       },
       onFormatCommand(command) {
         if (!authoringController) return;
@@ -2618,6 +3194,9 @@ function DesktopApp(): React.ReactElement {
       onSave() {
         runAuthoringSave("manual");
       },
+      onDeleteRequest: requestCurrentDocumentDelete,
+      onDeleteConfirm: () => { void runCurrentDocumentDelete(); },
+      onDeleteCancel: cancelCurrentDocumentDelete,
       onRetry() {
         if (!authoringController) return;
         if (authoringController.snapshot().saveState === DocumentSaveCoordinatorState.CloseBlocked) {
@@ -2671,12 +3250,13 @@ function DesktopApp(): React.ReactElement {
       onContinueRestoreRecovery: applyAuthoringRestore,
       onSearchOpen: openGlobalSearchOverlay,
       onSearch: openNavigator,
-      onGraph: () => requestDesktopRoute({ kind: "Graph", scope: "Local", centerDocumentId: authoringSnapshot.documentId }, { workspaceId: "workspace-1", documentId: authoringSnapshot.documentId, originRoute: activeRoute.kind }),
+      onGraph: () => requestDesktopRoute({ kind: "Graph", scope: "Global" }, { workspaceId: "workspace-1", originRoute: activeRoute.kind }),
       onLocalGraphNodeSelect: (nodeId) => commitGraphSnapshot(selectDesktopGraphNode(graphSnapshotRef.current, nodeId)),
       onLocalGraphQuery: (patch) => { void runGraphQuery(patch); },
       onLocalGraphVisualSearch: setGraphVisualSearch,
-      onLocalGraphCameraPreferenceChanged: queueGraphCameraPreference,
-      onLocalGraphIncludeExternalChange: updateGraphIncludeExternal,
+      onLocalGraphCameraPreferenceChanged: (camera) => queueGraphCameraPreference("local", camera),
+      onLocalGraphIncludeExternalChange: (enabled) => updateGraphIncludeExternal("local", enabled),
+      onLocalGraphPreferenceChanged: (preference) => applyGraphModePreference("local", preference),
       onOpenLocalGraphAsset: (assetId) => requestDesktopRoute({ kind: "Assets", documentId: authoringSnapshot.documentId, assetId }, { workspaceId: "workspace-1", documentId: authoringSnapshot.documentId, assetId, originRoute: activeRoute.kind }),
       onLocalGraphRetry: () => { void runGraphQuery({ scope: "local" }); },
       onLocalGraphRepair: () => { void runGraphRepair(); },
@@ -2691,7 +3271,11 @@ function DesktopApp(): React.ReactElement {
       onAssetImport: () => {
         void (async () => {
           const result = await runAssetImport();
-          if (result?.importState === "Completed") await loadAuthoringHistory();
+          if (result?.importState === "Completed") {
+            await loadAuthoringHistory();
+            const selected = result.page?.assets.find((asset) => asset.assetId === result.selectedAssetId);
+            if (selected?.mediaType.startsWith("image/")) void runAssetPreview();
+          }
         })();
       },
       onAssetRetry: () => { void runAssetQuery(); },
@@ -2744,8 +3328,7 @@ function DesktopApp(): React.ReactElement {
       },
     },
     {
-      documentShortcuts: sidebarDocumentShortcuts,
-      plainTextEditorOpen,
+      ...sidebarDocumentTree,
       history: historyState,
       links: linkOverviewSnapshot,
       assets: assetSnapshot,
@@ -2753,8 +3336,11 @@ function DesktopApp(): React.ReactElement {
       inspector: documentInspectorState,
       graph: graphSnapshot,
       graphVisualSearch,
-      graphCameraPreference: graphPreferenceSnapshotRef.current.preference.camera,
-      graphIncludeExternal,
+      graphCameraPreference: graphPreferenceSnapshotRef.current.preference.local.camera,
+      graphIncludeExternal: graphIncludeExternalByMode.local,
+      graphPreference: graphPreferenceSnapshotRef.current.preference,
+      documentLinkSuggestionProvider,
+      deleteState: documentDeleteState,
     },
   );
 }

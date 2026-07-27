@@ -190,6 +190,8 @@ fn saved_standard_markdown_link_projects_to_safe_local_and_global_graph_views() 
             cursor: None,
             include_unresolved: true,
             include_assets: true,
+            show_orphans: true,
+            existing_documents_only: true,
             projection_limit: 10,
             node_limit: 10,
             edge_limit: 10,

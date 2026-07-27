@@ -48,6 +48,8 @@ fn native_graph_runtime_returns_bounded_camel_case_data_from_durable_projection(
         node.id == "center-doc"
             && node.label == "중심 문서"
             && node.breadcrumb_label == "제품 / 설계"
+            && node.tags == ["local/center-doc"]
+            && node.created_at_epoch_ms == Some(100)
     }));
     assert!(data.nodes.iter().any(|node| {
         node.id == "neighbor-doc"
@@ -139,6 +141,7 @@ fn native_graph_runtime_resolves_safe_labels_for_every_node_kind_without_recent_
     assert_eq!(attachment.label, "roadmap.pdf");
     assert_eq!(attachment.availability, "available");
     assert!(attachment.can_navigate);
+    assert!(attachment.tags.is_empty());
     assert_ne!(attachment.label, asset_id);
 
     let unresolved = data
@@ -242,7 +245,14 @@ fn seed_projection(root: &PathBuf) {
 }
 
 fn seed_document(root: &PathBuf, workspace: &WorkspaceId, id: &str, title: &str, path: &str) {
-    seed_document_with_body(root, workspace, id, title, path, &format!("# {title}\n"));
+    seed_document_with_body(
+        root,
+        workspace,
+        id,
+        title,
+        path,
+        &format!("# {title}\n#local/{id}\n"),
+    );
 }
 
 fn seed_document_with_body(
@@ -264,7 +274,9 @@ fn seed_document_with_body(
         DocumentBody::new(body, DocumentBodyPolicy::new(1024).expect("body policy")).expect("body");
     let record =
         CurrentDocumentRecord::new(metadata, CurrentDocumentSnapshot::new(document_id, body))
-            .expect("record");
+            .expect("record")
+            .with_created_at_epoch_ms(100)
+            .expect("creation time");
     LocalDocumentRepository::new(root.join("authoring-current"))
         .put_current(workspace, record)
         .expect("seed document");

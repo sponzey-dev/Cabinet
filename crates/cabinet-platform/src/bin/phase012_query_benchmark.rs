@@ -152,6 +152,7 @@ fn main() {
                 .execute(
                     GetGlobalKnowledgeGraphInput::new(WORKSPACE, None, true, true, 1, 1_000, 2_000),
                     &fixture.graphs,
+                    &fixture.documents,
                     &fixture.current_versions,
                 )
                 .map_err(|error| error.code().to_string())?;

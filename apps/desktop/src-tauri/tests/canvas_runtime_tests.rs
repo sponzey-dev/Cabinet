@@ -95,6 +95,8 @@ fn desktop_canvas_edges_flow_to_local_and_global_topology_and_disappear_on_remov
             cursor: None,
             include_unresolved: true,
             include_assets: true,
+            show_orphans: true,
+            existing_documents_only: true,
             projection_limit: 10,
             node_limit: 10,
             edge_limit: 10,

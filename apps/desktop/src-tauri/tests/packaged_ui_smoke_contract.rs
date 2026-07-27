@@ -1,9 +1,11 @@
 use cabinet_desktop_shell::{
-    PackagedUiSmokeAssetFixture, PackagedUiSmokeCanvasFixture, PackagedUiSmokeErrorCode,
-    PackagedUiSmokeFailureStage, PackagedUiSmokeMode, PackagedUiSmokeReport,
-    PackagedUiSmokeRestartFailureStage, PackagedUiSmokeRestartReport, PackagedUiSmokeStage,
-    validate_packaged_ui_smoke_initial_report, validate_packaged_ui_smoke_report,
-    validate_packaged_ui_smoke_restart_report,
+    PackagedTopologyScaleCompletionRequest, PackagedTopologyScaleIdentity,
+    PackagedTopologyScaleMemoryProvider, PackagedUiSmokeAssetFixture, PackagedUiSmokeCanvasFixture,
+    PackagedUiSmokeErrorCode, PackagedUiSmokeFailureStage, PackagedUiSmokeMode,
+    PackagedUiSmokeReport, PackagedUiSmokeRestartFailureStage, PackagedUiSmokeRestartReport,
+    PackagedUiSmokeStage, read_packaged_topology_scale_memory,
+    validate_packaged_topology_scale_completion, validate_packaged_ui_smoke_initial_report,
+    validate_packaged_ui_smoke_report, validate_packaged_ui_smoke_restart_report,
 };
 use std::fs;
 use std::path::PathBuf;
@@ -365,6 +367,7 @@ fn enabled_smoke_mode_exposes_only_the_immutable_process_stage() {
     let initial = PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::Initial);
     let restart = PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::RestartVerification);
     let upgrade = PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::UpgradeVerification);
+    let scale = PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::ScaleEvidence);
 
     assert_eq!(
         initial.public_response().stage,
@@ -382,6 +385,135 @@ fn enabled_smoke_mode_exposes_only_the_immutable_process_stage() {
         upgrade.public_response().stage,
         Some(PackagedUiSmokeStage::UpgradeVerification)
     );
+    assert_eq!(
+        scale.public_response().stage,
+        Some(PackagedUiSmokeStage::ScaleEvidence)
+    );
+}
+
+#[test]
+fn packaged_scale_identity_is_disabled_by_default_and_rejects_non_sha256_input() {
+    let disabled = PackagedTopologyScaleIdentity::disabled().public_response();
+    assert!(!disabled.enabled);
+    assert_eq!(disabled.source_fingerprint, None);
+    assert_eq!(disabled.app_fingerprint, None);
+
+    assert_eq!(
+        PackagedTopologyScaleIdentity::enabled("not-a-hash".into(), "b".repeat(64)),
+        Err("PACKAGED_TOPOLOGY_SCALE_FINGERPRINT_INVALID")
+    );
+    let enabled = PackagedTopologyScaleIdentity::enabled("a".repeat(64), "b".repeat(64)).unwrap();
+    let response = enabled.public_response();
+    assert!(response.enabled);
+    assert_eq!(response.source_fingerprint, Some("a".repeat(64)));
+    assert_eq!(response.app_fingerprint, Some("b".repeat(64)));
+}
+
+#[test]
+fn packaged_scale_completion_requires_the_current_scale_stage_and_identity() {
+    let identity = PackagedTopologyScaleIdentity::enabled("a".repeat(64), "b".repeat(64)).unwrap();
+    let request = valid_packaged_scale_completion_request();
+
+    assert_eq!(
+        validate_packaged_topology_scale_completion(
+            PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::Initial),
+            &identity,
+            &request,
+        ),
+        Err("PACKAGED_TOPOLOGY_SCALE_STAGE_MISMATCH")
+    );
+    assert_eq!(
+        validate_packaged_topology_scale_completion(
+            PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::ScaleEvidence),
+            &PackagedTopologyScaleIdentity::disabled(),
+            &request,
+        ),
+        Err("PACKAGED_TOPOLOGY_SCALE_IDENTITY_MISSING")
+    );
+}
+
+#[test]
+fn packaged_scale_completion_rejects_stale_incomplete_or_failed_reports() {
+    let mode = PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::ScaleEvidence);
+    let identity = PackagedTopologyScaleIdentity::enabled("a".repeat(64), "b".repeat(64)).unwrap();
+
+    let mut stale = valid_packaged_scale_completion_request();
+    stale.source_fingerprint = "c".repeat(64);
+    assert_eq!(
+        validate_packaged_topology_scale_completion(mode, &identity, &stale),
+        Err("PACKAGED_TOPOLOGY_SCALE_FINGERPRINT_MISMATCH")
+    );
+
+    let mut incomplete = valid_packaged_scale_completion_request();
+    incomplete.profile_count = 2;
+    assert_eq!(
+        validate_packaged_topology_scale_completion(mode, &identity, &incomplete),
+        Err("PACKAGED_TOPOLOGY_SCALE_PROFILE_INCOMPLETE")
+    );
+
+    let mut failed = valid_packaged_scale_completion_request();
+    failed.finding_ids = vec!["query_p95_10000".into()];
+    assert_eq!(
+        validate_packaged_topology_scale_completion(mode, &identity, &failed),
+        Err("PACKAGED_TOPOLOGY_SCALE_BUDGET_FAILED")
+    );
+    let mut unsafe_finding = valid_packaged_scale_completion_request();
+    unsafe_finding.finding_ids = vec!["raw path /Users/private".into()];
+    assert_eq!(
+        validate_packaged_topology_scale_completion(mode, &identity, &unsafe_finding),
+        Err("PACKAGED_TOPOLOGY_SCALE_FINDING_INVALID")
+    );
+    assert_eq!(
+        validate_packaged_topology_scale_completion(
+            mode,
+            &identity,
+            &valid_packaged_scale_completion_request(),
+        ),
+        Ok(())
+    );
+}
+
+#[test]
+fn packaged_scale_memory_requires_scale_stage_and_a_positive_native_measurement() {
+    let provider = FixedMemoryProvider(42_000);
+    assert_eq!(
+        read_packaged_topology_scale_memory(
+            PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::Initial),
+            &provider,
+        ),
+        Err("PACKAGED_TOPOLOGY_SCALE_MEMORY_STAGE_MISMATCH")
+    );
+    assert_eq!(
+        read_packaged_topology_scale_memory(
+            PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::ScaleEvidence),
+            &FixedMemoryProvider(0),
+        ),
+        Err("PACKAGED_TOPOLOGY_SCALE_MEMORY_INVALID")
+    );
+    let response = read_packaged_topology_scale_memory(
+        PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::ScaleEvidence),
+        &provider,
+    )
+    .unwrap();
+    assert_eq!(response.resident_bytes, 42_000);
+}
+
+struct FixedMemoryProvider(u64);
+
+impl PackagedTopologyScaleMemoryProvider for FixedMemoryProvider {
+    fn resident_bytes(&self) -> Result<u64, ()> {
+        Ok(self.0)
+    }
+}
+
+fn valid_packaged_scale_completion_request() -> PackagedTopologyScaleCompletionRequest {
+    PackagedTopologyScaleCompletionRequest {
+        marker: "topology_scale_budget=passed".into(),
+        source_fingerprint: "a".repeat(64),
+        app_fingerprint: "b".repeat(64),
+        profile_count: 3,
+        finding_ids: Vec::new(),
+    }
 }
 
 #[test]

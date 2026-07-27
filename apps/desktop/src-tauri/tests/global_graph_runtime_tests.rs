@@ -97,6 +97,8 @@ fn native_global_graph_returns_bounded_camel_case_page_without_fake_center() {
             cursor: None,
             include_unresolved: true,
             include_assets: true,
+            show_orphans: true,
+            existing_documents_only: true,
             projection_limit: 1,
             node_limit: 10,
             edge_limit: 10,
@@ -110,7 +112,13 @@ fn native_global_graph_returns_bounded_camel_case_page_without_fake_center() {
     assert_eq!(data.nodes[0].breadcrumb_label, "지도");
     assert_eq!(data.nodes[0].availability, "available");
     assert!(data.nodes[0].can_navigate);
-    assert_eq!(data.next_cursor.as_deref(), Some("doc-a"));
+    assert_eq!(data.nodes[0].tags, ["common", "doc-a"]);
+    assert_eq!(data.nodes[0].created_at_epoch_ms, Some(100));
+    assert!(!data.complete);
+    assert_eq!(data.source_revision.len(), 64);
+    assert!(data.next_cursor.is_some());
+    assert_ne!(data.next_cursor.as_deref(), Some("doc-a"));
+    assert!(!data.next_cursor.as_deref().unwrap().contains("workspace-1"));
     assert!(data.edges.iter().all(|edge| {
         data.nodes.iter().any(|node| node.id == edge.source_id)
             && data.nodes.iter().any(|node| node.id == edge.target_id)
@@ -118,18 +126,22 @@ fn native_global_graph_returns_bounded_camel_case_page_without_fake_center() {
     assert!(data.edges.iter().any(|edge| edge.kind == "canvas_relation"));
     let json = serde_json::to_string(&data).unwrap();
     assert!(json.contains("nextCursor"));
+    assert!(json.contains("sourceRevision"));
+    assert!(json.contains("\"complete\":false"));
     assert!(json.contains("breadcrumbLabel"));
     assert!(json.contains("canNavigate"));
     assert!(!json.contains("centerDocumentId"));
     assert!(!json.contains(&temp.path.display().to_string()));
 
-    seed_graph_pointer(&temp.path, &workspace, "doc-b", Some("v1"), "v2");
+    let continuation = data.next_cursor.clone();
     let next = DesktopGlobalKnowledgeGraphRuntime::new(temp.path.clone()).execute(
         DesktopGlobalKnowledgeGraphRequestDto {
             workspace_id: "workspace-1".into(),
-            cursor: data.next_cursor.clone(),
+            cursor: continuation.clone(),
             include_unresolved: true,
             include_assets: true,
+            show_orphans: true,
+            existing_documents_only: true,
             projection_limit: 1,
             node_limit: 10,
             edge_limit: 10,
@@ -137,9 +149,173 @@ fn native_global_graph_returns_bounded_camel_case_page_without_fake_center() {
     );
     assert!(next.ok, "next={next:?}");
     let next = next.data.unwrap();
-    assert_eq!(next.status, "degraded");
+    assert_eq!(next.status, "clean");
     assert!(next.nodes.iter().any(|node| node.label == "문서 doc-b"));
     assert!(next.next_cursor.is_none());
+    assert!(next.complete);
+    assert_eq!(next.source_revision, data.source_revision);
+
+    seed_graph_pointer(&temp.path, &workspace, "doc-b", Some("v1"), "v2");
+    let expired = DesktopGlobalKnowledgeGraphRuntime::new(temp.path.clone()).execute(
+        DesktopGlobalKnowledgeGraphRequestDto {
+            workspace_id: "workspace-1".into(),
+            cursor: continuation,
+            include_unresolved: true,
+            include_assets: true,
+            show_orphans: true,
+            existing_documents_only: true,
+            projection_limit: 1,
+            node_limit: 10,
+            edge_limit: 10,
+        },
+    );
+    assert!(!expired.ok);
+    assert_eq!(
+        expired.error_code.as_deref(),
+        Some("GLOBAL_GRAPH_SNAPSHOT_CHANGED")
+    );
+}
+
+#[test]
+fn native_global_graph_returns_every_current_document_even_without_links_or_projection() {
+    let temp = Temp::new();
+    let workspace = WorkspaceId::new("workspace-1").unwrap();
+    for id in ["doc-a", "doc-b", "doc-c", "doc-d"] {
+        seed_document(&temp.path, &workspace, id, &format!("문서 {id}"));
+    }
+    let document = DocumentId::new("doc-a").unwrap();
+    DurableLocalGraphProjectionStore::new(temp.path.clone())
+        .replace_projection(
+            &workspace,
+            GraphProjectionRecord::new_with_revision(
+                KnowledgeGraph::new_with_center(
+                    document.clone(),
+                    vec![GraphNode::new_document(document)],
+                    vec![],
+                    GraphProjectionStatus::Clean,
+                )
+                .unwrap(),
+                "v1",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    seed_graph_pointer(&temp.path, &workspace, "doc-a", None, "v1");
+
+    let response = DesktopGlobalKnowledgeGraphRuntime::new(temp.path.clone()).execute(
+        DesktopGlobalKnowledgeGraphRequestDto {
+            workspace_id: "workspace-1".into(),
+            cursor: None,
+            include_unresolved: false,
+            include_assets: false,
+            show_orphans: true,
+            existing_documents_only: true,
+            projection_limit: 1,
+            node_limit: 10,
+            edge_limit: 10,
+        },
+    );
+
+    assert!(response.ok, "response={response:?}");
+    let data = response.data.unwrap();
+    assert_eq!(
+        data.nodes
+            .iter()
+            .filter(|node| node.kind == "document")
+            .map(|node| node.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["doc-a", "doc-b", "doc-c", "doc-d"]
+    );
+    assert!(data.edges.is_empty());
+    assert_eq!(data.candidate_count, 4);
+    assert!(data.complete);
+    assert_eq!(data.source_revision.len(), 64);
+    assert!(
+        data.nodes
+            .iter()
+            .all(|node| node.availability == "available" && node.can_navigate)
+    );
+}
+
+#[test]
+fn native_global_graph_filters_orphans_and_deleted_projection_documents_from_current_storage() {
+    let temp = Temp::new();
+    let workspace = WorkspaceId::new("workspace-1").unwrap();
+    for id in ["doc-a", "doc-b", "doc-orphan"] {
+        seed_document(&temp.path, &workspace, id, &format!("문서 {id}"));
+    }
+    let center = DocumentId::new("doc-a").unwrap();
+    let current_target = DocumentId::new("doc-b").unwrap();
+    let deleted_target = DocumentId::new("doc-deleted").unwrap();
+    DurableLocalGraphProjectionStore::new(temp.path.clone())
+        .replace_projection(
+            &workspace,
+            GraphProjectionRecord::new_with_revision(
+                KnowledgeGraph::new_with_center(
+                    center.clone(),
+                    vec![
+                        GraphNode::new_document(center.clone()),
+                        GraphNode::new_document(current_target),
+                        GraphNode::new_document(deleted_target),
+                    ],
+                    vec![
+                        GraphEdge::new(
+                            "current-edge",
+                            center.as_str().into(),
+                            "doc-b".into(),
+                            GraphEdgeKind::DocumentLink,
+                        )
+                        .unwrap(),
+                        GraphEdge::new(
+                            "deleted-edge",
+                            center.as_str().into(),
+                            "doc-deleted".into(),
+                            GraphEdgeKind::DocumentLink,
+                        )
+                        .unwrap(),
+                    ],
+                    GraphProjectionStatus::Clean,
+                )
+                .unwrap(),
+                "v1",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    seed_graph_pointer(&temp.path, &workspace, "doc-a", None, "v1");
+
+    let response = DesktopGlobalKnowledgeGraphRuntime::new(temp.path.clone()).execute(
+        DesktopGlobalKnowledgeGraphRequestDto {
+            workspace_id: "workspace-1".into(),
+            cursor: None,
+            include_unresolved: true,
+            include_assets: true,
+            show_orphans: false,
+            existing_documents_only: true,
+            projection_limit: 10,
+            node_limit: 10,
+            edge_limit: 10,
+        },
+    );
+
+    assert!(response.ok, "response={response:?}");
+    let data = response.data.unwrap();
+    assert_eq!(
+        data.nodes
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["doc-a", "doc-b"]
+    );
+    assert_eq!(
+        data.edges
+            .iter()
+            .map(|edge| edge.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["current-edge"]
+    );
+    assert_eq!(data.candidate_count, 4);
+    assert_eq!(data.filtered_count, 2);
 }
 
 #[test]
@@ -169,6 +345,8 @@ fn startup_reconcile_backfills_missing_current_document_projections_once() {
             cursor: None,
             include_unresolved: true,
             include_assets: false,
+            show_orphans: true,
+            existing_documents_only: true,
             projection_limit: 100,
             node_limit: 100,
             edge_limit: 100,
@@ -194,12 +372,14 @@ fn seed_document(root: &std::path::Path, workspace: &WorkspaceId, id: &str, titl
     )
     .unwrap();
     let body = DocumentBody::new(
-        &format!("# {title}"),
+        &format!("# {title}\n#common #{id}"),
         DocumentBodyPolicy::new(1024).unwrap(),
     )
     .unwrap();
     let record =
         CurrentDocumentRecord::new(metadata, CurrentDocumentSnapshot::new(document_id, body))
+            .unwrap()
+            .with_created_at_epoch_ms(100)
             .unwrap();
     LocalDocumentRepository::new(root.join("authoring-current"))
         .put_current(workspace, record)
@@ -255,6 +435,8 @@ fn native_global_graph_rejects_zero_limit_safely() {
             cursor: None,
             include_unresolved: true,
             include_assets: true,
+            show_orphans: true,
+            existing_documents_only: true,
             projection_limit: 0,
             node_limit: 10,
             edge_limit: 10,
@@ -264,6 +446,29 @@ fn native_global_graph_rejects_zero_limit_safely() {
     assert_eq!(
         response.error_code.as_deref(),
         Some("GLOBAL_GRAPH_INVALID_INPUT")
+    );
+}
+
+#[test]
+fn native_global_graph_rejects_invalid_opaque_cursor() {
+    let temp = Temp::new();
+    let response = DesktopGlobalKnowledgeGraphRuntime::new(temp.path.clone()).execute(
+        DesktopGlobalKnowledgeGraphRequestDto {
+            workspace_id: "workspace-1".into(),
+            cursor: Some("not-a-valid-continuation".into()),
+            include_unresolved: true,
+            include_assets: true,
+            show_orphans: true,
+            existing_documents_only: true,
+            projection_limit: 10,
+            node_limit: 10,
+            edge_limit: 10,
+        },
+    );
+    assert!(!response.ok);
+    assert_eq!(
+        response.error_code.as_deref(),
+        Some("GLOBAL_GRAPH_CURSOR_INVALID")
     );
 }
 
@@ -326,6 +531,8 @@ fn native_global_graph_uses_the_same_safe_document_and_attachment_labels_as_loca
             cursor: None,
             include_unresolved: true,
             include_assets: false,
+            show_orphans: true,
+            existing_documents_only: true,
             projection_limit: 1,
             node_limit: 10,
             edge_limit: 10,
@@ -347,6 +554,8 @@ fn native_global_graph_uses_the_same_safe_document_and_attachment_labels_as_loca
             cursor: None,
             include_unresolved: true,
             include_assets: true,
+            show_orphans: true,
+            existing_documents_only: true,
             projection_limit: 1,
             node_limit: 10,
             edge_limit: 10,

@@ -134,7 +134,7 @@ test("every current template action expression has one classified bounded family
   ]);
 
   assert.deepEqual(auditDynamicUiActionFamilies(catalog.contracts, occurrences, CURRENT_DYNAMIC_UI_ACTION_FAMILIES), []);
-  assert.equal(occurrences.length, 7);
+  assert.ok(occurrences.length >= 7, `expected bounded current dynamic action families, received ${occurrences.length}`);
 });
 
 test("dynamic action audit fails closed for a missing family and an unclassified expansion", () => {

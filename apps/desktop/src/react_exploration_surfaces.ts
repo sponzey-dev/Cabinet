@@ -14,7 +14,7 @@ import { projectCanvasMinimap } from "./canvas_minimap_projection.ts";
 import { createWorkspaceShellModel, type WorkspaceShellRouteKind } from "./workspace_shell_contract.ts";
 import {
   createWorkspaceShellElement,
-  type WorkspaceShellDocumentShortcut,
+  type WorkspaceShellDocumentTreeOptions,
 } from "./react_workspace_shell.ts";
 import { KO_KR_MESSAGES } from "./ko_kr_catalog.ts";
 import { presentGraphNodes } from "./graph_display_presenter.ts";
@@ -23,19 +23,36 @@ import { presentAssetMetadata, presentLinkedDocuments } from "./asset_display_pr
 import { mapUserFacingError } from "./user_facing_error_presenter.ts";
 import { handleModalKeyboard } from "./modal_keyboard_policy.ts";
 import { browserModalFocusEnvironment, createFocusRestoringModalAction } from "./modal_focus_restoration.ts";
-import { ReactTopologyVisualHost } from "./react_topology_visual_host.ts";
-import { createTopologyRendererModel } from "./topology_visual_orchestrator.ts";
+import {
+  ReactTopologyVisualHost,
+  createTopologyContextActions,
+} from "./react_topology_visual_host.ts";
 import { filterTopologyVisualGraph } from "./topology_visual_filter.ts";
-import type { DesktopGraphCameraPreference } from "./desktop_graph_preference.ts";
+import type {
+  DesktopGraphCameraPreference,
+  DesktopGraphPreference,
+} from "./desktop_graph_preference.ts";
+import { ReactGraphSettingsPanel } from "./react_graph_settings_panel.ts";
+import { createPreferredTopologyRendererModel } from "./topology_visual_preference.ts";
 import {
   createCanvasTextEditIntent,
   type CanvasTextEditDialogState,
 } from "./canvas_text_edit_dialog.ts";
 import { presentTopologyEmptyState } from "./topology_empty_state_presenter.ts";
 import { createAttachmentOperationListElement } from "./react_document_attachment_panel.ts";
+import {
+  topologyViewerModeFor,
+  topologyViewerRegistrationFor,
+} from "./topology_viewer_registration.ts";
+import {
+  decideCanvasNodeInteraction,
+  decideCanvasNodeContextInteraction,
+  decideCanvasNodeEmphasis,
+  toCanvasNodeCapability,
+} from "./canvas_node_interaction_bridge.ts";
+import { applyCanvasNeighborhoodEmphasis } from "./canvas_neighborhood_emphasis.ts";
 
-export interface DesktopExplorationCallbacks {
-  readonly documentShortcuts?: readonly WorkspaceShellDocumentShortcut[];
+export interface DesktopExplorationCallbacks extends WorkspaceShellDocumentTreeOptions {
   readonly onHome: () => void;
   readonly onSearchOpen?: () => void;
   readonly onSearch: (query?: string) => void;
@@ -66,6 +83,8 @@ export function createDesktopKnowledgeGraphElement(
     readonly onGraphCameraPreferenceChanged?: (camera: DesktopGraphCameraPreference) => void;
     readonly graphIncludeExternal?: boolean;
     readonly onGraphIncludeExternalChange?: (include: boolean) => void;
+    readonly graphPreference?: DesktopGraphPreference;
+    readonly onGraphPreferenceChanged?: (preference: DesktopGraphPreference) => void;
   },
 ): React.ReactElement {
   return React.createElement(DesktopKnowledgeGraph, { model, snapshot, callbacks });
@@ -189,15 +208,17 @@ function DesktopKnowledgeGraph({
     visibleNodeCount: visibleNodes.length,
     visualFilterActive: Boolean(query.trim()) || (graph?.stats?.filteredCount ?? 0) > 0 || ((graph?.candidateCount ?? 0) > (graph?.nodes.length ?? 0)),
   });
-  const rendererModel = createTopologyRendererModel(
+  const rendererModel = createPreferredTopologyRendererModel(
     visibleNodes,
     visibleEdges,
     snapshot.selectedNodeId,
     graph?.centerDocumentId,
+    callbacks.graphPreference?.global,
   );
   const selected = visibleNodes.find((node) => node.identity === snapshot.selectedNodeId);
   const incoming = selected ? visibleEdges.filter((edge) => edge.targetId === selected.identity).length : 0;
   const outgoing = selected ? visibleEdges.filter((edge) => edge.sourceId === selected.identity).length : 0;
+  const viewerMode = topologyViewerModeFor("global-graph");
 
   return surfaceShell(
     "graph",
@@ -225,8 +246,7 @@ function DesktopKnowledgeGraph({
           placeholder: "지도에서 문서 찾기",
           onChange: (event: React.ChangeEvent<HTMLInputElement>) => callbacks.onGraphVisualSearch?.(event.currentTarget.value),
         })),
-        e("button", { type: "button", "data-action": "graph-scope-local", className: `filter-chip${snapshot.query.scope !== "global" ? " active" : ""}`, onClick: () => callbacks.onGraphScopeChange?.("local") }, "로컬"),
-        e("button", { type: "button", "data-action": "graph-scope-global", className: `filter-chip${snapshot.query.scope === "global" ? " active" : ""}`, onClick: () => callbacks.onGraphScopeChange?.("global") }, "전체"),
+        e("span", { className: "filter-chip active", "data-graph-scope": "global" }, "전체 문서"),
         e("button", { type: "button", "data-action": "graph-toggle-depth", disabled: snapshot.query.scope === "global", className: `filter-chip${snapshot.query.depth === 2 ? " active" : ""}`, onClick: () => callbacks.onGraphQuery({ depth: snapshot.query.depth === 1 ? 2 : 1 }) }, `${snapshot.query.depth}단계`),
         e("button", { type: "button", "data-action": "graph-toggle-direction", className: `filter-chip${snapshot.query.direction === "incoming" ? " active" : ""}`, onClick: () => callbacks.onGraphQuery({ direction: snapshot.query.direction === "incoming" ? "both" : "incoming" }) }, "들어오는 링크"),
         e("button", { type: "button", "data-action": "graph-toggle-unresolved", className: `filter-chip${snapshot.query.includeUnresolved ? " active" : ""}`, onClick: () => callbacks.onGraphQuery({ includeUnresolved: !snapshot.query.includeUnresolved }) }, "미해결 링크"),
@@ -236,11 +256,18 @@ function DesktopKnowledgeGraph({
       e(
         "section",
         { className: "graph-stage", "aria-label": "문서 관계 그래프" },
-        e("div", { className: "graph-grid" }),
+        callbacks.graphPreference && callbacks.onGraphPreferenceChanged
+          ? e(ReactGraphSettingsPanel, {
+              mode: viewerMode,
+              preference: callbacks.graphPreference,
+              onPreferenceChanged: callbacks.onGraphPreferenceChanged,
+            })
+          : null,
         e(
           ReactTopologyVisualHost,
           {
             model: rendererModel,
+            mode: "global",
             semanticNodes: visibleNodes,
             onNodeSelected: callbacks.onGraphNodeSelect,
             onNodeActivated: (nodeId: string) => {
@@ -258,9 +285,6 @@ function DesktopKnowledgeGraph({
         (snapshot.state === "Ready" || snapshot.state === "Empty") && emptyState
           ? e("p", { className: "graph-empty", role: "status", "data-topology-empty-kind": emptyState.kind }, emptyState.message)
           : null,
-        snapshot.state === "Stale" && snapshot.query.scope === "global"
-          ? e("div", { className: "graph-stale", role: "status" }, e("span", null, "전체 관계 인덱스 일부가 오래되었습니다."), e("button", { type: "button", "data-action": "retry-graph", onClick: callbacks.onGraphRetry }, "다시 불러오기"))
-          : snapshot.state === "Stale" ? e("div", { className: "graph-stale", role: "status" }, e("span", null, "문서 관계를 갱신해야 합니다."), e("button", { type: "button", "data-action": "reindex-graph", onClick: callbacks.onGraphReindex }, "관계 다시 만들기")) : null,
         snapshot.state === "Repairing" ? e("p", { className: "graph-stale", role: "status" }, "문서 관계를 다시 만드는 중입니다.") : null,
         snapshot.query.scope === "global" && graph?.nextCursor
           ? e("button", { type: "button", className: "graph-next-page", "data-action": "load-next-graph-page", onClick: () => callbacks.onGraphQuery({ globalCursor: graph.nextCursor }) }, "다음 관계 불러오기")
@@ -381,6 +405,7 @@ function DesktopCanvas({
     edgeLimit: 500,
   }) : undefined;
   const minimap = canvas ? projectCanvasMinimap(canvas.nodes, canvas.viewport) : undefined;
+  const viewerRegistration = topologyViewerRegistrationFor("canvas");
   const nodesById = new Map(projection?.nodes.map((node) => [node.nodeId, node]) ?? []);
   const targetKindLabels = Object.freeze({ document: "문서", attachment: "첨부 파일", external: "외부 링크", text: "메모" });
   const saveLabel = archived
@@ -403,6 +428,8 @@ function DesktopCanvas({
       className: snapshot.selectedEdgeId === edge.edgeId ? "selected" : undefined,
       "data-action": "select-canvas-edge",
       "data-edge-id": edge.edgeId,
+      "data-canvas-source-node-id": edge.sourceNodeId,
+      "data-canvas-target-node-id": edge.targetNodeId,
       d: `M${sx} ${sy} C${mid} ${sy} ${mid} ${ty} ${tx} ${ty}`,
       tabIndex: 0,
       onClick: () => callbacks.onCanvasEdgeSelect(edge.edgeId),
@@ -412,12 +439,55 @@ function DesktopCanvas({
   const nodeElements = projection?.nodes.map((node) => {
     const style = { left: node.x, top: node.y, width: node.width, minHeight: node.height } as React.CSSProperties;
     const targetStatus = node.targetStatus;
+    const nodeCapability = toCanvasNodeCapability({
+      nodeId: node.nodeId,
+      targetKind: node.targetKind,
+      targetStatus,
+      draggable: !mutationDisabled,
+    });
+    const runNodeIntent = (intent: "select" | "activate") => {
+      const decision = decideCanvasNodeInteraction(nodeCapability, intent);
+      if (decision.selection) callbacks.onCanvasNodeSelect(decision.selection.key);
+      if (!decision.activation) return;
+      if (node.targetKind === "document") callbacks.onOpenDocument(node.targetId);
+      if (node.targetKind === "attachment") callbacks.onOpenAsset(node.targetId);
+    };
+    const contextActions = createTopologyContextActions({
+      identity: node.nodeId,
+      label: node.displayLabel,
+      kind: node.targetKind === "document"
+        ? "document"
+        : node.targetKind === "attachment" ? "attachment" : "unresolved_link",
+      kindLabel: targetKindLabels[node.targetKind],
+      canNavigate: nodeCapability.canNavigate,
+    });
+    const setEmphasis = (host: HTMLElement, active: boolean) => {
+      const decision = decideCanvasNodeEmphasis(nodeCapability, active);
+      if (!decision.emphasis) return;
+      const stage = host.closest(".canvas-stage");
+      if (stage) applyCanvasNeighborhoodEmphasis(stage, decision.emphasis.type !== "Clear" ? decision.emphasis.key : node.nodeId, decision.emphasis.type !== "Clear");
+    };
+    const openContextMenu = (host: HTMLElement, point: Readonly<{ x: number; y: number }>) => {
+      const decision = decideCanvasNodeContextInteraction(nodeCapability, point);
+      if (decision.contextMenu?.type !== "Open") return;
+      const menu = host.querySelector<HTMLElement>(".canvas-node-context-menu");
+      if (!menu) return;
+      const bounds = host.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, point.x - bounds.left)}px`;
+      menu.style.top = `${Math.max(8, point.y - bounds.top)}px`;
+      menu.hidden = false;
+      globalThis.queueMicrotask(() => menu.querySelector<HTMLElement>("[role=menuitem]")?.focus());
+    };
+    const closeContextMenu = (host: HTMLElement) => {
+      const menu = host.querySelector<HTMLElement>(".canvas-node-context-menu");
+      if (menu) menu.hidden = true;
+    };
     const content = [
       e("span", { key: "type", className: "canvas-card-type" }, targetKindLabels[node.targetKind]),
       node.targetKind === "text" ? e("p", { key: "value" }, node.displayLabel) : e("strong", { key: "value" }, node.displayLabel),
       node.targetStatus === "missing" ? e("span", { key: "missing", className: "canvas-card-status" }, "대상을 찾을 수 없음") : null,
-      node.targetKind === "document" && targetStatus === "available" ? e("button", { key: "open-document", type: "button", className: "canvas-card-open", "data-action": "open-canvas-document", onClick: (event?: React.MouseEvent) => { event?.stopPropagation(); callbacks.onOpenDocument(node.targetId); } }, "문서 열기") : null,
-      node.targetKind === "attachment" && targetStatus === "available" ? e("button", { key: "open-asset", type: "button", className: "canvas-card-open", "data-action": "open-canvas-asset", onClick: (event?: React.MouseEvent) => { event?.stopPropagation(); callbacks.onOpenAsset(node.targetId); } }, "파일 열기") : null,
+      node.targetKind === "document" && targetStatus === "available" ? e("button", { key: "open-document", type: "button", className: "canvas-card-open", "data-action": "open-canvas-document", onClick: (event?: React.MouseEvent) => { event?.stopPropagation(); runNodeIntent("activate"); } }, "문서 열기") : null,
+      node.targetKind === "attachment" && targetStatus === "available" ? e("button", { key: "open-asset", type: "button", className: "canvas-card-open", "data-action": "open-canvas-asset", onClick: (event?: React.MouseEvent) => { event?.stopPropagation(); runNodeIntent("activate"); } }, "파일 열기") : null,
       node.targetKind === "text" ? e("button", {
         key: "edit-text",
         type: "button",
@@ -430,6 +500,38 @@ function DesktopCanvas({
         },
       }, "✎", e("span", null, "메모 편집")) : null,
       e("button", { key: "remove", type: "button", className: "canvas-card-remove", "data-action": "remove-canvas-node", disabled: mutationDisabled, "aria-label": "카드 제거", onClick: (event?: React.MouseEvent) => { event?.stopPropagation(); callbacks.onCanvasRemoveNode(node.nodeId); } }, "×"),
+      e(
+        "div",
+        {
+          key: "context-menu",
+          className: "canvas-node-context-menu",
+          role: "menu",
+          "aria-label": `${node.displayLabel} 작업`,
+          hidden: true,
+          onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            closeContextMenu(event.currentTarget.parentElement as HTMLElement);
+            (event.currentTarget.parentElement as HTMLElement)?.focus();
+          },
+          onBlur: (event: React.FocusEvent<HTMLDivElement>) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              event.currentTarget.hidden = true;
+            }
+          },
+        },
+        contextActions.map((action) => e("button", {
+          key: action.id,
+          type: "button",
+          role: "menuitem",
+          "data-action": `canvas-context-${action.id}`,
+          onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+            event.stopPropagation();
+            runNodeIntent(action.id === "open" ? "activate" : "select");
+            closeContextMenu(event.currentTarget.closest(".canvas-card") as HTMLElement);
+          },
+        }, action.label)),
+      ),
       snapshot.selectedNodeIds.includes(node.nodeId) ? e("span", {
         key: "resize",
         className: "canvas-card-resize",
@@ -469,21 +571,43 @@ function DesktopCanvas({
       role: "group",
       tabIndex: 0,
       "aria-label": `캔버스 카드: ${node.displayLabel}`,
+      "aria-haspopup": "menu",
       draggable: !mutationDisabled,
       "aria-pressed": snapshot.selectedNodeIds.includes(node.nodeId),
-      onClick: () => callbacks.onCanvasNodeSelect(node.nodeId),
+      onClick: () => runNodeIntent("select"),
       onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+        if (event.key === "F10" && event.shiftKey) {
+          event.preventDefault();
+          openContextMenu(event.currentTarget, { x: 8, y: 8 });
+          return;
+        }
         if (event.key !== "Enter" && event.key !== " ") return;
         event.preventDefault();
-        callbacks.onCanvasNodeSelect(node.nodeId);
+        runNodeIntent("select");
       },
       onDragStart: (event: React.DragEvent<HTMLElement>) => callbacks.onCanvasDragStart(node.nodeId, event.clientX, event.clientY),
       onDragEnd: (event: React.DragEvent<HTMLElement>) => callbacks.onCanvasDragEnd(node.nodeId, event.clientX, event.clientY),
+      onPointerEnter: (event: React.PointerEvent<HTMLElement>) => setEmphasis(event.currentTarget, true),
+      onPointerLeave: (event: React.PointerEvent<HTMLElement>) => {
+        if (!event.currentTarget.matches(":focus-within")) setEmphasis(event.currentTarget, false);
+      },
+      onFocus: (event: React.FocusEvent<HTMLElement>) => setEmphasis(event.currentTarget, true),
+      onBlur: (event: React.FocusEvent<HTMLElement>) => {
+        if (
+          !event.currentTarget.contains(event.relatedTarget as Node | null)
+          && !event.currentTarget.matches(":hover")
+        ) setEmphasis(event.currentTarget, false);
+      },
+      onContextMenu: (event: React.MouseEvent<HTMLElement>) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openContextMenu(event.currentTarget, { x: event.clientX, y: event.clientY });
+      },
     };
     const selectedClass = snapshot.selectedNodeIds.includes(node.nodeId) ? " selected" : "";
     const missingClass = targetStatus === "missing" ? " canvas-card-missing" : "";
-    if (node.targetKind === "document") return e("article", { key: node.nodeId, className: `canvas-card canvas-document${selectedClass}${missingClass}`, ...interaction, "aria-disabled": targetStatus === "missing", onDoubleClick: targetStatus === "available" ? () => callbacks.onOpenDocument(node.targetId) : undefined }, ...content);
-    if (node.targetKind === "attachment") return e("article", { key: node.nodeId, className: `canvas-card canvas-asset${selectedClass}${missingClass}`, ...interaction, "aria-disabled": targetStatus === "missing", onDoubleClick: targetStatus === "available" ? () => callbacks.onOpenAsset(node.targetId) : undefined }, ...content);
+    if (node.targetKind === "document") return e("article", { key: node.nodeId, className: `canvas-card canvas-document${selectedClass}${missingClass}`, ...interaction, "aria-disabled": targetStatus === "missing", onDoubleClick: targetStatus === "available" ? () => runNodeIntent("activate") : undefined }, ...content);
+    if (node.targetKind === "attachment") return e("article", { key: node.nodeId, className: `canvas-card canvas-asset${selectedClass}${missingClass}`, ...interaction, "aria-disabled": targetStatus === "missing", onDoubleClick: targetStatus === "available" ? () => runNodeIntent("activate") : undefined }, ...content);
     return e("article", { key: node.nodeId, className: `canvas-card canvas-note${selectedClass}`, ...interaction }, ...content);
   });
 
@@ -553,7 +677,12 @@ function DesktopCanvas({
       ),
       e(
         "section",
-        { className: "canvas-stage", "data-canvas-revision": canvas?.revision },
+        {
+          className: "canvas-stage",
+          "data-canvas-revision": canvas?.revision,
+          "data-topology-viewer-mode": viewerRegistration.mode,
+          "data-topology-rendering": viewerRegistration.rendering,
+        },
         canvas ? e("div", { className: "canvas-world", style: { transform: createCanvasWorldTransform(canvas.viewport) } },
           e("svg", { className: "canvas-links", viewBox: "0 0 1200 720", preserveAspectRatio: "none", role: "group", "aria-label": "캔버스 연결" }, edgeElements),
           nodeElements,
@@ -840,26 +969,36 @@ function DesktopAttachments({
           "aside",
           { className: "asset-inspector", "aria-label": "파일 세부 정보" },
           selected
-            ? e(React.Fragment, null, e("div", { className: `asset-preview capability-${snapshot.detail?.previewCapability ?? "loading"}` }, e("span", null, selectedPresentation?.previewLabel ?? selectedPresentation?.mediaTypeLabel)), e("h2", null, selected.fileName), e("p", null, selected.label), detailRow("형식", selectedPresentation?.mediaTypeLabel ?? "파일"), detailRow("크기", selectedPresentation?.sizeLabel ?? "0 B"), detailRow("버전", snapshot.detail ? `${snapshot.detail.version}` : "불러오는 중"), detailRow("미리보기", selectedPresentation?.previewLabel ?? "미리보기 확인 필요"), snapshot.detail ? e("button", { type: "button", "data-action": "open-asset-preview", disabled: snapshot.previewState === "Loading", onClick: callbacks.onAssetPreview }, snapshot.previewState === "Loading" ? "미리보기 로딩 중" : "미리보기 열기") : null, detailRow("추출 상태", selectedPresentation?.extractionLabel ?? "추출 상태 확인 필요"), detailRow("연결 문서", snapshot.detail ? `${snapshot.detail.referenceCount}개` : currentDocumentLabel), snapshot.detail ? linkedDocumentActions(snapshot.detail.linkedDocumentIds, callbacks.onOpenDocument, linkedDocumentReferences) : null, detailRow("상태", selectedPresentation?.statusLabel ?? "상태 확인 필요"), snapshot.scope === "Workspace" && snapshot.documentId ? e("button", { type: "button", className: "asset-unlink-button", "data-action": "link-asset", disabled: snapshot.mutationState === "Linking" || snapshot.detail?.linkedDocumentIds.includes(snapshot.documentId), onClick: callbacks.onAssetLink }, snapshot.detail?.linkedDocumentIds.includes(snapshot.documentId) ? "이미 연결됨" : snapshot.mutationState === "Linking" ? "연결 중" : "이 문서에 연결") : null, snapshot.scope === "Document" ? e("button", { type: "button", className: "asset-unlink-button", "data-action": "unlink-asset", disabled: snapshot.mutationState === "Unlinking", onClick: callbacks.onAssetUnlink }, snapshot.mutationState === "Unlinking" ? "연결 해제 중" : "이 문서에서 연결 해제") : null)
+            ? e(React.Fragment, null, renderAssetInspectorPreview(snapshot, selectedPresentation), e("h2", null, selected.fileName), e("p", null, selected.label), detailRow("형식", selectedPresentation?.mediaTypeLabel ?? "파일"), detailRow("크기", selectedPresentation?.sizeLabel ?? "0 B"), detailRow("버전", snapshot.detail ? `${snapshot.detail.version}` : "불러오는 중"), detailRow("미리보기", selectedPresentation?.previewLabel ?? "미리보기 확인 필요"), snapshot.detail ? e("button", { type: "button", "data-action": "refresh-asset-preview", disabled: snapshot.previewState === "Loading", onClick: callbacks.onAssetPreview }, snapshot.previewState === "Loading" ? "미리보기 로딩 중" : "미리보기 새로고침") : null, detailRow("추출 상태", selectedPresentation?.extractionLabel ?? "추출 상태 확인 필요"), detailRow("연결 문서", snapshot.detail ? `${snapshot.detail.referenceCount}개` : currentDocumentLabel), snapshot.detail ? linkedDocumentActions(snapshot.detail.linkedDocumentIds, callbacks.onOpenDocument, linkedDocumentReferences) : null, detailRow("상태", selectedPresentation?.statusLabel ?? "상태 확인 필요"), snapshot.scope === "Workspace" && snapshot.documentId ? e("button", { type: "button", className: "asset-unlink-button", "data-action": "link-asset", disabled: snapshot.mutationState === "Linking" || snapshot.detail?.linkedDocumentIds.includes(snapshot.documentId), onClick: callbacks.onAssetLink }, snapshot.detail?.linkedDocumentIds.includes(snapshot.documentId) ? "이미 연결됨" : snapshot.mutationState === "Linking" ? "연결 중" : "이 문서에 연결") : null, snapshot.scope === "Document" ? e("button", { type: "button", className: "asset-unlink-button", "data-action": "unlink-asset", disabled: snapshot.mutationState === "Unlinking", onClick: callbacks.onAssetUnlink }, snapshot.mutationState === "Unlinking" ? "연결 해제 중" : "이 문서에서 연결 해제") : null)
             : e(React.Fragment, null, e("div", { className: "asset-preview empty" }, "파일"), e("h2", null, "파일을 선택하세요"), e("p", null, "선택한 파일의 메타데이터를 표시합니다."), detailRow("연결 문서", currentDocumentLabel), detailRow("상태", "선택되지 않음")),
         ),
       ),
-      snapshot.previewState && !["Idle", "Loading"].includes(snapshot.previewState) ? assetPreviewDialog(snapshot, callbacks.onAssetPreview, callbacks.onAssetPreviewClose) : null,
     ),
   );
 }
 
-function assetPreviewDialog(snapshot: DesktopAssetSurfaceSnapshot, retry: () => void, close: () => void): React.ReactElement {
+function renderAssetInspectorPreview(
+  snapshot: DesktopAssetSurfaceSnapshot,
+  presentation: ReturnType<typeof presentAssetMetadata> | undefined,
+): React.ReactElement {
   const e = React.createElement;
-  const closeAndRestore = createFocusRestoringModalAction(close, browserModalFocusEnvironment("open-asset-preview"));
-  const content = snapshot.previewState === "Ready" && snapshot.preview?.presentation === "text"
-    ? e("pre", { className: "asset-preview-text", "data-asset-preview-presentation": "text" }, snapshot.preview.content)
-    : snapshot.previewState === "Ready" && snapshot.preview?.presentation === "data_url" && snapshot.preview.capability === "image"
-      ? e("img", { src: snapshot.preview.content, alt: "선택한 첨부 파일 미리보기", "data-asset-preview-presentation": "image" })
-      : snapshot.previewState === "Ready" && snapshot.preview?.presentation === "data_url"
-        ? e("iframe", { src: snapshot.preview.content, title: "선택한 첨부 파일 미리보기", "data-asset-preview-presentation": "pdf" })
-        : e("p", { role: snapshot.previewState === "Failed" ? "alert" : "status" }, snapshot.previewState === "Unsupported" ? "이 파일 형식은 미리보기를 지원하지 않습니다." : "미리보기를 불러오지 못했습니다.");
-  return e("div", { role: "dialog", "aria-modal": "true", "aria-label": "첨부 파일 미리보기", className: "asset-preview-dialog", onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => handleModalKeyboard(event, closeAndRestore) }, content, snapshot.previewState === "Failed" ? e("button", { type: "button", "data-action": "retry-asset-preview", onClick: retry }, "다시 시도") : null, e("button", { type: "button", "data-action": "close-asset-preview", onClick: closeAndRestore }, "닫기"));
+  const preview = snapshot.preview;
+  if (snapshot.previewState === "Ready" && preview?.presentation === "data_url" && preview.capability === "image" && preview.content) {
+    return e("div", { className: "asset-preview capability-image", "data-asset-inspector-preview": "image" }, e("img", { src: preview.content, alt: "선택한 첨부 파일 미리보기" }));
+  }
+  if (snapshot.previewState === "Ready" && preview?.presentation === "text" && preview.capability === "text" && preview.content !== undefined) {
+    return e("div", { className: "asset-preview capability-text", "data-asset-inspector-preview": "text" }, e("pre", null, preview.content));
+  }
+  if (snapshot.previewState === "Loading") {
+    return e("div", { className: "asset-preview capability-loading", "data-asset-inspector-preview": "loading" }, e("span", null, "미리보기를 불러오는 중"));
+  }
+  if (snapshot.previewState === "Unsupported") {
+    return e("div", { className: "asset-preview capability-unsupported", "data-asset-inspector-preview": "unsupported" }, e("span", null, "미리보기를 지원하지 않는 파일"));
+  }
+  if (snapshot.previewState === "Failed") {
+    return e("div", { className: "asset-preview capability-failed", "data-asset-inspector-preview": "failed" }, e("span", null, "미리보기를 불러오지 못했습니다"));
+  }
+  return e("div", { className: `asset-preview capability-${snapshot.detail?.previewCapability ?? "loading"}`, "data-asset-inspector-preview": "pending" }, e("span", null, presentation?.previewLabel ?? presentation?.mediaTypeLabel ?? "미리보기 준비 중"));
 }
 
 function linkedDocumentActions(
@@ -912,6 +1051,10 @@ function surfaceShell(
     onSearch: callbacks.onSearch,
     onCreateDocument: callbacks.onCreateDocument,
     documentShortcuts: callbacks.documentShortcuts,
+    documentGroups: callbacks.documentGroups,
+    onCreateDocumentGroup: callbacks.onCreateDocumentGroup,
+    onDeleteDocumentGroup: callbacks.onDeleteDocumentGroup,
+    onMoveDocumentToGroup: callbacks.onMoveDocumentToGroup,
     savedStatus: "로컬 작업 공간",
     content,
   });

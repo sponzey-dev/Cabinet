@@ -1,7 +1,7 @@
 # Sponzey Cabinet 단계별 목표와 개발 계획
 
 작성일: 2026-06-22  
-최종 갱신일: 2026-07-22
+최종 갱신일: 2026-07-23
 문서 성격: `PROJECT.md`의 최종 제품 목표를 단계적으로 구현하기 위한 개발 계획  
 기준 문서: `PROJECT.md`, `AGENTS.md`
 
@@ -32,7 +32,7 @@
 
 | 단계 | 이름                             | 핵심 목표                                                  | 주요 산출물                                                                                                          |
 | -- | ------------------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| 1  | 개인 로컬 Knowledge Base 제품 | 단일 사용자가 Markdown 문서를 작성하고 관계와 파일을 관리하며 Graph와 Canvas로 지식을 탐색한다. | 공통 core, macOS Tauri 앱, CodeMirror source/split/preview 작성, 첫 줄 기반 문서 제목, durable current/history, 검색/링크 projection, Graph, Canvas, Asset, backup/recovery, route 전환에 흔들리지 않는 공통 workspace shell. Penpot `20260721` UI fidelity archive 검증 완료, release 직전 current fingerprint 재검증 필요 |
+| 1  | 개인 로컬 Knowledge Base 제품 | 단일 사용자가 Markdown 문서를 작성하고 관계와 파일을 관리하며 Graph와 Canvas로 지식을 탐색한다. | 공통 core, macOS Tauri 앱, Crepe-backed Milkdown WYSIWYG/Live Preview 단일 문서 surface, CodeMirror 기반 `원문 편집` modal, 첫 줄 기반 문서 제목, durable current/history, 검색/링크 projection, 공통 node viewer 기반 Home/Global/Local Graph와 Canvas, Asset, backup/recovery, route 전환에 흔들리지 않는 공통 workspace shell. current source/app 지문 기반 자동 package·restart·1k/5k/10k 검증과 실제 macOS GUI 승인 통과 |
 | 2  | 개인 호스팅과 팀 협업 기반 | **중지된 차후 목표.** 사용자가 명시적으로 활성화한 뒤에만 계획한다. | 서버 API, RBAC, 댓글, 리뷰와 감사는 현재 구현 범위가 아니다. |
 | 3  | 협업 Graph/Canvas 확장 | **중지된 차후 목표.** 현재 개인용 Graph/Canvas와 실시간 협업을 혼동하지 않는다. | 실시간 공동 편집, 협업 Canvas, 모바일 클라이언트는 현재 구현 범위가 아니다. |
 | 4  | AI와 외부 연동 플랫폼 | 로컬 개인 제품 범위의 AI/연동은 별도 후속 계획으로만 구체화한다. 서버형 integration platform은 중지한다. | provider boundary와 확장성은 유지하되 원격 플랫폼 기능을 현재 완료로 주장하지 않는다. |
@@ -42,15 +42,16 @@
 ## 현재 개발 상태
 
 - 검증 범위: macOS 개인용 로컬 데스크톱 앱
-- 활성 계획: 현재 `.tasks/plan.md` 없음. 새 목표를 실행하려면 먼저 활성 plan을 작성해야 함
-- 로컬 task archive: 현재 `.tasks/phase001`, `.tasks/phase002`, `.tasks/phase003`, `.tasks/phase004`, `.tasks/phase_mvp`가 확인됨
+- 활성 계획: 현재 `.tasks/plan.md`는 공통 Graph/node viewer, authoritative global/local Graph, Obsidian형 상호작용, 시간순 보기, 1k/5k/10k 성능과 packaged macOS 검증을 기록함
+- 로컬 task archive: 이전 phase archive와 현재 task001-task072 기록을 참고하되, 새 release claim은 현재 source/app fingerprint 검증으로 판단함
 - 실행 스크립트: `scripts/run_desktop_app.sh`를 데스크톱 개발 앱 구동 entry로 유지함
 - 표준 JS 검증: `node --experimental-strip-types --test apps/desktop/tests/*.ts`
-- 표준 Rust 검증: `cargo test --workspace`
-- 최근 archive 검증: `.tasks/phase004/task040`부터 `task044`까지 packaged UI initial/restart smoke, evidence contract 51 tests, route UI regression 211 tests, selected native boundary/runtime 63 tests 통과
+- 표준 Rust 검증: `cargo test --workspace --locked --offline`
+- 최근 Graph/package 검증: desktop asset build, `node --experimental-strip-types --test apps/desktop/tests/*.ts` 925개, 전체 Rust workspace, macOS release package와 packaged UI/restart smoke 통과. packaged 1k/5k/10k scale report는 profile 3, finding 0이며 source `50773918e276b122876e988a26f8cca0325bc7869f3189df30997cb428d69150`, app `0e9e90ea00a45559a7a2bcb73203688ff6605bd66c612b38081ea098001b02f0`가 일치함
 - 현재 UI 기준: Home, Document, Graph, Canvas, Assets, Backup route가 공통 shell을 공유하고, 좌측 하단 문서 바로가기는 route 전환으로 바뀌지 않아야 함
 - 현재 문서 기준: 제목은 Markdown 첫 줄에서 파생하고, 내부 ID와 문서 파일명은 일반 UI에 노출하지 않아야 함
-- 현재 editor 기준: CodeMirror Markdown source 편집, split view, preview mode가 현재 구현 범위다. Obsidian Live Preview와 WYSIWYG형 inline block/widget 편집은 후속 editor milestone이며 현재 완료 기능으로 주장하지 않는다.
+- 현재 editor 기준: Crepe-backed Milkdown WYSIWYG/Live Preview 단일 surface가 기본 문서 화면이고, CodeMirror는 명시적 `원문 편집` modal에서만 raw Markdown source editor로 사용한다. 저장 canonical form은 Markdown source이며 Milkdown/ProseMirror 내부 상태를 저장하지 않는다.
+- 실제 macOS 승인: release 앱에서 Graph pointer/keyboard/drag/custom context/settings/resize/route와 global/local preference 재시작 복원을 직접 확인했으며 현재 계획의 보류 항목은 없음
 - 유예 범위: Windows/Linux native certification, Web/iOS/Android 제품, self-host, SaaS, 멀티 사용자, 실시간 협업, 조직/RBAC UI
 
 완료 상태는 task 체크박스나 과거 phase 이름만으로 판단하지 않는다. 현재 source fingerprint에서 실행한 테스트, durable readback, 앱 재시작 확인, UI smoke, 성능과 보안 evidence를 함께 사용한다. 로컬에 존재하지 않는 archive 경로를 현재 완료 증거로 참조하지 않는다.

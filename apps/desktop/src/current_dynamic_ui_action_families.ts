@@ -19,6 +19,12 @@ export const CURRENT_DYNAMIC_UI_ACTION_FAMILIES: readonly DynamicUiActionFamily[
   family("react_exploration_surfaces.ts", "filter-assets-${id}", [
     "filter-assets-all", "filter-assets-image", "filter-assets-pdf", "filter-assets-document", "filter-assets-other",
   ]),
+  family("react_topology_visual_host.ts", "graph-context-${action.id}", [
+    "graph-context-select", "graph-context-open",
+  ]),
+  family("react_exploration_surfaces.ts", "canvas-context-${action.id}", [
+    "canvas-context-select", "canvas-context-open",
+  ]),
 ]);
 
 function family(source: string, expression: string, actionIds: readonly string[]): DynamicUiActionFamily {

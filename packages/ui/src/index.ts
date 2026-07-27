@@ -797,12 +797,9 @@ export interface DocumentReadingWorkspaceModel {
 
 export type DocumentAuthoringEditorSurface = "wysiwyg";
 
-export type DocumentAuthoringSourceEntry = "plain-text-modal";
-
 export interface DocumentAuthoringWorkspaceModel {
   readonly mode: "document-authoring-workspace";
   readonly editorSurface: DocumentAuthoringEditorSurface;
-  readonly sourceEntry: DocumentAuthoringSourceEntry;
   readonly current: CurrentDocumentViewModel;
   readonly history: HistoryPanelViewModel;
   readonly querySeparation: DocumentReadQuerySeparationSummary;
@@ -1109,7 +1106,6 @@ export function createDocumentAuthoringWorkspaceModel(
   return {
     mode: "document-authoring-workspace",
     editorSurface: "wysiwyg",
-    sourceEntry: "plain-text-modal",
     current: createCurrentDocumentViewModel(current),
     history: createHistoryPanelViewModel(history),
     querySeparation: {

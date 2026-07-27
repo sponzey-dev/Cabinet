@@ -1,4 +1,5 @@
 import type { GraphDisplayNode } from "./graph_display_presenter.ts";
+import { matchesTopologySafeQuery, parseTopologySafeQuery } from "./topology_safe_query.ts";
 
 export interface TopologyVisualEdge {
   readonly sourceId: string;
@@ -14,22 +15,20 @@ export function filterTopologyVisualGraph<
   query: string,
   options: Readonly<{ readonly includeExternal?: boolean }> = {},
 ): Readonly<{ readonly nodes: readonly Node[]; readonly edges: readonly Edge[] }> {
-  const normalized = query.trim().toLocaleLowerCase("ko-KR");
+  const parsed = parseTopologySafeQuery(query);
   const kindFiltered = options.includeExternal === true
     ? nodes
     : nodes.filter((node) => node.kind !== "external_link");
-  if (!normalized) {
+  if (parsed?.kind === "all") {
     const visibleIds = new Set(kindFiltered.map((node) => node.identity));
     return Object.freeze({
       nodes: kindFiltered,
       edges: Object.freeze(edges.filter((edge) => visibleIds.has(edge.sourceId) && visibleIds.has(edge.targetId))),
     });
   }
-  const visibleNodes = Object.freeze(kindFiltered.filter((node) =>
-    `${node.label} ${node.kindLabel} ${node.breadcrumbLabel}`
-      .toLocaleLowerCase("ko-KR")
-      .includes(normalized),
-  ));
+  const visibleNodes = Object.freeze(
+    parsed ? kindFiltered.filter((node) => matchesTopologySafeQuery(node, parsed)) : [],
+  );
   const visibleIds = new Set(visibleNodes.map((node) => node.identity));
   const visibleEdges = Object.freeze(edges.filter((edge) =>
     visibleIds.has(edge.sourceId) && visibleIds.has(edge.targetId),

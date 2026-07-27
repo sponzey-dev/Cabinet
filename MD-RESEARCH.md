@@ -78,6 +78,26 @@
 
 BlockNote, TOAST UI Editor, ByteMD, Syncfusion/CKEditor류 Markdown mode는 Cabinet의 canonical Markdown, Obsidian-style extension, local-first 제품 계약과 완전히 맞지 않아 기본 후보에서 제외한다.
 
+## 3.1 Current Implementation Status
+
+2026-07-23 기준 Cabinet은 Milkdown을 기본 문서 surface로 채택했다.
+
+- `apps/desktop` presentation adapter에 Milkdown runtime mount, Markdown export, external Markdown apply, formatting command bridge를 구현했다.
+- 기본 문서 화면은 Milkdown 기반 WYSIWYG/Live Preview 단일 surface다.
+- CodeMirror는 계속 `원문 편집` modal의 plain text Markdown source editor로 유지한다.
+- canonical 저장 형식은 Markdown source string이며, ProseMirror/Milkdown internal state를 저장하지 않는다.
+- Wikilink와 attachment reference는 현재 safe chip/action bridge contract로 표현하고, Milkdown parser/serializer native extension은 후속 확장 대상으로 유지한다.
+- unsupported Markdown, raw HTML, callout/fallback block은 일반 화면에 원문 marker를 노출하지 않고 `원문에서 편집` recovery path로 보낸다.
+- Milkdown export 실패는 safe recovery banner와 `원문 편집` action으로 연결한다.
+- `packages/editor`, domain/usecase, Rust/Tauri storage 계층에는 Milkdown/ProseMirror runtime type을 넣지 않는다.
+- 현재 자동 검증은 desktop asset build, 689개 desktop TypeScript regression, 9개 Rust document diff selected test를 통과했다.
+- `cargo test --workspace --locked --offline`는 현재 셸의 120초 제한 안에 완료되지 않았으므로 릴리스 전 장기 실행 가능한 환경에서 재실행해야 한다.
+- `scripts/run_desktop_app.sh`는 깨끗한 `5173` 포트에서 desktop asset build와 Tauri desktop app launch 단계까지 도달했다.
+- `node scripts/build_desktop_assets.mjs`와 desktop TypeScript regression 689개가 통과했다.
+- Rust selected document diff regression 9개가 통과했다.
+- full Rust workspace test는 현재 셸의 120초 제한 안에 완료되지 않았으므로 release claim 전 장기 실행 환경에서 재실행한다.
+- clean `5173` port에서 `scripts/run_desktop_app.sh`가 asset build와 desktop launch 단계에 도달했다.
+
 ## 4. Candidate Matrix
 
 | Candidate               | Fit         | Markdown Canonical | WYSIWYG/Live Preview | Custom Wikilink/Asset | React/Tauri Fit | Risk                              |
@@ -648,12 +668,14 @@ MDXEditor를 2순위로 PoC한다.
 
 ## 11. Migration Strategy
 
+아래 전략은 조사 시점의 단계 계획이며, 2026-07-23 기준 Phase 1-5의 핵심은 구현과 자동 검증으로 전환되었다. 현재 desktop authoring default path에는 legacy React WYSIWYG renderer를 유지하지 않는다. 남은 릴리스 전 확인은 macOS GUI에서 Milkdown surface, `원문 편집`, 저장, 앱 재시작 durable readback, 첨부와 Graph/Canvas projection을 직접 확인하는 것이다.
+
 ### Phase 1. Editor Adapter Boundary
 
 - 기존 자체 WYSIWYG code와 storage/usecase 경계를 다시 확인한다.
 - `CabinetEditorAdapter` interface를 desktop presentation 계층에 정의한다.
 - 기존 CodeMirror source modal은 유지한다.
-- 기존 React WYSIWYG는 adapter 구현체 중 하나로 감싼다.
+- legacy React WYSIWYG default renderer는 Milkdown 전환 뒤 제거한다.
 
 ### Phase 2. Milkdown PoC
 

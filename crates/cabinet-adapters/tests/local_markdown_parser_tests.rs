@@ -101,6 +101,44 @@ fn local_markdown_parser_extracts_relative_document_links_with_fragments_and_ign
     );
 }
 
+#[test]
+fn local_markdown_parser_extracts_normalized_bounded_unicode_tags() {
+    let mut source = String::from(
+        "# 제목\n#Cabinet #한글/지식관리 #CABINET #123\n\
+         `#inline-code` [링크 #label](https://example.com/#fragment)\n\
+         escaped \\#escaped, punctuation:#punctuation\n\
+         ```md\n#fenced-code\n```\n",
+    );
+    for index in 0..70 {
+        source.push_str(&format!(" #tag-{index}"));
+    }
+    source.push_str(&format!(" #{}", "가".repeat(97)));
+
+    let parsed = LocalMarkdownParser::new()
+        .parse(&body_with_limit(&source, 16_384))
+        .expect("parse");
+
+    assert_eq!(parsed.tags()[0].as_str(), "cabinet");
+    assert_eq!(parsed.tags()[1].as_str(), "한글/지식관리");
+    assert_eq!(parsed.tags().len(), 64);
+    assert!(parsed.tags().iter().all(|tag| {
+        !matches!(
+            tag.as_str(),
+            "123" | "inline-code" | "label" | "fragment" | "fenced-code" | "escaped"
+        )
+    }));
+    assert!(
+        parsed
+            .tags()
+            .iter()
+            .any(|tag| tag.as_str() == "punctuation")
+    );
+}
+
 fn body(value: &str) -> DocumentBody {
     DocumentBody::new(value, DocumentBodyPolicy::new(4096).expect("policy")).expect("body")
+}
+
+fn body_with_limit(value: &str, limit: usize) -> DocumentBody {
+    DocumentBody::new(value, DocumentBodyPolicy::new(limit).expect("policy")).expect("body")
 }

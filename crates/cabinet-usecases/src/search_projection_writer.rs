@@ -67,25 +67,24 @@ impl<P: CurrentDocumentVersionPointerPort, D: DocumentRepository, S: SearchIndex
         if identity.kind() != ProjectionKind::Search {
             return Err(ProjectionWriteError::Permanent);
         }
-        ensure_current_version(self.pointer, identity)?;
+        ensure_deleted_or_current_version(self.pointer, identity)?;
         self.index
             .delete_document(identity.workspace_id(), identity.document_id())
             .map_err(map_search_error)
     }
 }
 
-fn ensure_current_version(
+fn ensure_deleted_or_current_version(
     pointer: &impl CurrentDocumentVersionPointerPort,
     identity: &ProjectionWorkIdentity,
 ) -> Result<(), ProjectionWriteError> {
     let current_version = pointer
         .load_current_version(identity.workspace_id(), identity.document_id())
-        .map_err(map_pointer_error)?
-        .ok_or(ProjectionWriteError::Permanent)?;
-    if &current_version == identity.version_id() {
-        Ok(())
-    } else {
-        Err(ProjectionWriteError::Permanent)
+        .map_err(map_pointer_error)?;
+    match current_version {
+        None => Ok(()),
+        Some(current) if &current == identity.version_id() => Ok(()),
+        Some(_) => Err(ProjectionWriteError::Permanent),
     }
 }
 

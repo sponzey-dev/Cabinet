@@ -46,6 +46,7 @@ export interface DesktopAssetSurfaceSnapshot {
   readonly previewState?: "Idle" | "Loading" | "Ready" | "Unsupported" | "Failed";
   readonly previewGeneration?: number;
   readonly preview?: DesktopAssetPreview;
+  readonly inlineImagePreviewCache?: readonly DesktopAssetPreview[];
   readonly openState?: "Idle" | "Opening" | "Opened" | "OpenFailed";
   readonly openGeneration?: number;
   readonly openErrorCode?: string;
@@ -778,15 +779,89 @@ export async function loadDesktopAssetPreview(
   try {
     const preview = await client.getPreview({ workspaceId: snapshot.workspaceId, assetId: snapshot.selectedAssetId });
     if (preview.assetId !== snapshot.selectedAssetId) return Object.freeze({ ...snapshot, previewState: "Failed", preview: undefined });
-    return Object.freeze({ ...snapshot, previewState: preview.presentation === "unsupported" ? "Unsupported" : "Ready", preview });
+    return applyDesktopInlineImagePreviewResult(Object.freeze({
+      ...snapshot,
+      previewState: preview.presentation === "unsupported" ? "Unsupported" : "Ready",
+      preview,
+    }), preview);
   } catch {
     return Object.freeze({ ...snapshot, previewState: "Failed", preview: undefined });
   }
 }
 
+export function mergeDesktopAssetPreviewResult(
+  current: DesktopAssetSurfaceSnapshot,
+  completed: DesktopAssetSurfaceSnapshot,
+  generation: number,
+  assetId: string,
+): DesktopAssetSurfaceSnapshot {
+  if (
+    current.previewGeneration !== generation
+    || completed.previewGeneration !== generation
+    || current.selectedAssetId !== assetId
+    || completed.selectedAssetId !== assetId
+  ) {
+    return current;
+  }
+  return Object.freeze({
+    ...current,
+    previewState: completed.previewState,
+    preview: completed.preview,
+    inlineImagePreviewCache: completed.inlineImagePreviewCache ?? current.inlineImagePreviewCache,
+  });
+}
+
 export function closeDesktopAssetPreview(snapshot: DesktopAssetSurfaceSnapshot): DesktopAssetSurfaceSnapshot {
   if (!snapshot.previewState || snapshot.previewState === "Idle") return snapshot;
   return Object.freeze({ ...snapshot, previewState: "Idle", preview: undefined });
+}
+
+export function applyDesktopInlineImagePreviewResult(
+  snapshot: DesktopAssetSurfaceSnapshot,
+  preview: DesktopAssetPreview,
+): DesktopAssetSurfaceSnapshot {
+  if (!isRenderableInlineImagePreview(snapshot, preview)) return snapshot;
+  const current = snapshot.inlineImagePreviewCache ?? Object.freeze([]);
+  const next = Object.freeze([
+    ...current.filter((item) => item.assetId !== preview.assetId),
+    Object.freeze({ ...preview }),
+  ]);
+  return Object.freeze({
+    ...snapshot,
+    inlineImagePreviewCache: next,
+  });
+}
+
+export function resolveDesktopInlineImagePreviewDataUrl(
+  snapshot: DesktopAssetSurfaceSnapshot | undefined,
+  assetId: string,
+): string | undefined {
+  if (!snapshot) return undefined;
+  const selectedPreview = snapshot.previewState === "Ready"
+    && snapshot.preview?.assetId === assetId
+    && isRenderableInlineImagePreview(snapshot, snapshot.preview)
+    ? snapshot.preview.content
+    : undefined;
+  if (selectedPreview) return selectedPreview;
+  return snapshot.inlineImagePreviewCache
+    ?.find((preview) => preview.assetId === assetId && isRenderableInlineImagePreview(snapshot, preview))
+    ?.content;
+}
+
+function isRenderableInlineImagePreview(
+  snapshot: DesktopAssetSurfaceSnapshot,
+  preview: DesktopAssetPreview,
+): preview is DesktopAssetPreview & { readonly content: string } {
+  if (
+    preview.presentation !== "data_url"
+    || preview.capability !== "image"
+    || !preview.content
+    || !preview.mediaType.startsWith("image/")
+  ) {
+    return false;
+  }
+  return snapshot.page?.assets.some((asset) =>
+    asset.assetId === preview.assetId && asset.mediaType.startsWith("image/")) === true;
 }
 
 export async function loadDesktopAssetDetail(

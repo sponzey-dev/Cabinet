@@ -1,7 +1,7 @@
 # Sponzey Cabinet 프로젝트 최종 목표
 
 작성일: 2026-06-22  
-최종 갱신일: 2026-07-22
+최종 갱신일: 2026-07-23
 프로젝트명: Sponzey Cabinet  
 문서 성격: 제품의 최종 목표와 사용자에게 제시할 기능 범위 정의. 실행 계획, 일정, 단계별 로드맵은 포함하지 않는다.
 
@@ -31,12 +31,12 @@ Sponzey Cabinet의 플랫폼 목표는 현재 검증 범위와 차후 목표를 
 
 - macOS: 현재 최종 목표를 구현하고 검증하는 기준 클라이언트다. 로컬 문서 저장소, 로컬 검색, 내부 버전 관리, 첨부 파일 관리, Graph, Canvas, 오프라인 우선 사용, 로컬 백업/복원을 설치형 앱 안에서 제공한다.
 - Windows/Linux: 장기 데스크톱 대상이다. 플랫폼 전용 규칙을 core에 넣지 않고 Tauri/platform adapter로 격리하되, 현재 완료 상태로 주장하지 않는다.
-- Web: 현재 단계에서는 데스크톱 앱 내부 UI와 공유 가능한 React/CodeMirror UI 계층 또는 로컬 preview/development UI로 취급한다. 서버 호스팅/SaaS용 Web 클라이언트와 관리자 콘솔은 차후 목표다.
+- Web: 현재 단계에서는 데스크톱 앱 내부 UI와 공유 가능한 React UI model, Milkdown 문서 surface 계약, CodeMirror 원문 편집 계약 또는 로컬 preview/development UI로 취급한다. 서버 호스팅/SaaS용 Web 클라이언트와 관리자 콘솔은 차후 목표다.
 - iOS/Android: 현재 개발 범위가 아니라 차후 목표다. 현재 아키텍처는 모바일 클라이언트가 나중에 같은 문서/검색/AI API와 UI 모델을 재사용할 수 있도록 설계하되, 모바일 서버 접속, push notification, 승인 workflow는 사용자의 명시적 요구 전까지 구현하지 않는다.
 
 ## 문서 기능의 필수 제품 계약
 
-기존 제품 목표와 기능 범위는 모두 유지한다. 그 위에 다음 네 가지를 개인용 로컬 제품의 필수 문서 기능으로 고정한다. 아래 항목은 선택 기능이나 차후 서버 기능이 아니며, macOS 개인용 로컬 앱의 문서 작성 흐름에서 사용자가 직접 확인할 수 있어야 한다.
+기존 제품 목표와 기능 범위는 모두 유지한다. 그 위에 다음 다섯 가지를 개인용 로컬 제품의 필수 문서 기능으로 고정한다. 아래 항목은 선택 기능이나 차후 서버 기능이 아니며, macOS 개인용 로컬 앱의 문서 작성 흐름에서 사용자가 직접 확인할 수 있어야 한다.
 
 ### 1. 문서 작성과 첨부
 
@@ -70,30 +70,51 @@ Sponzey Cabinet의 플랫폼 목표는 현재 검증 범위와 차후 목표를 
 - 현재 문서 조회, 이력 목록 조회, 특정 버전 조회, diff 조회, restore preview와 restore command를 별도 유스케이스와 계약으로 분리한다.
 - 표준 크기 문서의 이력, diff와 restore preview는 정상적인 로컬 인덱스와 cache 상태에서 p95 300ms 이내를 목표로 한다.
 - 대용량 diff가 300ms 안에 완료될 수 없으면 전체 UI를 멈추지 말고 비동기 작업으로 전환한다. 작업 접수와 상태 조회는 p95 300ms 목표를 유지한다.
+
+### 5. 현재 문서 완전 삭제
+
+- 문서 완전 삭제 command는 사용자가 확인한 expected current version을 받아야 하며, 현재 버전이 달라졌다면 어떤 저장 상태도 변경하지 않고 conflict를 반환한다.
+- 완전 삭제는 current document projection과 current version pointer를 제거하고 `DocumentDeleted` 변경 이벤트를 통해 Home, 검색, 링크와 Graph projection 삭제 작업을 발행한다.
+- 현재 조회는 version pointer만으로 문서를 복원하지 않는다. current projection이 없으면 남은 pointer나 과거 snapshot이 있더라도 삭제된 current 문서를 반환하지 않는다.
+- 삭제는 과거 version history와 공유 asset 원본을 제거하지 않는다. 이력 purge와 asset 원본 삭제는 별도의 명시적 보존 정책 및 유스케이스에서만 수행한다.
+- projection fan-out 또는 pointer 정리가 중간에 실패하면 성공으로 응답하지 않고 `RecoveryRequired`를 반환한다. 같은 expected version으로 재시도하면 current version을 중복 변경하지 않고 남은 fan-out과 pointer 정리를 완료한다.
+- 문서 화면은 저장 완료 상태에서만 완전 삭제를 허용하고, 파일명이나 내부 ID가 아닌 첫 줄 파생 제목으로 확인 대화상자를 표시한다. 삭제 중에는 중복 요청을 차단하며 실패 시 현재 문서와 selection을 유지한 채 안전한 오류와 재시도 여부를 제공한다.
+- 삭제 성공 후 열린 authoring state를 exact document/version identity guard로 닫고 빈 문서 화면으로 전환한다. 최근 문서와 좌측 문서 트리를 다시 읽고, 삭제된 Local Graph center를 닫으며, Global Graph와 Home Summary는 삭제 projection을 기준으로 다음 표시 또는 현재 표시에서 갱신한다.
 - 문서 저장, 첨부, 비교와 복원은 모두 로컬에서 동작하고 외부 서버, Git provider, Git CLI, 수동 설정 파일 또는 계정 로그인을 요구하지 않는다.
 - Product Log에는 안정적인 이벤트 이름, 마스킹된 identity, 변경 줄 수, 첨부 변경 수, 처리 시간과 error code만 기록한다. 문서 본문, diff hunk 원문, 파일 bytes, 원본 파일명과 절대 경로는 기록하지 않는다.
 
 ## 현재 구현 기준선
 
-현재 제품 기준선은 `personal_local_macos_desktop`이다. 이 기준선은 프로젝트 전체 장기 목표의 완료가 아니라, 개인 사용자가 실제로 확인할 수 있는 로컬 데스크톱 제품 범위의 구현 기준선을 뜻한다. 이전 phase archive와 task checkbox는 참고 자료일 뿐이며, 새 릴리스 판정에서는 현재 source fingerprint에서 재실행한 테스트와 실제 앱 동작을 완료 증거로 사용한다. 현재 로컬 `.tasks`에는 활성 `.tasks/plan.md`가 없고 phase archive만 남아 있으므로, 새 개발 목표가 생기면 먼저 활성 plan을 새로 작성해야 한다.
+현재 제품 기준선은 `personal_local_macos_desktop`이다. 이 기준선은 프로젝트 전체 장기 목표의 완료가 아니라, 개인 사용자가 실제로 확인할 수 있는 로컬 데스크톱 제품 범위의 구현 기준선을 뜻한다. 이전 phase archive와 task checkbox는 참고 자료일 뿐이며, 새 릴리스 판정에서는 현재 source fingerprint에서 재실행한 테스트와 실제 앱 동작을 완료 증거로 사용한다. 현재 `.tasks/plan.md`는 Obsidian형 공통 Graph/node viewer, 시간순 보기, 대규모 성능과 packaged macOS 검증의 구현 상태를 기록한다. 새 개발 목표가 생기면 완료된 plan을 phase archive로 이동한 뒤 다음 활성 plan을 작성한다.
 
-- React 기반 WYSIWYG/Live Preview 문서 작성 화면에서 새 문서 작성, 현재 문서 저장, `Cmd+S`, 제목/문단/체크리스트/표 셀 편집, 안전한 링크/첨부 참조 표시, CodeMirror 기반 `원문 편집` modal, 문서 첨부, 이력 조회, 버전 비교와 preview 기반 복원을 제공한다. 저장 canonical form은 계속 Markdown source다.
+- Crepe-backed Milkdown WYSIWYG/Live Preview 단일 문서 surface에서 새 문서 작성, 현재 문서 저장, `Cmd+S`, 기본 Markdown 서식 명령, 안전한 링크/첨부 참조 표시, CodeMirror 기반 `원문 편집` modal, 문서 첨부, 이력 조회, 버전 비교와 preview 기반 복원을 제공한다. 저장 canonical form은 계속 Markdown source다.
+- Home의 `내 지식 지도`는 전역 current Graph의 authoritative 결과에서 최대 6개 항목을 결정적으로 요약하고 Global/Local과 같은 topology presenter, renderer와 keyboard/activation 계약을 사용한다. Home에는 Graph 설정과 카메라·자동 배치 제어를 중복 노출하지 않으며 `전체 화면`에서 전역 Graph로 이동한다.
 - 문서 제목은 별도 입력값이나 독립 metadata가 아니라 Markdown 본문의 첫 번째 물리적 줄에서 파생한다. 첫 줄의 Markdown heading marker를 제거해 표시하고, 유효한 문자가 없으면 `제목 없는 문서`를 사용하며, 사용자 UI와 신규 문서 생성 command에 별도 제목 입력을 두지 않는다.
 - 본문 저장과 버전 복원은 같은 제목 파생 규칙으로 current metadata를 갱신한다. 저장 성공은 durable readback과 projection 동기화 뒤에 확정하고, Home, 문서 목록, Graph, Canvas와 연결 문서 표시는 같은 current title을 사용한다.
 - Home, Document, Graph, Canvas, Assets, Backup은 같은 workspace shell을 공유한다. 좌측 하단 문서 바로가기는 route별 임시 결과나 현재 화면이 아니라 root에서 계산한 최근 문서 목록을 사용해야 하며, 메뉴 이동만으로 사이드바 문서 목록이 바뀌면 안 된다.
 - Document 메뉴는 독립 검색 화면이 아니라 사용자가 마지막으로 작업하던 문서로 돌아가는 기본 진입점이어야 한다. 마지막 문서가 없을 때만 문서 선택 또는 빈 상태를 표시한다.
 - 일반 사용자 UI에는 문서 파일명, 내부 document ID, version ID, asset ID, snapshot path, Git 용어를 기본 노출하지 않는다. 필요한 경우에도 사용자가 이해할 수 있는 제목, 변경 시각, 파일 종류, 크기, 상태, 복구 동작으로 표현한다.
 - 현재 문서 조회와 이력 조회를 별도 query path로 유지하고, 저장 성공은 native durable write 뒤의 version/readback과 앱 재시작 결과로 확인한다.
-- Wikilink와 Markdown link를 durable link index와 Graph projection에 반영하고, Graph 화면은 fixture나 최근 문서 추정 관계가 아니라 실제 projection의 node와 edge만 표시한다.
-- Canvas 생성, 조회, node/edge/geometry/viewport 수정, 이름 변경, 보관과 손상 복구를 durable revision store에 저장한다.
+- Wikilink와 Markdown link를 durable link index와 Graph projection에 반영한다. 전역 Graph의 문서 node authority는 current document catalog이며 관계 edge authority는 current Graph projection이다. fixture, 최근 문서, 남아 있는 version pointer만으로 문서 node나 관계를 추정하지 않는다.
+- 전역 Graph는 연결이 없는 current 문서를 기본 포함하고 `고아 문서 표시` 설정으로만 숨긴다. `현재 문서만` 설정은 current storage에 없는 stale/deleted projection 문서와 미해결 링크 node를 제외하며, 제거된 node를 가리키는 edge도 함께 제거한다. 문서 화면의 local Graph는 선택 문서 중심 범위를 유지한다.
+- 전역 Graph의 candidate/filtered count는 backend가 같은 snapshot에서 계산해 반환한다. UI가 path, 내부 ID, 본문 또는 오래된 projection으로 고아/삭제 여부를 추정하지 않는다.
+- 문서 최초 생성 시각의 authority는 revision 1에 기록된 검증된 version metadata다. current document projection은 이 값을 선택적 불변 메타데이터로 저장하고 이후 저장·복원 revision에서도 보존한다. legacy 문서에 값이 없으면 `unknown`으로 유지하며 파일 생성 시각, 현재 시각 또는 UI 관찰값으로 추정하지 않는다. Graph와 time-lapse는 이 current projection 값을 읽어야 하며 문서별 version history scan으로 생성 순서를 계산하지 않는다.
+- Global/Local Graph의 `시간순 보기`는 생성 시각이 있는 문서를 시각과 stable identity 순으로 재생한다. 생성 시각이 없는 legacy 문서와 non-document node는 임의 순서를 부여하지 않고 baseline에 유지하며, edge는 양 끝 node가 보일 때만 표시한다. 일시정지와 재개는 같은 진행 위치를 보존하고 완료·초기화는 전체 Graph를 복원한다. 재생 중에도 node key, 계산된 position, camera, 문서/관계 data와 Graph preference를 변경하지 않으며, 동작 줄이기 환경에서는 반복 animation 없이 즉시 완료 상태를 표시한다.
+- Graph 태그의 현재 authority는 current document의 canonical Markdown source다. `#태그`와 `#상위/하위` inline 문법을 소문자 정규화하고 문서 순서대로 중복 제거하며 최대 64개, 태그당 96자로 제한한다. heading marker, 숫자 전용 값, inline/fenced code와 Markdown link 안의 `#`는 태그로 취급하지 않는다. UI, 렌더링된 DOM, 파일 경로, 내부 ID와 stale projection에서 태그를 추정하지 않는다.
+- Graph 안전 검색식은 일반 표시 문자열 검색과 `tag:<태그>`로 제한한다. `tag:상위`는 정확한 태그와 `상위/하위`를 일치시키며 malformed tag query는 결과 없음으로 처리한다. visual filter와 group matching은 같은 pure matcher를 사용하고 identity, path와 본문을 검색하지 않는다. enabled group은 priority 순 첫 일치 색상 token을 Global/Local renderer에 적용하되 center, selection과 muted 강조를 덮어쓰거나 layout을 다시 시작하지 않는다. `태그 노드` 표시는 Global/Local mode별 기본 비활성 preference이며, 활성화하면 current Markdown tag metadata를 표현 계층에서 `#태그` 비탐색 노드와 문서-태그 관계로 결정적으로 확장한다. 태그 노드나 관계를 canonical Graph projection에 저장하거나 문서/후보 count로 계산하지 않는다.
+- Graph의 `라벨 흐림`은 0~200% 값을 Sigma의 화면상 node-size threshold로 변환한다. 확대/축소는 이 threshold에 따라 일반 라벨 표시 밀도만 바꾸며 중심, 선택, 이웃 강조와 pin 라벨은 계속 표시한다. 라벨 설정과 camera 변경은 node 위치, topology 또는 layout generation을 변경하지 않는다.
+- Graph의 네 force percentage는 공통 bounded mapper를 거쳐 적용한다. 중앙 정렬은 gravity, 노드 반발력은 scaling ratio, 연결 강도는 attraction과 convergence, 연결 거리는 seed scale과 strength 대비 edge attraction에 반영한다. 큰 연결 거리일수록 같은 연결 강도의 attraction이 낮아져야 하며 invalid force 묶음은 전체 기본값으로 복구한다.
+- 문서 surface에서 완료되지 않은 `[[`를 입력하면 route-local 최근 목록이 아니라 현재 workspace의 bounded indexed title query를 사용해 최대 8개 후보를 표시한다. 후보는 첫 줄 파생 제목과 안전한 group breadcrumb만 노출하고, 내부 ID·파일명·저장 경로를 표시하거나 삽입하지 않는다. 중복 제목은 임의 문서로 연결하지 않고 선택 불가 상태로 처리한다.
+- 위키링크 추천은 keyboard, pointer, 접근성 listbox와 한글 IME composition을 지원하고, 선택 시 활성 범위만 한 번 변경해 canonical Markdown 저장, 재오픈, backlink와 Graph projection 경로를 그대로 사용한다. 문서 생성과 첫 줄 제목 변경은 열린 editor의 후보를 즉시 갱신한다.
+- Canvas 생성, 조회, node/edge/geometry/viewport 수정, 이름 변경, 보관과 손상 복구를 durable revision store에 저장한다. 카드의 single click과 Enter/Space는 선택을 유지하고 명시적 열기만 문서/첨부로 이동하며, hover/focus는 연결 카드와 edge를 강조한다. 우클릭과 `Shift+F10` 메뉴는 현재 target에서 실행 가능한 선택/열기만 제공하고 Canvas geometry나 revision을 변경하지 않는다.
 - 첨부 파일은 문서에서 연결할 수 있고 platform picker, staging, content-addressed object store, metadata와 document association으로 분리 관리하며, 허용된 형식과 크기 범위에서 native preview를 제공한다. 연결 해제는 다른 참조가 남은 asset 원본을 삭제하지 않는다.
 - backup/export/restore는 문서 current/history뿐 아니라 Canvas와 Asset metadata/object를 포함하고, 복원 뒤 durable readback과 reopen으로 결과를 확인한다.
 - Graph, Canvas, Asset, projection 손상과 중단 상태는 빈 화면이나 성공 상태로 숨기지 않고 안정적인 error code와 recovery action으로 전달한다.
 - 현재 문서, 이력, 검색, 링크, Graph, Canvas viewport, Asset metadata 조회는 표준 fixture의 release-mode 성능 검증에서 p95 300ms 목표를 충족한다.
 - Product Log, Field Debug Log, Development Log를 분리하고 문서 본문, 첨부 bytes, 절대 경로와 비밀값을 릴리스 증거 및 운영 로그에서 제외한다.
-- macOS packaged UI smoke는 Home, Document, Graph, Canvas, Assets, Backup/Restore와 recovery 흐름을 실제 `.app`에서 검증해야 한다. 최근 Penpot `20260721` UI fidelity archive인 `.tasks/phase004`에는 packaged UI initial/restart smoke, route UI regression, evidence contract와 selected native boundary test 통과 기록이 있다. 새 release gate에서는 같은 source fingerprint에서 필요한 검증 명령을 다시 실행해 완료를 확정한다.
+- macOS packaged UI smoke는 Home, Document, Graph, Canvas, Assets, Backup/Restore와 recovery 흐름을 실제 `.app`에서 검증해야 한다. 2026-07-27 current source state에서는 desktop asset build, 925/925 desktop TypeScript regression, 전체 Rust workspace, release package, packaged UI/restart smoke와 1k/5k/10k topology scale profile 3이 통과했다. source fingerprint `50773918e276b122876e988a26f8cca0325bc7869f3189df30997cb428d69150`와 app fingerprint `0e9e90ea00a45559a7a2bcb73203688ff6605bd66c612b38081ea098001b02f0`가 evidence에 결합되어 있다. 같은 release 앱에서 pointer, keyboard, drag pin, custom-only context menu, 설정, resize/route와 Global/Local preference 재시작 복원도 직접 승인했다.
 
-현재 로컬 `.tasks`에는 이전 phase archive만 있고 활성 `.tasks/plan.md`는 없다. phase archive가 존재하더라도 새 source fingerprint의 테스트 결과와 사용자가 확인 가능한 앱 동작을 대체하지 않는다. Windows/Linux는 `deferred_future`이며 Web/iOS/Android, 서버 호스팅, SaaS, 멀티 사용자 기능은 현재 완료 범위가 아니다.
+phase archive가 존재하더라도 새 source fingerprint의 테스트 결과와 사용자가 확인 가능한 앱 동작을 대체하지 않는다. Windows/Linux는 `deferred_future`이며 Web/iOS/Android, 서버 호스팅, SaaS, 멀티 사용자 기능은 현재 완료 범위가 아니다.
 
 최종 제품은 사용자가 다음 문장으로 이해할 수 있어야 한다.
 
@@ -210,7 +231,7 @@ Sponzey Cabinet은 AI agent, LLM, 자동화 도구, 업무 SaaS가 쉽게 읽고
 
 - 첫 실행 경험: 설치 후 앱을 열면 별도 서버 주소, DB 정보, tenant, organization, administrator 설정 없이 바로 개인 workspace를 만들 수 있어야 한다.
 - 홈 화면: 최근 문서, 즐겨찾기, 태그, 미완료 작업, 최근 변경, 빠른 검색, AI 질의 진입점을 한 화면에서 제공한다.
-- 문서 작성 화면: 기본 화면은 WYSIWYG/Live Preview 편집을 제공하고, Markdown source가 필요한 사용자는 `원문 편집` modal에서 CodeMirror 기반 plain text editor를 사용한다. 두 editor는 같은 canonical Markdown body를 공유해야 한다.
+- 문서 작성 화면: 기본 화면은 Crepe-backed Milkdown 기반 WYSIWYG/Live Preview 단일 문서 surface를 제공하고, Markdown source가 필요한 사용자는 `원문 편집` modal에서 CodeMirror 기반 plain text editor를 사용한다. Crepe/Milkdown surface와 CodeMirror source modal은 같은 canonical Markdown body를 공유해야 한다.
 - 제목 편집 경험: 사용자는 별도 제목 입력란을 사용하지 않고 문서 첫 줄을 편집한다. 저장 뒤 파생된 제목은 편집 화면, Home, 문서 탐색, 검색, Graph, Canvas, 첨부 연결 문서에서 일관되게 표시되어야 한다.
 - 좌측 사이드바 경험: route 전환은 좌측 하단 문서 목록의 의미를 바꾸지 않는다. 이 영역은 최근 문서 바로가기이며, Search route의 결과 목록, Graph의 중심 문서, Canvas의 선택 노드, Assets의 선택 첨부에 따라 바뀌면 안 된다.
 - Document 메뉴 경험: Home에서 문서를 선택해 편집한 뒤 다른 메뉴로 갔다가 Document를 누르면 마지막 작업 문서를 다시 보여준다. 사용자가 명시적으로 검색을 선택하거나 상단 검색을 실행할 때만 검색 결과 화면으로 이동한다.
@@ -230,16 +251,17 @@ Sponzey Cabinet은 AI agent, LLM, 자동화 도구, 업무 SaaS가 쉽게 읽고
 
 ## 기술 스택과 아키텍처 목표
 
-Sponzey Cabinet은 Rust, React, CodeMirror, Tauri를 중심 기술로 사용한다.
+Sponzey Cabinet은 Rust, React, Milkdown, CodeMirror, Tauri를 중심 기술로 사용한다.
 
 - Rust: 도메인 모델, 유스케이스, 내부 버전 관리, 문서 파서, 링크/그래프 처리, 첨부 파일 처리, 로컬 검색 인덱싱, 권한 정책, 상태머신, 로컬 앱 runtime의 기준 언어다. 서버 API와 협업 backend는 차후 목표를 위한 확장 지점으로만 설계한다.
 - React: 현재 데스크톱 앱 UI의 기준 계층이며, 차후 Web과 mobile WebView UI까지 공유할 수 있는 공통 UI 계층이다.
-- CodeMirror: Markdown/MDX 문서 편집기의 기준 editor engine이다. CodeMirror는 편집 UI로 사용하고, 문서 모델과 도메인 규칙의 소유자가 되어서는 안 된다.
+- Milkdown/Crepe: 기본 문서 작성/보기 surface의 기준 editor engine이다. Crepe는 Milkdown playground-like authoring UI를 제공하는 desktop presentation adapter runtime으로 사용한다. Milkdown/Crepe는 desktop presentation adapter 안에서만 Markdown source를 입력/출력하며, ProseMirror/Milkdown internal state를 저장 canonical로 삼지 않는다.
+- CodeMirror: `원문 편집` modal의 plain text Markdown source editor engine이다. CodeMirror는 raw source editing UI로 사용하고, 문서 모델과 도메인 규칙의 소유자가 되어서는 안 된다.
 - Tauri: 현재 macOS 데스크톱 앱의 shell과 platform adapter 계층이며 Windows/Linux 확장의 공통 기반이다. Windows/Linux native 인증과 iOS/Android Tauri mobile은 차후 목표다. Tauri는 core domain이 아니라 파일시스템, 보안 저장소, 알림, OS 통합, local process lifecycle을 연결하는 경계 계층이어야 한다.
 
 핵심 아키텍처 원칙은 다음과 같다.
 
-- Web과 앱은 같은 React/CodeMirror UI 패키지를 공유할 수 있게 설계한다.
+- Web과 앱은 같은 React UI 모델과 Markdown editor boundary를 공유할 수 있게 설계한다. 현재 문서 기본 surface는 Milkdown이고, CodeMirror는 원문 편집 modal 전용이다.
 - 현재 기본 제품은 Tauri 데스크톱 앱이며, 로컬 workspace에서는 Rust core를 in-process로 호출한다.
 - Web은 현재 단계에서 로컬 UI 재사용, development preview, future server client를 위한 UI 계층으로 취급한다. Rust server API를 통한 원격 workspace 접근은 차후 목표다.
 - iOS/Android 앱은 차후 목표다. 현재는 같은 domain/usecase/client-core 계약을 재사용할 수 있도록 capability model만 고려한다.
@@ -254,14 +276,16 @@ Sponzey Cabinet은 Rust, React, CodeMirror, Tauri를 중심 기술로 사용한�
 apps/
   web/
     React app
-    CodeMirror editor
+    Milkdown document surface
+    CodeMirror source editor
     browser API adapter
     future SaaS/self-host server connector
 
   desktop/
     Tauri shell
     React app
-    CodeMirror editor
+    Milkdown document surface
+    CodeMirror source editor
     local workspace adapter
     future remote workspace adapter
     platform filesystem adapter
@@ -271,7 +295,8 @@ apps/
   mobile/
     Tauri mobile shell
     React app
-    CodeMirror editor
+    Milkdown document surface
+    CodeMirror source editor
     future remote workspace adapter
     platform secure storage adapter
     platform push notification adapter
@@ -290,7 +315,9 @@ packages/
     review workflow UI
 
   editor/
-    CodeMirror configuration
+    Markdown editor boundary contracts
+    Milkdown desktop presentation adapter contract
+    CodeMirror source modal configuration
     Markdown/MDX extensions
     wikilink extension
     attachment reference extension
@@ -554,7 +581,7 @@ ReplayingLocalChanges -> Synced
 
 ```text
 Tauri desktop app
-  React + CodeMirror UI
+  React + Milkdown + CodeMirror UI
   Rust core in-process
   local metadata store
   local internal version store
@@ -640,7 +667,7 @@ Web / Tauri desktop / mobile clients
 - 차후 native 인증: Windows 데스크톱 클라이언트
 - 차후 native 인증: Linux 데스크톱 클라이언트
 - 현재 목표: 데스크톱 설치형 로컬 workspace
-- 현재 목표: 데스크톱 앱 내부에서 공유 가능한 React/CodeMirror UI
+- 현재 목표: 데스크톱 앱 내부에서 공유 가능한 React UI model, Milkdown document surface와 CodeMirror source modal boundary
 - 차후 목표: Web 클라이언트
 - 차후 목표: iOS 모바일 클라이언트
 - 차후 목표: Android 모바일 클라이언트
@@ -657,10 +684,10 @@ Web / Tauri desktop / mobile clients
 - 빠른 Markdown 기반 편집
 - 문서 첫 번째 줄을 제목으로 사용하는 단일 제목 규칙. Markdown heading marker는 표시 제목에서 제거하고 빈 첫 줄은 `제목 없는 문서`로 처리한다.
 - 별도 제목 입력 없이 본문 저장과 복원 결과를 기준으로 모든 화면의 문서 제목을 갱신한다.
-- 현재 구현: React 기반 WYSIWYG/Live Preview 기본 편집 화면과 CodeMirror 기반 `원문 편집` modal을 제공한다.
-- WYSIWYG 구현 기준: 제목/문단, 체크리스트, 표 셀은 기본 화면에서 직접 수정한다. Wikilink, Markdown link, 첨부 참조는 안전한 chip으로 표시하고, code block, blockquote/callout, unsupported Markdown block은 원문 marker를 일반 화면에 노출하지 않은 채 `원문에서 편집` fallback을 제공한다.
-- 저장 기준: WYSIWYG는 별도 문서 모델이 아니며 canonical 저장 형식은 Markdown source다. WYSIWYG patch와 plain text source edit는 같은 body state에 수렴하고, stale patch는 body를 변경하지 않고 원문 편집 fallback으로 이어진다.
-- 구현 경계: WYSIWYG/Live Preview 기능은 editor presentation adapter, React UI boundary와 CodeMirror source modal 경계에서 처리하며 domain/usecase에는 UI 렌더링 규칙을 넣지 않는다.
+- 현재 구현: Crepe-backed Milkdown WYSIWYG/Live Preview 단일 문서 surface와 CodeMirror 기반 `원문 편집` modal을 제공한다.
+- Milkdown/Crepe 구현 기준: 기본 화면은 Crepe-backed Milkdown runtime을 mount해 문서를 읽고 수정한다. Wikilink, Markdown link, 첨부 참조는 안전한 chip으로 표시하고, code block, blockquote/callout, unsupported Markdown block은 원문 marker를 일반 화면에 노출하지 않은 채 `원문에서 편집` fallback을 제공한다.
+- 저장 기준: Milkdown/Crepe는 별도 문서 모델이 아니며 canonical 저장 형식은 Markdown source다. Crepe command/export와 plain text source edit는 같은 body state에 수렴하고, export 실패는 저장 성공으로 표시하지 않고 원문 편집 recovery로 이어진다.
+- 구현 경계: Milkdown/Crepe WYSIWYG/Live Preview 기능은 desktop editor presentation adapter, React UI boundary와 CodeMirror source modal 경계에서 처리하며 domain/usecase에는 UI 렌더링 규칙이나 ProseMirror/Milkdown type을 넣지 않는다.
 - Slash command 기반 블록 삽입
 - 코드 블록, 표, 콜아웃, 체크리스트, 수식, Mermaid/PlantUML/diagrams.net류 다이어그램
 - 문서 템플릿, 스니펫, 반복 가능한 섹션
@@ -946,7 +973,7 @@ Sponzey Cabinet은 "닫힌 위키"가 아니라 다른 시스템과 연결되는
 - 단일 사용자
 - macOS 데스크톱 클라이언트
 - Windows/Linux desktop adapter 호환성 유지. native package와 release certification은 차후 목표다.
-- React/CodeMirror 기반 모던 데스크톱 UI
+- React, Milkdown, CodeMirror 기반 모던 데스크톱 UI
 - Web 기반 local preview UI 또는 앱 내부 UI 재사용
 - 로컬 문서 저장소
 - 자동 변경 이력과 복원

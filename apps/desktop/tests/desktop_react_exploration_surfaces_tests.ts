@@ -176,6 +176,7 @@ test("knowledge graph renders the Penpot 20260721 topology with workspace data",
   assert.match(html, /data-graph-camera-zoom="100"/);
   assert.match(html, /data-topology-renderer-host="accelerated"/);
   assert.match(html, /data-topology-semantic-list="available"/);
+  assert.doesNotMatch(html, /class="graph-grid"/);
   assert.doesNotMatch(html, /class="graph-edges"/);
   assert.match(html, /data-action="graph-zoom-in"/);
   assert.match(html, /data-action="graph-zoom-out"/);
@@ -189,9 +190,46 @@ test("knowledge graph renders the Penpot 20260721 topology with workspace data",
   assert.match(html, /data-action="graph-zoom-in"[^>]*disabled/);
   assert.match(html, /data-action="graph-pause-layout"[^>]*disabled/);
   assert.doesNotMatch(html, /data-action="(?:open-settings|toggle-theme|open-ai)"/);
-  assert.match(html, />로컬</);
-  assert.match(html, />전체</);
+  assert.match(html, />전체 문서</);
+  assert.doesNotMatch(html, /data-action="graph-scope-local"/);
+  assert.doesNotMatch(html, /data-action="graph-scope-global"/);
   assert.doesNotMatch(html, /title="전역 그래프는 아직 지원되지 않습니다"/);
+});
+
+test("knowledge graph global route renders every document node even when documents have no links", () => {
+  const html = renderToStaticMarkup(createDesktopKnowledgeGraphElement(model, {
+    state: "Ready",
+    workspaceId: "workspace-1",
+    generation: 1,
+    selectedNodeId: "doc-1",
+    query: {
+      scope: "global",
+      depth: 1,
+      direction: "both",
+      includeUnresolved: true,
+      includeAssets: false,
+      nodeLimit: 120,
+      edgeLimit: 240,
+    },
+    graph: {
+      status: "clean",
+      nodes: [
+        { id: "doc-1", kind: "document", label: "첫번째 문서", breadcrumbLabel: "문서", availability: "available", canNavigate: true },
+        { id: "doc-2", kind: "document", label: "두번째 문서", breadcrumbLabel: "문서", availability: "available", canNavigate: true },
+        { id: "doc-3", kind: "document", label: "세번째 문서", breadcrumbLabel: "문서", availability: "available", canNavigate: true },
+        { id: "doc-4", kind: "document", label: "그저 그런 문서", breadcrumbLabel: "문서", availability: "available", canNavigate: true },
+      ],
+      edges: [],
+      candidateCount: 4,
+    },
+  }, { ...callbacks, graphVisualSearch: "" }));
+
+  assert.match(html, /4 노드 · 0 연결/);
+  assert.match(html, />첫번째 문서</);
+  assert.match(html, />두번째 문서</);
+  assert.match(html, />세번째 문서</);
+  assert.match(html, />그저 그런 문서</);
+  assert.match(html, /data-topology-semantic-list="available"/);
 });
 
 test("knowledge graph consumes the controlled shared visual search", () => {
@@ -214,7 +252,7 @@ test("knowledge graph consumes the controlled shared visual search", () => {
   assert.doesNotMatch(html, />제품 개요</);
 });
 
-test("knowledge graph scope controls dispatch route mode intents", () => {
+test("knowledge graph route does not expose local document scope controls", () => {
   const modes: string[] = [];
   const element = createDesktopKnowledgeGraphElement(model, {
     state: "Ready", workspaceId: "workspace-1", generation: 1,
@@ -226,10 +264,9 @@ test("knowledge graph scope controls dispatch route mode intents", () => {
   });
   const tree = renderFunctionElement(element);
 
-  clickElement(tree, (props) => props["data-action"] === "graph-scope-local");
-  clickElement(tree, (props) => props["data-action"] === "graph-scope-global");
+  clickElement(tree, (props) => props["data-action"] === "graph-toggle-assets");
 
-  assert.deepEqual(modes, ["local", "global"]);
+  assert.deepEqual(modes, []);
 });
 
 test("knowledge graph routes attachment activation and detail action to the exact asset", () => {
@@ -399,7 +436,7 @@ test("ready knowledge graph without nodes renders one non-overlapping empty-stat
   assert.doesNotMatch(html, /선택할 노드가 없습니다/);
 });
 
-test("global knowledge graph renders pagination without local repair action", () => {
+test("global knowledge graph renders pagination without stale projection repair chrome", () => {
   const snapshot = {
     state: "Stale" as const,
     workspaceId: "workspace-1",
@@ -413,10 +450,13 @@ test("global knowledge graph renders pagination without local repair action", ()
 
   assert.match(html, /다음 관계 불러오기/);
   assert.doesNotMatch(html, /관계 다시 만들기/);
-  assert.match(html, /전체 관계 인덱스 일부가 오래되었습니다/);
+  assert.doesNotMatch(html, /전체 관계 인덱스 일부가 오래되었습니다/);
+  assert.doesNotMatch(html, /문서 관계를 갱신해야 합니다/);
+  assert.doesNotMatch(html, /data-action="reindex-graph"/);
+  assert.doesNotMatch(html, /data-action="retry-graph"/);
 });
 
-test("knowledge graph renders actionable stale, repairing, and retryable failed states", () => {
+test("knowledge graph keeps stale projection state internal and exposes only failed recovery actions", () => {
   const base = {
     workspaceId: "workspace-1",
     generation: 1,
@@ -426,8 +466,8 @@ test("knowledge graph renders actionable stale, repairing, and retryable failed 
   const repairing = renderToStaticMarkup(createDesktopKnowledgeGraphElement(model, { ...base, state: "Repairing" }, callbacks));
   const failed = renderToStaticMarkup(createDesktopKnowledgeGraphElement(model, { ...base, state: "Failed", errorCode: "projection.failed", retryable: true }, callbacks));
 
-  assert.match(stale, /data-action="reindex-graph"/);
-  assert.match(stale, /관계 다시 만들기/);
+  assert.doesNotMatch(stale, /data-action="reindex-graph"/);
+  assert.doesNotMatch(stale, /관계 다시 만들기|문서 관계를 갱신해야 합니다/);
   assert.match(repairing, /문서 관계를 다시 만드는 중입니다/);
   assert.doesNotMatch(repairing, /data-action="reindex-graph"/);
   assert.match(failed, /다시 만들기 재시도/);
@@ -463,6 +503,8 @@ test("canvas renders durable nodes, edges, revision and viewport controls withou
   assert.match(html, /Persisted memo/);
   assert.match(html, /data-edge-id="edge-1"/);
   assert.match(html, /data-canvas-node-id="document-node"/);
+  assert.match(html, /data-topology-viewer-mode="canvas"/);
+  assert.match(html, /data-topology-rendering="authored_geometry"/);
   assert.match(html, /data-canvas-target-kind="document"/);
   assert.match(html, /data-canvas-target-id="doc-secret-1"/);
   assert.match(html, />문서</);
@@ -787,6 +829,33 @@ test("canvas non-button interactions expose visible focus styles", async () => {
   assert.match(css, /\.canvas-card:focus-visible/);
   assert.match(css, /\.canvas-links path:focus-visible/);
   assert.match(css, /\.canvas-card-resize:focus-visible/);
+  assert.match(css, /\.canvas-card\.interaction-muted/);
+  assert.match(css, /\.canvas-links path\.interaction-emphasized/);
+});
+
+test("Canvas cards expose policy-backed context actions and relation matching markers", () => {
+  const html = renderToStaticMarkup(createDesktopCanvasElement(model, {
+    state: "Ready",
+    workspaceId: "workspace-1",
+    canvasId: "canvas-1",
+    generation: 1,
+    selectedNodeIds: [],
+    canvas: {
+      ...durableCanvas(),
+      nodes: [
+        { nodeId: "document-node", targetKind: "document" as const, targetId: "doc-1", displayLabel: "문서 하나", targetStatus: "available" as const, x: 80, y: 80, width: 320, height: 180 },
+        { nodeId: "memo-node", targetKind: "text" as const, targetId: "Memo", displayLabel: "메모", targetStatus: "available" as const, x: 440, y: 80, width: 320, height: 180 },
+      ],
+      edges: [{ edgeId: "edge-1", sourceNodeId: "document-node", targetNodeId: "memo-node" }],
+    },
+  }, callbacks));
+
+  assert.match(html, /data-canvas-source-node-id="document-node"/);
+  assert.match(html, /data-canvas-target-node-id="memo-node"/);
+  assert.match(html, /role="menu"[^>]*aria-label="문서 하나 작업"[^>]*hidden=""/);
+  assert.match(html, /data-action="canvas-context-select"/);
+  assert.match(html, /data-action="canvas-context-open"/);
+  assert.equal((html.match(/data-action="canvas-context-open"/g) ?? []).length, 1);
 });
 
 test("canvas arrange preview keeps its primary apply action visible", async () => {
@@ -1100,19 +1169,33 @@ test("attachments renders an explicit empty linked document state", () => {
   assert.doesNotMatch(html, /data-linked-document-id=/);
 });
 
-test("attachments renders bounded native text preview with close action", () => {
+test("attachments renders a selected image directly in the inspector", () => {
   const html = renderToStaticMarkup(createDesktopAttachmentsElement(model, {
     state: "Ready", scope: "Document", workspaceId: "workspace-1", documentId: "doc-1", generation: 1,
     selectedAssetId: "asset-1", previewState: "Ready",
-    page: { queryName: "list-document-assets", workspaceId: "workspace-1", documentId: "doc-1", assets: [{ assetId: "asset-1", label: "Note", fileName: "note.txt", mediaType: "text/plain", byteSize: 7, status: "available" }] },
-    detail: { assetId: "asset-1", fileName: "note.txt", mediaType: "text/plain", byteSize: 7, version: 1, previewCapability: "text", extractionStatus: "not_requested", referenceCount: 1, linkedDocumentIds: ["doc-1"], linkedDocuments: [{ documentId: "doc-1", title: "Cabinet 제품 지도", state: "available" }] },
-    preview: { assetId: "asset-1", capability: "text", mediaType: "text/plain", presentation: "text", content: "preview" },
+    page: { queryName: "list-document-assets", workspaceId: "workspace-1", documentId: "doc-1", assets: [{ assetId: "asset-1", label: "Diagram", fileName: "diagram.png", mediaType: "image/png", byteSize: 7, status: "available" }] },
+    detail: { assetId: "asset-1", fileName: "diagram.png", mediaType: "image/png", byteSize: 7, version: 1, previewCapability: "image", extractionStatus: "not_requested", referenceCount: 1, linkedDocumentIds: ["doc-1"], linkedDocuments: [{ documentId: "doc-1", title: "Cabinet 제품 지도", state: "available" }] },
+    preview: { assetId: "asset-1", capability: "image", mediaType: "image/png", presentation: "data_url", content: "data:image/png;base64,AA==" },
   }, { ...callbacks, onAssetSelect() {}, onAssetRetry() {}, onAssetImport() {}, onAssetWorkspace() {}, onAssetLink() {}, onAssetUnlink() {}, onAssetCancel() {}, onAssetPreview() {}, onAssetPreviewClose() {} }));
-  assert.match(html, /data-action="open-asset-preview"/);
+  assert.match(html, /data-action="refresh-asset-preview"/);
   assert.match(html, /data-asset-preview-state="Ready"/);
-  assert.match(html, /data-asset-preview-presentation="text"/);
-  assert.match(html, /data-action="close-asset-preview"/);
+  assert.match(html, /data-asset-inspector-preview="image"/);
+  assert.match(html, /<img[^>]*src="data:image\/png;base64,AA=="/);
+  assert.doesNotMatch(html, /role="dialog"|data-action="close-asset-preview"/);
   assert.doesNotMatch(html, /\/private|file:\/\//);
+});
+
+test("attachments renders a selected text preview directly in the inspector", () => {
+  const html = renderToStaticMarkup(createDesktopAttachmentsElement(model, {
+    state: "Ready", scope: "Document", workspaceId: "workspace-1", documentId: "doc-1", generation: 1,
+    selectedAssetId: "asset-1", previewState: "Ready",
+    page: { queryName: "list-document-assets", workspaceId: "workspace-1", documentId: "doc-1", assets: [{ assetId: "asset-1", label: "Notes", fileName: "notes.txt", mediaType: "text/plain", byteSize: 12, status: "available" }] },
+    detail: { assetId: "asset-1", fileName: "notes.txt", mediaType: "text/plain", byteSize: 12, version: 1, previewCapability: "text", extractionStatus: "not_requested", referenceCount: 1, linkedDocumentIds: ["doc-1"], linkedDocuments: [{ documentId: "doc-1", title: "Cabinet 제품 지도", state: "available" }] },
+    preview: { assetId: "asset-1", capability: "text", mediaType: "text/plain", presentation: "text", content: "safe preview" },
+  }, { ...callbacks, onAssetSelect() {}, onAssetRetry() {}, onAssetImport() {}, onAssetWorkspace() {}, onAssetLink() {}, onAssetUnlink() {}, onAssetCancel() {}, onAssetPreview() {}, onAssetPreviewClose() {} }));
+  assert.match(html, /data-asset-inspector-preview="text"/);
+  assert.match(html, /<pre[^>]*>safe preview<\/pre>/);
+  assert.doesNotMatch(html, /role="dialog"|data-action="close-asset-preview"/);
 });
 
 function durableCanvas(lifecycle: "draft" | "updated" | "archived" = "updated") {

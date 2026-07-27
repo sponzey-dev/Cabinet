@@ -68,6 +68,7 @@ pub mod version_preparation;
 pub mod version_publication;
 pub mod version_store;
 pub mod webhook;
+pub mod workspace_graph_snapshot;
 pub mod workspace_home;
 pub mod workspace_repository;
 
