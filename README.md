@@ -6,7 +6,7 @@ Sponzey Cabinet은 개인 사용자가 자신의 PC에 설치해 문서, 파일,
 
 현재 구현 기준은 `personal_local_macos_desktop`이다. 데스크톱 UI는 Home, Document, Graph, Canvas, Assets, Backup route를 하나의 workspace shell 안에서 전환한다. 좌측 하단 문서 바로가기는 route별 검색 결과나 현재 화면에 따라 바뀌지 않고, root에서 계산한 최근 문서 목록을 모든 route가 공유한다. 사용자가 Home에서 문서를 열었다가 다른 메뉴로 이동한 뒤 Document 메뉴로 돌아오면 검색 화면으로 점프하지 않고 마지막 작업 문서를 우선 유지해야 한다.
 
-현재 [계획](.tasks/plan.md)은 macOS 로컬 앱의 문서·첨부 무손실 기능 한 묶음(공유 첨부→버전 복원→백업/복구)을 검증·보완한다. 이전 문서 통일·RC 계획과 기록은 `.tasks/phase013/`에 보관했다. 2026-09-30 task027 로컬 unsigned artifact는 packaged initial/restart/REST, Quick Capture→Inbox/Home recent 재시작 readback과 1k/5k/10k topology·선택 성능 gate를 통과했지만 이번 무손실 통합 시나리오나 제품 전체 기능의 완료 근거는 아니다. REST smoke는 합성 fixture와 in-memory credential만 사용해 실제 Keychain 계정은 인증하지 않았다. 다른 컴퓨터 검증은 사용자 요청으로 유예, MCP 제외 전체 workspace aggregate는 미실행이다. DOC-09 Git-engine RC 범위 결정도 별도로 남아 있다([artifact별 근거](MVP_RELEASE.md)). 요구 상태는 [PROJECT](PROJECT.md)를 따른다.
+현재 [계획](.tasks/plan.md)은 macOS 로컬 앱의 문서·첨부 무손실 기능 한 묶음(공유 첨부→버전 복원→백업/복구)을 다뤘다. 이전 문서 통일·RC 계획과 기록은 `.tasks/phase013/`에 보관했다. 2026-09-30 task003 synthetic 통합 및 동일 receipt packaged probe는 두 문서가 공유한 asset의 한쪽 연결 해제→버전 복원→workspace backup/restore→별도 process 재시작 뒤 current/history, bytes·metadata·association, Canvas/Graph readback을 통과했다. task027의 packaged initial/restart/REST, Quick Capture→Home recent·topology·P1은 별도 역사적 증거다. 이번 수직 흐름의 통과는 제품 전체 기능 완료가 아니다. REST는 합성 fixture와 in-memory credential만 사용해 실제 Keychain 계정은 인증하지 않았다. 다른 컴퓨터 검증은 사용자 요청으로 유예, MCP 제외 전체 workspace aggregate는 미실행이다. DOC-09 Git-engine RC 범위 결정도 별도로 남아 있다([artifact별 근거](MVP_RELEASE.md)). 요구 상태는 [PROJECT](PROJECT.md)를 따른다.
 
 ## P0 Foundation and P1 Direction
 
@@ -60,7 +60,7 @@ scripts/run_desktop_app.sh
 - `scripts/build_desktop_assets.mjs`, `scripts/desktop_asset_builder.mjs`: 데스크톱 앱 실행 전 React/desktop asset 생성
 - `scripts/run_web_app.mjs`: 개발용 web preview. 제품 릴리스 범위가 아니다.
 - `scripts/build_unsigned_macos_release.mjs`: project-local Tauri의 fresh arm64 app/DMG 빌드와 read-only DMG identity 확인. `--receipt-file <새 JSON 경로>`는 검증된 digest receipt를 기록한다.
-- `scripts/probe_unsigned_macos_package.mjs`: `--receipt <JSON 절대 경로> --app <.app 절대 경로> --dmg <.dmg 절대 경로>`로 기존 artifact의 UI initial/같은 profile restart/REST smoke를 재빌드 없이 확인한다.
+- `scripts/probe_unsigned_macos_package.mjs`: `--receipt <JSON 절대 경로> --app <.app 절대 경로> --dmg <.dmg 절대 경로>`로 기존 artifact의 UI initial/restart, 보존 시나리오 initial/restart, 별도 REST smoke와 identity를 재빌드 없이 확인한다.
 - `scripts/run_unsigned_macos_rest_package_smoke.sh`: 현재는 매번 fresh build 뒤 REST를 검사한다. 기존 app 재사용 명령이 아니다.
 - `scripts/third_party_notice_builder.mjs`: package 자체 원문과 `scripts/license-sources/manifest.json`의 package/version 고정 upstream 원문·표준 본문을 검증해 bundle notice 생성. 텍스트 출처·digest·npm identity/Cargo revision이 불일치하면 생성을 거부한다. 빌드 중 외부 조회는 없다.
 

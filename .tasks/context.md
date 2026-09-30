@@ -1,9 +1,9 @@
 # 개발 루프 컨텍스트
-Plan-SHA256: 3547a3bad36d67843ca2a1385264d8b38d308dcb892a150f44652f2acd13dfd0
-Agents-SHA256: 7a54a829bf9e96f2e548f2d047787fad4e0f376667e2ef2a85d363b5c24d0041
+Plan-SHA256: 05f0e1351ea89f2713bae6b0c1fa3da4ae3b3dd1e63cd4c4c3034e7cf6b89f06
+Agents-SHA256: b95fcaefb1d3d473881fa8eef1319c075e1acc019ef9167c9aec59459bcdbacd
 목표: macOS 로컬 앱에서 공유 첨부·문서 복원·백업/복구 후 Markdown, 이력, asset 원본과 association이 일치하도록 보장한다.
-현재 단계: Phase 5 — 로컬 앱 통합 증거와 문서 동기화
-다음 우선순위: synthetic end-to-end test가 보존 계약을 통과했으므로 fresh unsigned packaged app, 동일 source/app receipt와 release/serial p95 gate를 검증하고 주요 상태 문서를 실제 결과와 동기화한다.
+현재 단계: 완료 — Phase 1–5와 scoped Definition of Done 충족 (2026-09-30)
+다음 우선순위: 없음. 더 넓은 미완료 요구나 유예 범위를 진행하려면 별도 사용자 승인 계획을 만든다.
 인수 기준:
 - 두 문서가 공유하는 asset의 import/link/unlink와 refcount 원본 보존을 확인한다.
 - preview version guard, append/current 전환, restore 재시작 보상과 idempotent 재시도를 확인한다.

@@ -49,7 +49,7 @@
 - 실행 스크립트: `scripts/run_desktop_app.sh`를 데스크톱 개발 앱 구동 entry로 유지함
 - 표준 JS 검증: `node --experimental-strip-types --test --test-concurrency=1 apps/desktop/tests/*.ts`
 - 표준 Rust 검증: `cargo test --workspace --locked --offline`
-- 최신 검증 상태: [MVP_RELEASE](MVP_RELEASE.md)의 artifact별 evidence를 따른다. task027 로컬 package·선택 성능 gate는 통과했으나 새 무손실 기능 시나리오는 미검증이고 MCP 제외 전체 workspace aggregate·clean-machine GUI도 미완료다. 과거 수치를 현재 source의 새 결과로 승격하지 않는다.
+- 최신 검증 상태: [MVP_RELEASE](MVP_RELEASE.md)의 artifact별 evidence를 따른다. task003 synthetic shared-asset→unlink→version restore→workspace backup/restore→process-restart readback과 동일 receipt packaged probe, 영향 Rust/Tauri 회귀, 직렬 p95 gate가 통과했다. 이는 이번 데이터 보존 수직 흐름의 완료만 뜻한다. MCP 제외 전체 workspace aggregate·clean-machine GUI·사람 승인과 DOC-09 결정은 미완료/유예다. task027은 별도 역사적 package·Quick Capture 기준선으로 유지한다.
 - 현재 UI 기준: Home, Document, Graph, Canvas, Assets, Backup route가 공통 shell을 공유하고, 좌측 하단 문서 바로가기는 route 전환으로 바뀌지 않아야 함
 - 현재 문서 기준: 제목은 Markdown 첫 줄에서 파생하고, 내부 ID와 문서 파일명은 일반 UI에 노출하지 않아야 함
 - 현재 editor 기준: Crepe-backed Milkdown WYSIWYG/Live Preview 단일 surface가 기본 문서 화면이고, CodeMirror는 명시적 `원문 편집` modal에서만 raw Markdown source editor로 사용한다. 저장 canonical form은 Markdown source이며 Milkdown/ProseMirror 내부 상태를 저장하지 않는다.

@@ -1,5 +1,7 @@
 # macOS 로컬 문서·첨부 무손실 기능 완결 계획
 
+Status: Complete (2026-09-30; this data-preservation objective only)
+
 ## 1. Goal and Scope
 
 macOS 개인용 로컬 앱에서 **한 asset을 두 문서가 공유하는 상태**로 첨부 연결·해제, 문서 버전 복원, workspace 백업·복원을 거쳐도 Markdown current/history, 첨부 association과 원본 bytes가 손실·중복·유령 완료 없이 일치하게 한다. 이것은 남은 기능 전체나 최종 RC 승인 계획이 아니라 데이터 보존에 관한 한 개의 수직 기능 목표다.
@@ -89,5 +91,5 @@ macOS 개인용 로컬 앱에서 **한 asset을 두 문서가 공유하는 상�
 
 ## 8. Next Actions
 
-1. Phase 1의 공유 asset→restore→backup fixture와 실패 지점을 기존 usecase/adapter/native tests에 매핑하고 미검증 행의 RED test부터 시작한다.
-2. 결과가 기존 기능으로 이미 충족된 항목은 코드 변경 없이 증거로 닫고, 실제 결함만 Phase 2→4 순서로 수정한다. Phase 5에서 새 local package receipt와 요구 상태를 갱신한다.
+1. Phase 1–5와 Definition of Done은 2026-09-30에 이 좁은 목표 범위에서 완료했다. 이 목표 안에 남은 구현 작업은 없다.
+2. 더 넓은 PROJECT 미완료 요구, clean-machine/사람 GUI 승인, MCP 제외 workspace aggregate, DOC-09는 유예 또는 미결정 상태로 분리한다. 해당 범위를 확장하기 전 새 계획을 작성한다.
