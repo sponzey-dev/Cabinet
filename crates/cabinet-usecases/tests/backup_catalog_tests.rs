@@ -32,7 +32,10 @@ fn bounded_catalog_returns_safe_newest_first_summaries_and_cursor() {
     assert_eq!(output.records().len(), 2);
     assert_eq!(output.records()[0].package_id(), "backup-new");
     assert_eq!(output.records()[0].created_at_epoch_ms(), Some(300));
-    assert_eq!(output.records()[0].summary().entry_count(), 8);
+    assert_eq!(
+        output.records()[0].summary().entry_count(),
+        BackupDataClass::ALL.len()
+    );
     assert_eq!(output.next_cursor(), Some("cursor-next"));
     assert!(!format!("{output:?}").contains("aaaaaaaaaaaaaaaa"));
 }

@@ -80,6 +80,73 @@ impl LocalCurrentDocumentRevisionProjectionWriter {
             Err(_) => Err(CurrentDocumentRevisionProjectionError::StorageUnavailable),
         }
     }
+
+    pub(crate) fn current_identity_storage_unavailable(
+        &self,
+        workspace_id: &WorkspaceId,
+        document_id: &DocumentId,
+    ) -> bool {
+        matches!(
+            self.load_identity(workspace_id, document_id),
+            Err(CurrentDocumentRevisionProjectionError::StorageUnavailable)
+        )
+    }
+
+    /// Replaces only a failed restore's current projection with its durable previous version.
+    /// The caller performs the final candidate-to-previous pointer CAS after all readbacks.
+    pub(crate) fn restore_previous_after_failed_revision(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        failed_version: &VersionId,
+        failed_revision: DocumentRevisionNumber,
+        previous: CurrentDocumentRevisionProjection,
+    ) -> Result<CurrentDocumentRevisionProjectionOutcome, CurrentDocumentRevisionProjectionError>
+    {
+        let document_id = previous.record().document_id().clone();
+        self.ensure_authoritative_version(workspace_id, &document_id, failed_version)?;
+        if previous.revision_number() >= failed_revision {
+            return Err(CurrentDocumentRevisionProjectionError::RevisionConflict);
+        }
+        if let Some(stored) = self.load_identity(workspace_id, &document_id)? {
+            let is_failed =
+                stored.version_id == *failed_version && stored.revision_number == failed_revision;
+            let is_previous = stored.version_id == *previous.version_id()
+                && stored.revision_number == previous.revision_number();
+            if !is_failed && !is_previous {
+                return Err(CurrentDocumentRevisionProjectionError::RevisionConflict);
+            }
+        }
+        let existing = self
+            .documents
+            .get_current_by_id(workspace_id, &document_id)
+            .map_err(map_document_error)?;
+        let previous = preserve_document_creation_time(previous, existing.as_ref())?;
+        self.ensure_authoritative_version(workspace_id, &document_id, failed_version)?;
+        let identity = StoredProjectionIdentity {
+            version_id: previous.version_id().clone(),
+            revision_number: previous.revision_number(),
+        };
+        let record = previous.into_record();
+        self.documents
+            .put_current(workspace_id, record.clone())
+            .map_err(map_document_error)?;
+        write_text_atomically(
+            &self.identity_path(workspace_id, &document_id),
+            encode_identity(&identity),
+        )
+        .map_err(|_| CurrentDocumentRevisionProjectionError::StorageUnavailable)?;
+        if self
+            .documents
+            .get_current_by_id(workspace_id, &document_id)
+            .map_err(map_document_error)?
+            .as_ref()
+            != Some(&record)
+            || self.load_identity(workspace_id, &document_id)?.as_ref() != Some(&identity)
+        {
+            return Err(CurrentDocumentRevisionProjectionError::CorruptedProjection);
+        }
+        Ok(CurrentDocumentRevisionProjectionOutcome::Applied)
+    }
 }
 
 impl CurrentDocumentRevisionProjectionWriter for LocalCurrentDocumentRevisionProjectionWriter {

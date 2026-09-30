@@ -1,9 +1,25 @@
 # Sponzey Cabinet 프로젝트 최종 목표
 
 작성일: 2026-06-22  
-최종 갱신일: 2026-07-23
+최종 갱신일: 2026-09-30
 프로젝트명: Sponzey Cabinet  
-문서 성격: 제품의 최종 목표와 사용자에게 제시할 기능 범위 정의. 실행 계획, 일정, 단계별 로드맵은 포함하지 않는다.
+문서 성격: 제품 목표·기능 계약과 요구사항별 구현/검증 상태. 실행 순서와 검증 결과 전문은 소유 문서를 참조한다.
+
+## 문서 역할과 상태 해석
+
+| 문서 | 소유하는 내용 |
+| --- | --- |
+| [AGENTS.md](AGENTS.md) | 강제 개발·아키텍처·보안·검증 규칙 |
+| PROJECT.md | 장기 제품 목표, 현재 출시 범위와 요구사항별 구현/검증 상태 |
+| [MVP_RELEASE.md](MVP_RELEASE.md) | 설치·실행·릴리스 gate, source/app/DMG별 검증 근거와 남은 승인 |
+| [README.md](README.md) | 사용자/개발자 진입 안내, 소유 문서와 실행 명령 링크 |
+| [ROADMAP.md](ROADMAP.md), [SCHEDULE.md](SCHEDULE.md) | 단계별 산출물·의존 순서·유예 범위; 실제 작업 순서는 활성 `.tasks/plan.md` |
+| [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md), [NATIVE-DEPENDENCY-GATE.md](NATIVE-DEPENDENCY-GATE.md) | 승인된 기술·native dependency 결정과 적용 범위 |
+| [RESEARCH.md](RESEARCH.md), [MD-RESEARCH.md](MD-RESEARCH.md) | 당시 조사·후보 비교; 과거 시점의 검증 수치는 현재 릴리스 인증이 아님 |
+| [LICENSE](LICENSE), [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) | 배포 라이선스와 별도 서면 상용 허가 경계; 현황 정리로 조건을 변경하지 않음 |
+| 각 `source.md` | source/test/tool의 책임·경계·진입점 탐색 인덱스; 실제 계약은 code/test/schema로 확인 |
+
+현재 사용자 결정과 AGENTS를 우선하고, 목표는 PROJECT, 계약은 승인된 ADR/schema, 현황은 실제 코드와 해당 source/artifact의 증거로 판단한다. 구현 상태(완료/부분/미구현/미확인), 검증 상태(통과/실패/미실행/환경 대기), 출시 범위(현재/유예/제외)는 별개다. 상위 문서라도 오래된 완료 주장을 최신 사실로 승격하지 않는다. 작업·검증 이력은 `.tasks/phaseNNN`에 보존하며 실행 cache나 과거 통과를 현재 완료로 복사하지 않는다. dependency·generated/build output과 로컬 앱의 사용자 문서는 이 문서 체계의 편집 대상이 아니다.
 
 ## 제품 정의
 
@@ -12,12 +28,14 @@ Sponzey Cabinet은 Outline, Notion, Obsidian, AFFiNE, Confluence, Document360, G
 현재 제품 목표는 다음과 같이 고정한다.
 
 - 현재 최종 목표: 개인 사용자의 개인 PC에 설치되는 단일 사용자 지식 관리 앱이다.
-- 현재 개발 범위: 로컬 문서 저장소, 로컬 검색, 내부 버전 관리, 첨부 파일 관리, 문서 관계 그래프, AI 연동, 외부 도구 연동, 백업/복원, import/export, 모던한 개인용 UI/UX를 제공한다.
+- 현재 RC 범위: 로컬 문서·검색·이력·첨부·Graph/Canvas·백업/복원·Quick Capture/Inbox·opt-in REST read/search와 설치 검증이다. AI/provider·신규 connector·plugin·광범위 import/export는 개인용 최종 목표로 유지하되 이번 RC 개발/인증 범위는 아니다.
 - 현재 제외 범위: 멀티 사용자, 서버 호스팅, 개인 호스팅 구축, SaaS, 멀티테넌트, 조직/워크스페이스 운영, 과금, 관리자 콘솔, 실시간 공동 편집, SSO/SCIM, 엔터프라이즈 감사 기능은 사용자의 명시적 요구가 있기 전까지 개발하지 않는다.
 - 설계 기준: 서버 호스팅과 SaaS로 확장할 수 있는 Clean Architecture, 포트/어댑터 경계, 권한/동기화/이벤트 모델을 고려하되, 이를 현재 기능 범위로 구현하지 않는다.
-- 사용자 경험 기준: 서버형 제품의 복잡한 관리 화면을 전면에 드러내지 않고, 개인 사용자가 설치 후 즉시 문서를 만들고, 찾고, 연결하고, 복원하고, AI로 질의할 수 있는 간결하고 모던한 로컬 앱 경험을 제공한다.
+- 사용자 경험 기준: 서버형 관리 화면 없이 문서를 만들고, 찾고, 연결하고, 복원하는 로컬 앱을 제공한다. AI 질의는 장기 목표이며 현재 기본 화면의 완료 기능으로 주장하지 않는다.
 
 멀티 사용자, 서버 호스팅, SaaS 형태는 차후 목표다. 이 차후 목표는 현재 아키텍처가 막지 않아야 할 확장 방향일 뿐이며, 사용자의 명시적 요구가 있기 전까지 개발 계획, task, release gate, 기본 UI에 포함하지 않는다.
+
+2026-08-16의 shared knowledge·REST/MCP 계획 승인은 공통 계약의 역사적 근거다. P0 계약, P1 FTS5, P2 Quick Capture/Inbox, personal-local REST에는 구현과 과거 검증 기록이 있다. 2026-09-30에는 macOS personal-local 앱의 최신 unsigned artifact에서 initial/restart/REST와 Quick Capture→Inbox durable workflow를 로컬 검증했다. 이는 clean-machine 설치, 사람 GUI 승인 또는 제품 전체 요구 완료를 뜻하지 않는다. MCP·shared/remote·production identity·write API·SaaS·협업 UI는 유예한다.
 
 Sponzey Cabinet의 플랫폼 목표는 현재 검증 범위와 차후 목표를 분리한다.
 
@@ -85,7 +103,7 @@ Sponzey Cabinet의 플랫폼 목표는 현재 검증 범위와 차후 목표를 
 
 ## 현재 구현 기준선
 
-현재 제품 기준선은 `personal_local_macos_desktop`이다. 이 기준선은 프로젝트 전체 장기 목표의 완료가 아니라, 개인 사용자가 실제로 확인할 수 있는 로컬 데스크톱 제품 범위의 구현 기준선을 뜻한다. 이전 phase archive와 task checkbox는 참고 자료일 뿐이며, 새 릴리스 판정에서는 현재 source fingerprint에서 재실행한 테스트와 실제 앱 동작을 완료 증거로 사용한다. 현재 `.tasks/plan.md`는 Obsidian형 공통 Graph/node viewer, 시간순 보기, 대규모 성능과 packaged macOS 검증의 구현 상태를 기록한다. 새 개발 목표가 생기면 완료된 plan을 phase archive로 이동한 뒤 다음 활성 plan을 작성한다.
+현재 제품 기준선은 `personal_local_macos_desktop`이며 아래 내용은 구현 계약이지 제품 전체 기능의 통과 선언이 아니다. 활성 계획은 문서·첨부 무손실 기능(공유 첨부→버전 복원→백업/복구) 한 묶음에 한정한다. 이전 문서 통일·RC 계획은 `.tasks/phase013/`에 보관했다. 2026-09-30 task027 로컬 unsigned artifact의 packaged initial/restart/REST, Quick Capture→Inbox/Home recent·동일 문서 readback과 topology·선택 성능 통과는 이전 범위의 근거이며 새 무손실 통합 시나리오의 완료 근거가 아니다. 다른 컴퓨터 검증은 사용자 요청으로 유예했다. 상세 artifact 결과는 [MVP_RELEASE.md](MVP_RELEASE.md), task와 receipt는 `.tasks/phase013/task027.md`와 `.tasks/phase013/task027-final-local-ui-recent-receipt.json`을 따른다.
 
 - Crepe-backed Milkdown WYSIWYG/Live Preview 단일 문서 surface에서 새 문서 작성, 현재 문서 저장, `Cmd+S`, 기본 Markdown 서식 명령, 안전한 링크/첨부 참조 표시, CodeMirror 기반 `원문 편집` modal, 문서 첨부, 이력 조회, 버전 비교와 preview 기반 복원을 제공한다. 저장 canonical form은 계속 Markdown source다.
 - Home의 `내 지식 지도`는 전역 current Graph의 authoritative 결과에서 최대 6개 항목을 결정적으로 요약하고 Global/Local과 같은 topology presenter, renderer와 keyboard/activation 계약을 사용한다. Home에는 Graph 설정과 카메라·자동 배치 제어를 중복 노출하지 않으며 `전체 화면`에서 전역 Graph로 이동한다.
@@ -110,17 +128,56 @@ Sponzey Cabinet의 플랫폼 목표는 현재 검증 범위와 차후 목표를 
 - 첨부 파일은 문서에서 연결할 수 있고 platform picker, staging, content-addressed object store, metadata와 document association으로 분리 관리하며, 허용된 형식과 크기 범위에서 native preview를 제공한다. 연결 해제는 다른 참조가 남은 asset 원본을 삭제하지 않는다.
 - backup/export/restore는 문서 current/history뿐 아니라 Canvas와 Asset metadata/object를 포함하고, 복원 뒤 durable readback과 reopen으로 결과를 확인한다.
 - Graph, Canvas, Asset, projection 손상과 중단 상태는 빈 화면이나 성공 상태로 숨기지 않고 안정적인 error code와 recovery action으로 전달한다.
-- 현재 문서, 이력, 검색, 링크, Graph, Canvas viewport, Asset metadata 조회는 표준 fixture의 release-mode 성능 검증에서 p95 300ms 목표를 충족한다.
+- 현재 문서·이력·링크·Graph/Canvas·Asset 조회는 release-mode p95 300ms를 검증해야 한다. local-10k FTS 검색 150ms·검색 반영 1초와 topology별 budget은 별도 유지하며 과거 통과가 최신 소스의 결과를 대체하지 않는다.
 - Product Log, Field Debug Log, Development Log를 분리하고 문서 본문, 첨부 bytes, 절대 경로와 비밀값을 릴리스 증거 및 운영 로그에서 제외한다.
-- macOS packaged UI smoke는 Home, Document, Graph, Canvas, Assets, Backup/Restore와 recovery 흐름을 실제 `.app`에서 검증해야 한다. 2026-07-27 current source state에서는 desktop asset build, 925/925 desktop TypeScript regression, 전체 Rust workspace, release package, packaged UI/restart smoke와 1k/5k/10k topology scale profile 3이 통과했다. source fingerprint `50773918e276b122876e988a26f8cca0325bc7869f3189df30997cb428d69150`와 app fingerprint `0e9e90ea00a45559a7a2bcb73203688ff6605bd66c612b38081ea098001b02f0`가 evidence에 결합되어 있다. 같은 release 앱에서 pointer, keyboard, drag pin, custom-only context menu, 설정, resize/route와 Global/Local preference 재시작 복원도 직접 승인했다.
+- 최근 첨부 넘침 수정은 `.tasks/phase012/task024.md`에 관련 테스트 114개·Chromium 8개·fresh app/DMG identity 통과가 기록돼 있다. 현재 source의 packaged attachment inspector smoke는 task027 latest receipt의 initial/restart에서 통과했다. 이전 925/932/976개 테스트와 packaged UI/restart·REST 성능 수치는 각각 당시 source의 역사적 근거다. 다른 컴퓨터 clean macOS의 설치·사람 입력 승인은 사용자 범위에서 유예됐다. 수치·fingerprint 전문은 MVP_RELEASE의 증거 항목이 소유한다.
 
-phase archive가 존재하더라도 새 source fingerprint의 테스트 결과와 사용자가 확인 가능한 앱 동작을 대체하지 않는다. Windows/Linux는 `deferred_future`이며 Web/iOS/Android, 서버 호스팅, SaaS, 멀티 사용자 기능은 현재 완료 범위가 아니다.
+phase archive가 존재하더라도 새 source fingerprint의 테스트 결과와 사용자가 확인 가능한 앱 동작을 대체하지 않는다. Windows/Linux는 `deferred_future`이며 Web/iOS/Android, shared server production deployment, SaaS와 멀티 사용자 기능은 현재 완료 범위가 아니다. P0가 승인한 shared/API/MCP contract는 이 release scope를 바꾸지 않는다.
 
 최종 제품은 사용자가 다음 문장으로 이해할 수 있어야 한다.
 
 > Sponzey Cabinet은 내 개인 PC에 설치해 내 문서를 직접 소유하고, 모든 변경 이력이 자동으로 보존되며, AI와 외부 업무 시스템에 쉽게 연결할 수 있는 모던한 개인용 지식 관리 앱이다.
 
+## 요구사항 상태표
+
+2026-09-23 source/test 계약 대조를 기준으로 하며 첨부 headless 회귀(2026-09-25), REQ-06 adapter·실제 desktop event-sink crash-boundary 및 mutation-guard 회귀, 2026-09-28 전체 TypeScript/workspace Rust 회귀와 2026-09-30 task027 local packaged/P1 evidence를 반영했다. 그 workspace aggregate(1,879 passed/0 failed/4 ignored)는 당시 source snapshot의 historical result다. task027 최신 source에서 desktop TypeScript, 전체 `apps/desktop/src-tauri` Cargo suite, packaged receipt, topology, selected release P1 gates를 별도로 실행했다. 이번 최신 workspace aggregate는 MCP 제외로 실행하지 않았으므로 pass로 주장하지 않는다. ID는 해당 요구군의 하위 항목에도 적용한다. `부분 구현`은 아래 확인된 부분만 뜻하며 같은 절의 나머지 항목까지 완료했다는 뜻이 아니다. `미확인`은 부재 확정이 아니라 사용자 기능/최신 검증 근거가 부족하다는 뜻이다. 자동 회귀 및 로컬 packaged app evidence는 제품 전체 기능이나 별도 clean-machine/user GUI 인증을 뜻하지 않는다. Clean-machine은 보관된 RC 계획의 별도 sign-off gate이며 사용자 요청에 따라 현재 유예한다. 새 기능 계획은 REQ-04/06/13과 연관 이력·지원 migration만 다루며, 나머지 부분 구현 항목을 완료로 승격하지 않는다.
+
+| ID / 제품 요구 위치 | RC 범위 | 구현 상태·확인된 부분 | 검증 상태 / 대표 근거 | 남은 조건 |
+| --- | --- | --- | --- | --- |
+| REQ-01 / 공식 플랫폼·배포 모델 | macOS 현재; 나머지 유예 | 부분 구현: arm64 unsigned app/DMG와 자동 초기화 | task027 최신 로컬 receipt integrity 및 packaged initial/restart/REST/Quick Capture→Home recent 흐름 통과; `scripts/unsigned_macos_release_runner.mjs`, `.tasks/phase013/task027.md` | 별도 clean Mac/VM 설치는 사용자 요청으로 유예, 최종 sign-off 때 재개 여부 확인; 서명/공개배포 제외 |
+| REQ-02 / 문서 작성과 위키·UI 문서 surface | 현재 | 부분 구현: Milkdown/Crepe·CodeMirror 원문 modal·canonical Markdown·fallback | 최신 통합 미실행; `apps/desktop/src/desktop_entry.ts`, `apps/desktop/tests/desktop_entry_authoring_contract_tests.ts` | IME/재시작·unsupported block 안전성; 문법별 고급 rendering은 REQ-15 |
+| REQ-03 / 문서 제목·shell·Document 재개·검색 진입 | 현재 | 구현 완료(기능 경계): 첫 줄 파생 제목·root recent·명시적 Search | 최신 통합 미실행; `apps/desktop/tests/desktop_entry_route_integration_tests.ts`, `apps/desktop/src/desktop_entry.ts` | 최종 앱 route/title/readback 검증 |
+| REQ-04 / 필수 문서 계약 1·첨부 기본 lifecycle | 현재 | 부분 구현: picker/import·문서/전체 목록·preview·연결/해제·원본 분리 | task024 historical attachment correction, current headless geometry tests, and task027 packaged initial/restart inspector smoke passed; `apps/desktop/tests/desktop_attachment_inspector_geometry_tests.ts`, `crates/cabinet-usecases/tests/mutate_document_attachments_tests.rs` | Full failure/shared-reference contract and human visual review remain distinct from automated local smoke |
+| REQ-05 / 필수 문서 계약 2·버전 비교 | 현재 | 구현 완료(기능 경계): current↔version·version↔version·association 요약 | 최신 통합 미실행; `crates/cabinet-usecases/tests/authoritative_document_diff_tests.rs`, `crates/cabinet-usecases/tests/attachment_diff_tests.rs` | 실제 앱 비교와 표준 크기 release 성능 |
+| REQ-06 / 필수 문서 계약 3·복원 | 현재 | 부분 구현: preview·expected version·새 append·재시도; 비종결 journal·실패 보상과 claimed/prepared·pending 재시작 복구의 집중 경로 구현 | `local_restore_document_revision_runtime_tests.rs` 6개·`local_restore_projection_recovery_runtime_tests.rs` 8개·journal 15개·legacy preimage 단위 2개 및 desktop authoring integration 18개 통과. Root-scoped lock hardening 뒤 관련 adapter 통합 테스트 30개(5개 suite)와 lock 단위 test 1개 통과; full adapter aggregate는 lock 통합 직후 통과했다. `apps/desktop/src-tauri/src/lib.rs` 단위 23개는 실제 `DesktopDocumentChangeSink` 성공 후 terminal 전 child exit 77 및 terminal journal 직후 응답 전 child exit 78을 각각 주입해 재시작 보상/보존·동일 operation replay·history 3개 유지까지 검증한다. 별도 desktop mutation runtime 간 create→update는 guard 해제 뒤 current/history readback으로 확인했다. 2026-09-28 `cargo test --workspace --locked --offline`도 1,879 pass/0 fail/4 ignored로 통과 | 2026-09-28 workspace aggregate는 당시 source의 역사적 근거다. task027의 최신 로컬 package·Tauri/TypeScript 결과와도 별개로, 공유 첨부→복원→백업의 통합 readback은 새 계획에서 미검증; clean-machine·사람 GUI 승인은 유예 |
+| REQ-07 / 필수 문서 계약 4·투명한 버전 관리 | 현재 | 부분 구현: current/history 분리·페이지·시각/요약·이력 숨김 ID | 최신 통합 미실행; `apps/desktop/tests/desktop_entry_authoring_contract_tests.ts`, `crates/cabinet-platform/tests/local_durable_authoring_flow_tests.rs` | 재시작·성능; 승인/원격 백업은 REQ-17/24 |
+| REQ-08 / 필수 문서 계약 5·완전 삭제 | 현재 | 구현 완료(기능 경계): current 삭제·history/공유 asset 보존 계약 | 최신 통합 미실행; `crates/cabinet-usecases/tests/delete_document_tests.rs`, `apps/desktop/tests/desktop_entry_authoring_contract_tests.ts` | conflict·fan-out recovery·UI 성공 후 전환 재검증 |
+| REQ-09 / Graph·문서 링크/백링크 | 현재 | 부분 구현: global/local·고아·current-only·태그·그룹·force·시간순 | 최신 통합 미실행; `apps/desktop/src/desktop_entry.ts`, `apps/desktop/src-tauri/tests/global_graph_runtime_tests.rs` | 최신 topology/재시작; 조직/CRM/AI 관계는 유예 |
+| REQ-10 / AFFiNE·Canvas | 기본 Canvas 현재; 고급 변환 유예 | 부분 구현: durable node/edge/geometry·viewport·문서/asset/text 카드 | 최신 통합 미실행; `apps/desktop/src-tauri/tests/canvas_performance_tests.rs`, `apps/desktop/src/desktop_entry.ts` | 문서 embed·heading-map·section 변환·CRM 카드는 미확인; 기본 lifecycle 검증 |
+| REQ-11 / 검색과 발견성·성능 | FTS/current 검색 현재; semantic/AI 유예 | 부분 구현: FTS5·bounded pagination·권한/freshness 경계·asset metadata | task027 source: selected desktop-v2 local-10k search p95 15.269ms; actual loopback REST local-10k search/read p95 14.617/8.856ms, within 150/300ms budgets. task025/task023 figures remain tied to their source identities. Fixture/sample/host details and receipt identity: `MVP_RELEASE.md` Current Release Evidence | macOS 27.0 developer-host results; separate macOS 26 clean-machine/user GUI gate remains deferred; ranking/gap/integrated external search are not fully complete |
+| REQ-12 / 빠른 메모·Inbox·개인 UI | 현재 | 구현 완료(기능 경계): shortcut/tray·durable capture·Inbox | task027 packaged local smoke verifies secondary-window save, Document handoff, Inbox completion, restart Inbox-empty, Home recent inclusion, same document identity in Search, and durable body readback; runtime suites: `apps/desktop/src-tauri/tests/quick_capture_runtime_tests.rs`, `apps/desktop/src-tauri/tests/inbox_runtime_tests.rs` | Human IME/global shortcut, focus/hide/quit·draft recovery UX is not certified by synthetic smoke; production Keychain and clean-machine/user GUI remain separate |
+| REQ-13 / 데이터 소유·백업/복구·원본 패키지 | 현재 | 부분 구현: current/history/asset/canvas 패키지·backup/restore | 최신 통합 미실행; `apps/desktop/src-tauri/tests/backup_package_operation_restart_tests.rs`, `apps/desktop/src-tauri/tests/phase011_upgrade_backup_restore_e2e.rs` | 지원 출발점/실패 injection; 포맷 변환 전체 완료와 구분 |
+| REQ-14 / 설치·migration·오류 복구·고급 설정 | 기본 초기화/복구 현재 | 부분 구현: clean/phase011/legacy 지원 경계·backup/REST 설정 | 최신 통합 미실행/clean-machine 대기; `apps/desktop/src-tauri/tests/document_store_migration_tests.rs`, `apps/desktop/src/desktop_entry.ts` | unknown/future 비변경 거부; 임의 저장 위치·AI 설정 전체는 미확인 |
+| REQ-15 / 고급 문서 블록·템플릿·스니펫·navigation | 이번 신규 구현 제외 | 부분 구현: 기본 editor·tree/tag/recent; 수식/다이어그램·템플릿·모든 collection/favorite 요구는 미확인 | 미실행; `MD-RESEARCH.md` §3.1, `apps/desktop/src/desktop_entry.ts` | 형식별 round-trip/실제 UI 확인 전 전체 완료 금지 |
+| REQ-16 / 고급 파일 관리 | 이번 신규 구현 제외 | 부분 구현: asset metadata/lifecycle; OCR·WebDAV·ZIP·custom fields·정책 전체 미확인 | 미실행; `crates/cabinet-usecases/src/asset_preview.rs`, `crates/cabinet-domain/src/asset.rs` | 장기 파일 요구 개별 제품 인증; 조직 승인 기능은 유예 |
+| REQ-17 / 문서 검증·owner/reviewer·만료·승인 workflow | 유예 | 부분 구현: 순수 workflow 계약; desktop 승인 제품 완료 아님 | 미실행; `crates/cabinet-domain/src/workflow.rs` | 사용자 범위 승인 후 실제 UI/저장/운영 검증 |
+| REQ-18 / AI·인용·최신성·retrieval·AI 도움 화면 | 유예 | 부분 구현: AI/provider/retrieval port·모델; provider 연결 제품 미확인 | 미실행; `crates/cabinet-ports/src/ai.rs`, `crates/cabinet-usecases/src/retrieval.rs` | provider/credentials/UI/외부 전달 정책·citation 품질 검증 |
+| REQ-19 / 플러그인·확장 lifecycle·marketplace | 유예 | 미확인: desktop 설치/갱신/비활성/제거 제품 근거 없음 | 미실행; `PROJECT.md` 플러그인 플랫폼, `apps/desktop/src/desktop_entry.ts`의 현재 조립 범위 | extension/권한/격리/배포 계약과 제품 구현 승인 필요 |
+| REQ-20 / import/export 전체 포맷·wiki/vault 이동 | 원본 backup만 현재; 신규 변환 제외 | 부분 구현: `import.rs`/`export.rs` 공통 계약과 backup; 열거된 모든 포맷의 desktop 흐름 미확인 | 미실행; `crates/cabinet-usecases/src/import.rs`, `crates/cabinet-usecases/src/export.rs` | 포맷별 UI·lossless round-trip·미지원 표기; backup을 전체 지원으로 오인 금지 |
+| REQ-21 / 외부 API·tool scope | opt-in REST read/search 현재 | 부분 구현: desktop loopback·Keychain bearer·current query; GraphQL/webhook/write 확장 유예 | task027 final local same-receipt package probe passed initial/restart/REST. Smoke-only credential store is in-memory; production Keychain composition remains unchanged | Packaged REST request/response path is locally verified. Real user's macOS Keychain account behavior is not certified; no secret was accessed |
+| REQ-22 / MCP·connector·CRM | 유예/이번 제외 | MCP server/adapter source 및 관련 tests가 worktree에 존재하나 제품 지원·release certification을 뜻하지 않음 | workspace aggregate는 일반 회귀 증거이며 별도 MCP product/package acceptance 근거가 아님; `crates/cabinet-server/src/mcp_stdio_runtime.rs`, `mcp_tool_registry.rs`, `crates/cabinet-adapters/src/mcp_knowledge_mapper.rs` 및 해당 crate tests | MCP 현재 사용자 제외 유지; 재승인 후 별도 구현/인증 판단. CRM/외부 도구는 별도 승인 |
+| REQ-23 / 로컬 권한·잠금·redaction·감사 | 기존 permission/REST 보호 현재 | 부분 구현: trusted context·scope·audit; 사용자 lock UI 전체 미확인 | 최신 통합 미실행; `crates/cabinet-domain/src/access_context.rs`, `crates/cabinet-platform/src/personal_local_knowledge_ports.rs` | credential lifecycle·로그 비노출·잠금 제품 요구 구분 |
+| REQ-24 / 차후 서버·협업·SSO/RBAC·클라우드 | 유예 | 공통 계약 일부 존재; production 제품은 미확인 | 미실행; `AGENTS.md` §1, `SCHEDULE.md` P4/P5/P6 | 사용자 승인 전 구현/릴리스 gate/기본 UI에 포함하지 않음 |
+| REQ-25 / 기술 스택·계층·로그·보안 | 현재 불변식 | 부분 구현/지속 검증: Rust core·ports·React/Tauri adapters | task027 final local receipt integrity/probe passed; packaged smoke TS 45/45, Tauri contract 38/38; desktop TypeScript 1,030/1,030; full Tauri suite run with all non-ignored targets passing. One release-only local-10k P1 test is intentionally ignored in normal suite and separately run. Latest workspace aggregate is not run/claimed because MCP tests are excluded. Exact identity in `MVP_RELEASE.md` | No claim of product-wide feature completion or real-user Keychain account testing; other-computer clean-machine GUI is deferred per user request; DOC-09 Git-engine decision remains before final sign-off |
+| REQ-26 / 시각 밀도·키보드·좁은 화면·오류 UX | 기본 로컬 흐름 현재 | 부분 구현: 공통 shell·recovery UI·portrait image containment·responsive asset inspector geometry | 2026-09-30 task027 final local packaged receipt passed initial/restart with the attached-file inspector and Quick Capture→Home recent flow; same identity passed REST/topology. `apps/desktop/tests/desktop_attachment_inspector_geometry_tests.ts`, `apps/desktop/src/packaged_ui_smoke.ts`; exact identity in `MVP_RELEASE.md` | Current local automated check is not full product acceptance; other-computer/clean macOS 26 install and explicit human input acceptance are deferred per user scope |
+
+개인용 UI/UX 목표는 REQ-01~04/07/09~15/18/23/26, 성능·안정성 목표는 REQ-05~14/25, 대체 대상·최종 가치는 위 요구군의 종합 목표로 추적한다. 각 기능 절의 상세 bullet은 삭제하거나 구현 완료로 축약하지 않는다. 현재 기능 계획은 공유 첨부→버전 복원→백업/복구 한 흐름에만 한정한다. 그 밖의 부분 구현·미확인 요구는 자동 후속 작업이나 완료 선언이 아니다.
+
+REQ-06 검증 주의: 최초 projection 실패 RED의 pointer 전진·`Committed` journal은 현재 집중 경로에서 비종결 journal·이전 current 보상으로 보완됐다. `Claimed` 상태의 primary commit 직후와 pointer 전환 후 publication 실패, pending 상태의 부분 write를 재시작 시 복구한다. 이전 version의 첨부 sidecar가 없는 legacy 상태는 복원 전 association의 operation-bound durable preimage로 부분 write 재시작을 복구하고, 손상·불일치 증거를 거부하는 집중 테스트를 통과했다. desktop 파생 Home/catalog/fan-out/work enqueue 실패는 terminal journal 이전에 이전 current로 보상하고 재시작 시 이전 제목을 재전달한다. Adapter callback crash 외에도 실제 `DesktopDocumentChangeSink`의 성공 handoff 직후 terminal 기록 전 종료(exit 77)와 terminal journal 기록 직후 응답 전 종료(exit 78)를 child process로 검증했다. 두 경계 모두 재시작 후 durable current·Home projection·journal 및 같은 operation 재시도/readback을 판정했고, mutation lock regression은 보상과 concurrent update의 첨부 일관성 및 별도 runtime 간 create/update current/history를 확인했다. 2026-09-28 workspace Rust suite도 1,879 passed·0 failed·4 ignored로 통과했다. 이 전체 자동 회귀는 집중 복구 계약을 보강하지만 final package의 동일-artifact smoke·성능·clean-machine 인증을 뜻하지 않는다. “실패 시 복원 전 current 보존” 목표 계약은 완화하지 않는다.
+
 ## 대체 대상과 차별화 방향
+
+제품 비교·차별화 항목은 장기 제품 방향을 설명하며 현재 구현이나 현재 릴리스 범위를 선언하지 않는다. 현재 지원·인증 상태는 본 문서의 요구사항 상태표와 `MVP_RELEASE.md`가 소유한다. 특히 MCP는 현재 사용자 결정상 이번 범위에서 제외하며 별도 재승인 전에는 구현·인증을 활성화하지 않는다.
 
 ### Outline 대체
 
@@ -200,9 +257,11 @@ Sponzey Cabinet은 SaaS를 현재 목표로 전제하지 않는다.
 - 플랫폼별 저장소, 알림, 파일 선택기, 오프라인 캐시, 인증 흐름은 어댑터로 분리한다.
 - 플랫폼 차이 때문에 도메인 규칙이나 유스케이스가 분기되지 않게 한다.
 
-### 3. AI와 외부 솔루션 연동은 부가 기능이 아니라 기본 기능이다
+### 3. 장기 목표: AI와 외부 솔루션 연동
 
-Sponzey Cabinet은 AI agent, LLM, 자동화 도구, 업무 SaaS가 쉽게 읽고 쓸 수 있어야 한다.
+이하 항목은 장기 제품 목표다. 현재 release scope를 확대하지 않으며, 특히 MCP·원격/shared·write 기능은 사용자 결정과 별도 구현·인증 evidence 전까지 유예한다. 현재 구현 상태는 REQ-18/21/22와 `MVP_RELEASE.md`를 따른다.
+
+Sponzey Cabinet의 장기 방향은 AI agent, LLM, 자동화 도구, 업무 SaaS가 안전한 경계로 접근할 수 있게 하는 것이다.
 
 - REST/GraphQL API를 제공한다.
 - Webhook과 event stream으로 문서 생성, 수정, 삭제, 승인, 댓글, 파일 업로드, 권한 변경 이벤트를 외부로 보낸다.
@@ -632,7 +691,7 @@ Web / Tauri desktop / mobile clients
 - 개인 호스팅과 SaaS는 현재 로컬 앱의 domain/usecase/port contract를 재사용해야 한다.
 - 서버 배포를 위해 현재 로컬 앱에 외부 DB, 외부 검색 서버, Git CLI, Node.js, 수동 환경 변수 설정을 요구하지 않는다.
 - 서버/SaaS 전용 UI, 관리자 콘솔, 조직 관리, 과금, SSO, 멀티테넌트 설정은 현재 기본 UI에 노출하지 않는다.
-- 현재 UI는 개인 사용자의 문서 작성, 탐색, 그래프, 첨부, 검색, AI 질의, 백업/복원을 중심으로 구성한다.
+- 현재 RC UI는 개인 사용자의 문서 작성, 탐색, 그래프, 첨부, 검색, 백업/복원을 중심으로 구성한다. AI 질의는 개인용 장기 목표이며 이번 RC 구현·인증 범위는 아니다.
 
 ### 성능과 안정성 목표
 
@@ -655,7 +714,7 @@ Web / Tauri desktop / mobile clients
 - AI embedding, OCR, preview 생성은 background worker로 격리해야 한다.
 - 장애 복구는 event log, snapshot, version store를 기준으로 수행해야 한다.
 - 차후 서버 node가 사라져도 문서 원본, version history, 확정된 operation은 손실되면 안 된다.
-- Product Log는 현재 로컬 앱에서 workspace 초기화, 문서 저장/복원, 검색/AI 실패, 백업/복원 실패를 추적하고, 차후 서버에서는 협업 session, document room ownership, worker failure, indexing lag, queue backlog를 추적할 수 있어야 한다.
+- Product Log는 현재 로컬 앱에서 workspace 초기화, 문서 저장/복원, 검색 실패, 백업/복원 실패를 추적한다. AI 실패 추적은 향후 AI 기능을 활성화할 때 적용하며, 차후 서버에서는 협업 session, document room ownership, worker failure, indexing lag, queue backlog를 추적할 수 있어야 한다.
 - Field Debug Log는 현재 로컬 workspace/document 범위로 문제를 진단하고, 차후 서버에서는 특정 workspace/document/session 범위로 협업 문제를 진단할 수 있어야 한다.
 - Product Log와 운영 metric은 검색/조회 latency, p95, p99, index freshness, cache hit rate, query timeout을 추적할 수 있어야 한다.
 
@@ -663,7 +722,7 @@ Web / Tauri desktop / mobile clients
 
 ### 0. 공식 대상 플랫폼
 
-- 현재 구현 및 인증: macOS 데스크톱 클라이언트
+- 현재 구현 및 인증 대상: macOS 데스크톱 클라이언트. 최종 설치 인증 상태는 요구사항 상태표를 따른다.
 - 차후 native 인증: Windows 데스크톱 클라이언트
 - 차후 native 인증: Linux 데스크톱 클라이언트
 - 현재 목표: 데스크톱 설치형 로컬 workspace
@@ -712,7 +771,7 @@ Web / Tauri desktop / mobile clients
 
 ### 2. 차후 협업 기능
 
-협업 기능은 현재 개발 범위가 아니다. 현재 제품은 개인 사용자의 로컬 편집, 자동 저장, 변경 이력, 복원, 백업/복원, AI 질의, 그래프 탐색을 우선한다.
+협업 기능은 현재 개발 범위가 아니다. 현재 RC 개발은 개인 사용자의 로컬 편집, 자동 저장, 변경 이력, 복원, 백업/복원, 그래프 탐색을 우선한다. AI 질의는 개인용 장기 목표로 유지하되 이번 RC에서는 유예한다.
 
 개인 호스팅과 SaaS가 사용자의 명시적 요구로 개발될 때 협업 기능은 다음을 목표로 한다.
 
@@ -969,6 +1028,8 @@ Sponzey Cabinet은 "닫힌 위키"가 아니라 다른 시스템과 연결되는
 ## 배포 모델별 기능 범위
 
 ### 현재 최종 목표: 개인 PC 설치형
+
+아래는 개인용 제품의 최종 목표다. 이번 unsigned RC의 완료 범위가 아니며 AI·plugin·전체 import/export 등의 미달은 아래 요구사항 상태표에 유지한다.
 
 - 단일 사용자
 - macOS 데스크톱 클라이언트

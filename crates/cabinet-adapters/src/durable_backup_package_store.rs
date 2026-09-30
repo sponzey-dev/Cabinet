@@ -19,7 +19,7 @@ use crate::local_create_document_revision_runtime::{
     LOCAL_DOCUMENT_POINTER_ROOT, LOCAL_DOCUMENT_VERSION_ROOT,
 };
 
-const MANIFEST_SCHEMA: u16 = 1;
+const MANIFEST_SCHEMA: u16 = 2;
 pub(crate) const CURRENT_VERSION_POINTERS_PAYLOAD_DIR: &str = ".version-pointers";
 const MANIFEST_FILE: &str = "manifest.tsv";
 const PAYLOAD_DIR: &str = "data";
@@ -127,6 +127,12 @@ impl LocalBackupPackageStore {
             BackupDataClass::AssetAssociations => Some(
                 self.app_data_root
                     .join("assets/associations")
+                    .join(workspace),
+            ),
+            BackupDataClass::CaptureInboxMetadata => Some(
+                self.app_data_root
+                    .join("capture-note")
+                    .join("inbox")
                     .join(workspace),
             ),
             BackupDataClass::GraphRebuildMetadata | BackupDataClass::SearchRebuildMetadata => None,
@@ -562,7 +568,10 @@ fn encode_document_segment(value: &str) -> String {
     encoded
 }
 
-fn validate_payload_class_names(payload: &Path) -> Result<(), BackupPackageStoreError> {
+fn validate_payload_class_names(
+    payload: &Path,
+    schema_version: u16,
+) -> Result<(), BackupPackageStoreError> {
     let mut actual = fs::read_dir(payload)
         .map_err(|_| BackupPackageStoreError::CorruptedPackage)?
         .map(|entry| {
@@ -581,8 +590,9 @@ fn validate_payload_class_names(payload: &Path) -> Result<(), BackupPackageStore
         })
         .collect::<Result<Vec<_>, _>>()?;
     actual.sort();
-    let mut expected = BackupDataClass::ALL
-        .into_iter()
+    let mut expected = BackupDataClass::required_for_schema(schema_version)
+        .iter()
+        .copied()
         .map(class_name)
         .map(str::to_string)
         .collect::<Vec<_>>();
@@ -597,7 +607,7 @@ pub(crate) fn validate_payload_against_manifest(
     payload: &Path,
     manifest: &BackupPackageManifest,
 ) -> Result<BackupPackageValidation, BackupPackageStoreError> {
-    validate_payload_class_names(payload)?;
+    validate_payload_class_names(payload, manifest.schema_version())?;
     for entry in manifest.entries() {
         let digest = digest_tree(&payload.join(class_name(entry.data_class())))?;
         if digest.file_count != entry.record_count()
@@ -702,6 +712,7 @@ pub(crate) fn class_name(class: BackupDataClass) -> &'static str {
         BackupDataClass::AssetMetadata => "asset_metadata",
         BackupDataClass::AssetObjects => "asset_objects",
         BackupDataClass::AssetAssociations => "asset_associations",
+        BackupDataClass::CaptureInboxMetadata => "capture_inbox_metadata",
         BackupDataClass::GraphRebuildMetadata => "graph_rebuild_metadata",
         BackupDataClass::SearchRebuildMetadata => "search_rebuild_metadata",
     }

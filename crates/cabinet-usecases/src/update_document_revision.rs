@@ -288,7 +288,8 @@ fn replay_existing(
         return Err(UpdateDocumentRevisionError::OperationConflict);
     }
     match existing.state() {
-        DocumentOperationJournalState::Claimed => {
+        DocumentOperationJournalState::Claimed
+        | DocumentOperationJournalState::RecoveryRequired => {
             Err(UpdateDocumentRevisionError::RecoveryRequired)
         }
         DocumentOperationJournalState::Committed => {

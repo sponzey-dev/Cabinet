@@ -1,8 +1,8 @@
 import type { KoKrMessageKey, MessageCatalog } from "./ko_kr_catalog.ts";
 
-export type WorkspaceShellRouteKind = "Home" | "Search" | "Document" | "Graph" | "Canvas" | "Assets" | "Backup";
-export type WorkspaceShellPrimaryRouteKind = Exclude<WorkspaceShellRouteKind, "Search">;
-export type WorkspaceShellGlobalToolRouteKind = Extract<WorkspaceShellRouteKind, "Search">;
+export type WorkspaceShellRouteKind = "Home" | "Search" | "Document" | "Graph" | "Canvas" | "Assets" | "Backup" | "Settings";
+export type WorkspaceShellPrimaryRouteKind = Exclude<WorkspaceShellRouteKind, "Search" | "Settings">;
+export type WorkspaceShellGlobalToolRouteKind = Extract<WorkspaceShellRouteKind, "Search" | "Settings">;
 export type WorkspaceShellLayoutVariant = "standard" | "focused" | "immersive";
 
 export interface WorkspaceShellInput {
@@ -45,6 +45,7 @@ export const WORKSPACE_SHELL_PRIMARY_ROUTES: readonly WorkspaceShellPrimaryRoute
 
 export const WORKSPACE_SHELL_GLOBAL_TOOL_ROUTES: readonly WorkspaceShellGlobalToolRouteKind[] = Object.freeze([
   "Search",
+  "Settings",
 ]);
 
 const routeDefinitions: readonly Readonly<{
@@ -59,6 +60,7 @@ const routeDefinitions: readonly Readonly<{
   Object.freeze({ route: "Canvas", labelKey: "route.canvas", contextKey: "routeContext.canvas" }),
   Object.freeze({ route: "Assets", labelKey: "route.assets", contextKey: "routeContext.assets" }),
   Object.freeze({ route: "Backup", labelKey: "route.backup", contextKey: "routeContext.backup" }),
+  Object.freeze({ route: "Settings", labelKey: "route.settings", contextKey: "routeContext.settings" }),
 ]);
 
 export class WorkspaceShellContractError extends Error {

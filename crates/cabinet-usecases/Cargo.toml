@@ -9,4 +9,5 @@ rust-version.workspace = true
 [dependencies]
 cabinet-domain = { path = "../cabinet-domain" }
 cabinet-ports = { path = "../cabinet-ports" }
+sha2 = "0.10"
 similar = "=3.1.1"

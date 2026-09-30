@@ -4,6 +4,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFile } from "node:fs/promises";
+import { Window } from "happy-dom";
 
 import { createPersonalLocalDesktopCapabilityProfile } from "@sponzey-cabinet/client-core";
 import { createPersonalWorkspaceHomeModelFromResult } from "@sponzey-cabinet/ui";
@@ -1169,7 +1170,7 @@ test("attachments renders an explicit empty linked document state", () => {
   assert.doesNotMatch(html, /data-linked-document-id=/);
 });
 
-test("attachments renders a selected image directly in the inspector", () => {
+test("attachments renders a selected image directly in the inspector", async () => {
   const html = renderToStaticMarkup(createDesktopAttachmentsElement(model, {
     state: "Ready", scope: "Document", workspaceId: "workspace-1", documentId: "doc-1", generation: 1,
     selectedAssetId: "asset-1", previewState: "Ready",
@@ -1183,9 +1184,10 @@ test("attachments renders a selected image directly in the inspector", () => {
   assert.match(html, /<img[^>]*src="data:image\/png;base64,AA=="/);
   assert.doesNotMatch(html, /role="dialog"|data-action="close-asset-preview"/);
   assert.doesNotMatch(html, /\/private|file:\/\//);
+  await assertBoundedAssetPreviewStyles(html, "img");
 });
 
-test("attachments renders a selected text preview directly in the inspector", () => {
+test("attachments renders a selected text preview directly in the inspector", async () => {
   const html = renderToStaticMarkup(createDesktopAttachmentsElement(model, {
     state: "Ready", scope: "Document", workspaceId: "workspace-1", documentId: "doc-1", generation: 1,
     selectedAssetId: "asset-1", previewState: "Ready",
@@ -1196,7 +1198,37 @@ test("attachments renders a selected text preview directly in the inspector", ()
   assert.match(html, /data-asset-inspector-preview="text"/);
   assert.match(html, /<pre[^>]*>safe preview<\/pre>/);
   assert.doesNotMatch(html, /role="dialog"|data-action="close-asset-preview"/);
+  await assertBoundedAssetPreviewStyles(html, "pre");
 });
+
+async function assertBoundedAssetPreviewStyles(html: string, contentSelector: "img" | "pre") {
+  const window = new Window();
+  try {
+    const style = window.document.createElement("style");
+    style.textContent = await readFile(new URL("../public/styles.css", import.meta.url), "utf8");
+    window.document.head.append(style);
+    window.document.body.innerHTML = html;
+    const preview = window.document.querySelector(".asset-inspector .asset-preview")!;
+    const frameStyle = window.getComputedStyle(preview);
+    // Grid tracks must shrink below intrinsic media size inside the fixed preview frame.
+    assert.equal(frameStyle.gridTemplateRows, "minmax(0, 1fr)");
+    assert.equal(frameStyle.gridTemplateColumns, "minmax(0, 1fr)");
+    assert.equal(frameStyle.overflow, "hidden");
+    const content = window.getComputedStyle(preview.querySelector(contentSelector)!);
+    assert.equal(Number.parseFloat(content.minWidth), 0);
+    assert.equal(Number.parseFloat(content.minHeight), 0);
+    if (contentSelector === "img") {
+      assert.equal(content.objectFit, "contain");
+      assert.equal(content.maxWidth, "100%");
+      assert.equal(content.maxHeight, "100%");
+    } else {
+      assert.equal(content.overflow, "auto");
+      assert.equal(Number.parseFloat(content.margin), 0);
+    }
+  } finally {
+    await window.happyDOM.close();
+  }
+}
 
 function durableCanvas(lifecycle: "draft" | "updated" | "archived" = "updated") {
   return {

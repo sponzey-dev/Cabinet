@@ -14,6 +14,8 @@ use cabinet_desktop_shell::{
     DesktopWorkspaceAssetsRequestDto,
 };
 use cabinet_domain::graph::GraphEdgeKind;
+use cabinet_platform::fts5_search_index::Fts5SearchIndex;
+use cabinet_ports::asset_search_index::AssetSearchProjectionWriter;
 use cabinet_ports::graph_projection::GraphProjectionStore;
 
 #[test]
@@ -90,12 +92,30 @@ fn native_document_assets_runtime_returns_durable_safe_metadata() {
 #[test]
 fn native_asset_search_runtime_finds_metadata_without_exposing_root_path() {
     let temp = TempRoot::new("asset-search");
-    seed_asset(&temp.path);
-    let runtime = DesktopAssetSearchRuntime::new(temp.path.clone());
+    let catalog_record = seed_asset(&temp.path);
+    let record = AssetCatalogRecord::new(
+        AssetMetadata::new(
+            catalog_record.metadata().id().clone(),
+            AssetFileName::new("projection-only.pdf").expect("file"),
+            AssetMediaType::new("application/pdf").expect("media"),
+            42,
+        )
+        .expect("metadata"),
+        1,
+        AssetPreviewCapability::Pdf,
+        AssetExtractionStatus::NotRequested,
+    )
+    .expect("projection record");
+    let mut index = Fts5SearchIndex::open(&temp.path.join("search-projection.sqlite"))
+        .expect("selected search projection");
+    index
+        .upsert_asset_projection(&WorkspaceId::new("workspace-1").expect("workspace"), record)
+        .expect("asset projection");
+    let runtime = DesktopAssetSearchRuntime::new(temp.path.clone()).expect("runtime");
 
     let response = runtime.execute(DesktopAssetSearchRequestDto {
         workspace_id: "workspace-1".into(),
-        text: "spec".into(),
+        text: "projection-only".into(),
         limit: 10,
     });
     let json = serde_json::to_string(&response).expect("json");
@@ -105,7 +125,7 @@ fn native_asset_search_runtime_finds_metadata_without_exposing_root_path() {
     assert_eq!(data.query_name, "search-assets");
     assert_eq!(data.workspace_id, "workspace-1");
     assert_eq!(data.results.len(), 1);
-    assert_eq!(data.results[0].file_name, "spec.pdf");
+    assert_eq!(data.results[0].file_name, "projection-only.pdf");
     assert_eq!(data.results[0].media_type, "application/pdf");
     assert!(!json.contains(&temp.path.display().to_string()));
 }
@@ -324,7 +344,7 @@ fn seed_document_id(root: &PathBuf, document_id: &str) {
     assert!(response.ok);
 }
 
-fn seed_asset(root: &PathBuf) {
+fn seed_asset(root: &PathBuf) -> AssetCatalogRecord {
     let id = AssetId::from_sha256_hex(&"a".repeat(64)).expect("id");
     let metadata = AssetMetadata::new(
         id.clone(),
@@ -341,7 +361,10 @@ fn seed_asset(root: &PathBuf) {
     )
     .expect("record");
     DurableAssetMetadataCatalog::new(root.clone())
-        .put(&WorkspaceId::new("workspace-1").expect("workspace"), record)
+        .put(
+            &WorkspaceId::new("workspace-1").expect("workspace"),
+            record.clone(),
+        )
         .expect("metadata");
     DurableAssetAssociationCatalog::new(root.clone())
         .link(
@@ -350,6 +373,7 @@ fn seed_asset(root: &PathBuf) {
                 .expect("association"),
         )
         .expect("association link");
+    record
 }
 
 fn hex(value: &str) -> String {

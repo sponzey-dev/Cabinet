@@ -7,6 +7,7 @@ use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::projection_work::{
     ProjectionEnqueueOutcome, ProjectionWorkRepository, ProjectionWorkRepositoryError,
 };
+use cabinet_ports::projection_work_clock::{ProjectionWorkClock, ProjectionWorkClockError};
 
 use crate::document::DocumentChangeEvent;
 
@@ -27,6 +28,7 @@ impl EnqueueProjectionWorkUsecase {
     pub fn execute(
         &self,
         event: DocumentChangeEvent,
+        clock: &impl ProjectionWorkClock,
         repository: &mut impl ProjectionWorkRepository,
     ) -> Result<EnqueueProjectionWorkOutput, EnqueueProjectionWorkError> {
         let (workspace_id, document_id, version_id, change_kind) = versioned_identity(event)?;
@@ -36,6 +38,13 @@ impl EnqueueProjectionWorkUsecase {
             .map_err(|_| EnqueueProjectionWorkError::InvalidIdentity)?;
         let version_id =
             VersionId::new(&version_id).map_err(|_| EnqueueProjectionWorkError::InvalidIdentity)?;
+        let occurred_at_epoch_ms = clock.now_epoch_ms().map_err(|error| match error {
+            ProjectionWorkClockError::Unavailable => EnqueueProjectionWorkError::ClockUnavailable,
+            ProjectionWorkClockError::InvalidTime => EnqueueProjectionWorkError::InvalidOccurredAt,
+        })?;
+        if occurred_at_epoch_ms == 0 {
+            return Err(EnqueueProjectionWorkError::InvalidOccurredAt);
+        }
 
         let mut enqueued_count = 0;
         let mut duplicate_count = 0;
@@ -50,7 +59,9 @@ impl EnqueueProjectionWorkUsecase {
                 version_id.clone(),
                 kind,
                 change_kind,
-            );
+            )
+            .with_occurred_at_epoch_ms(occurred_at_epoch_ms)
+            .map_err(|_| EnqueueProjectionWorkError::InvalidOccurredAt)?;
             match repository
                 .enqueue(ProjectionWork::pending(identity))
                 .map_err(map_repository_error)?
@@ -89,6 +100,8 @@ pub enum EnqueueProjectionWorkError {
     RepositoryUnavailable,
     RepositoryCorrupted,
     RepositoryConflict,
+    ClockUnavailable,
+    InvalidOccurredAt,
 }
 
 impl EnqueueProjectionWorkError {
@@ -99,6 +112,8 @@ impl EnqueueProjectionWorkError {
             Self::RepositoryUnavailable => "projection_enqueue.repository_unavailable",
             Self::RepositoryCorrupted => "projection_enqueue.repository_corrupted",
             Self::RepositoryConflict => "projection_enqueue.repository_conflict",
+            Self::ClockUnavailable => "projection_enqueue.clock_unavailable",
+            Self::InvalidOccurredAt => "projection_enqueue.invalid_occurred_at",
         }
     }
 }

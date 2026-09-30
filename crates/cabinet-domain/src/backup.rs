@@ -406,12 +406,25 @@ pub enum BackupDataClass {
     AssetMetadata,
     AssetObjects,
     AssetAssociations,
+    CaptureInboxMetadata,
     GraphRebuildMetadata,
     SearchRebuildMetadata,
 }
 
 impl BackupDataClass {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
+        Self::CurrentDocuments,
+        Self::VersionHistory,
+        Self::CanvasRecords,
+        Self::AssetMetadata,
+        Self::AssetObjects,
+        Self::AssetAssociations,
+        Self::CaptureInboxMetadata,
+        Self::GraphRebuildMetadata,
+        Self::SearchRebuildMetadata,
+    ];
+
+    pub const LEGACY_V1: [Self; 8] = [
         Self::CurrentDocuments,
         Self::VersionHistory,
         Self::CanvasRecords,
@@ -422,6 +435,14 @@ impl BackupDataClass {
         Self::SearchRebuildMetadata,
     ];
 
+    pub const fn required_for_schema(schema_version: u16) -> &'static [Self] {
+        match schema_version {
+            1 => &Self::LEGACY_V1,
+            2 => &Self::ALL,
+            _ => &[],
+        }
+    }
+
     pub const fn expected_ownership(self) -> BackupDataOwnership {
         match self {
             Self::CurrentDocuments
@@ -429,7 +450,8 @@ impl BackupDataClass {
             | Self::CanvasRecords
             | Self::AssetMetadata
             | Self::AssetObjects
-            | Self::AssetAssociations => BackupDataOwnership::Authoritative,
+            | Self::AssetAssociations
+            | Self::CaptureInboxMetadata => BackupDataOwnership::Authoritative,
             Self::GraphRebuildMetadata | Self::SearchRebuildMetadata => {
                 BackupDataOwnership::Rebuildable
             }
@@ -511,7 +533,7 @@ impl BackupPackageManifest {
         schema_version: u16,
         mut entries: Vec<BackupManifestEntry>,
     ) -> Result<Self, BackupPackageError> {
-        if schema_version != 1 {
+        if !(1..=2).contains(&schema_version) {
             return Err(BackupPackageError::UnsupportedSchemaVersion);
         }
         entries.sort_by_key(BackupManifestEntry::data_class);
@@ -520,7 +542,7 @@ impl BackupPackageManifest {
                 return Err(BackupPackageError::DuplicateDataClass(pair[0].data_class()));
             }
         }
-        for data_class in BackupDataClass::ALL {
+        for &data_class in BackupDataClass::required_for_schema(schema_version) {
             if !entries.iter().any(|entry| entry.data_class() == data_class) {
                 return Err(BackupPackageError::MissingDataClass(data_class));
             }

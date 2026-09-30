@@ -4,15 +4,17 @@ use std::path::{Path, PathBuf};
 
 use crate::local_atomic_file::write_text_atomically;
 use cabinet_domain::asset::{
-    AssetCatalogRecord, AssetExtractionStatus, AssetFileName, AssetId, AssetMediaType,
-    AssetMetadata, AssetPreviewCapability,
+    AssetCatalogRecord, AssetExtractionStatus, AssetFileName, AssetId, AssetLifecycleState,
+    AssetMediaType, AssetMetadata, AssetPreviewCapability,
 };
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_metadata_catalog::{
-    AssetMetadataCatalog, AssetMetadataCatalogError, AssetMetadataPage, AssetMetadataPutOutcome,
+    AssetMetadataArchiveOutcome, AssetMetadataCatalog, AssetMetadataCatalogError,
+    AssetMetadataPage, AssetMetadataPutOutcome, AssetMetadataRemoveOutcome,
 };
 
-const SCHEMA: &str = "schema\t1";
+const SCHEMA: &str = "schema\t2";
+const LEGACY_SCHEMA: &str = "schema\t1";
 #[derive(Debug, Clone)]
 pub struct DurableAssetMetadataCatalog {
     root: PathBuf,
@@ -59,6 +61,37 @@ impl AssetMetadataCatalog for DurableAssetMetadataCatalog {
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(_) => Err(AssetMetadataCatalogError::StorageUnavailable),
         }
+    }
+    fn remove(
+        &mut self,
+        workspace: &WorkspaceId,
+        id: &AssetId,
+    ) -> Result<AssetMetadataRemoveOutcome, AssetMetadataCatalogError> {
+        match fs::remove_file(self.path(workspace, id)) {
+            Ok(()) => Ok(AssetMetadataRemoveOutcome::Removed),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                Ok(AssetMetadataRemoveOutcome::NotPresent)
+            }
+            Err(_) => Err(AssetMetadataCatalogError::StorageUnavailable),
+        }
+    }
+    fn archive(
+        &mut self,
+        workspace: &WorkspaceId,
+        id: &AssetId,
+    ) -> Result<AssetMetadataArchiveOutcome, AssetMetadataCatalogError> {
+        let Some(record) = self.get(workspace, id)? else {
+            return Ok(AssetMetadataArchiveOutcome::NotPresent);
+        };
+        if record.lifecycle() == AssetLifecycleState::Archived {
+            return Ok(AssetMetadataArchiveOutcome::AlreadyArchived);
+        }
+        let archived = record
+            .with_lifecycle(AssetLifecycleState::Archived)
+            .map_err(|_| AssetMetadataCatalogError::Conflict)?;
+        write_text_atomically(&self.path(workspace, id), encode(&archived))
+            .map_err(|_| AssetMetadataCatalogError::StorageUnavailable)?;
+        Ok(AssetMetadataArchiveOutcome::Archived)
     }
     fn list(
         &self,
@@ -130,14 +163,15 @@ fn read(path: &Path) -> Result<AssetCatalogRecord, AssetMetadataCatalogError> {
 fn encode(record: &AssetCatalogRecord) -> String {
     let m = record.metadata();
     let payload = format!(
-        "id\t{}\nname\t{}\nmedia\t{}\nsize\t{}\nversion\t{}\npreview\t{}\nextraction\t{}\n",
+        "id\t{}\nname\t{}\nmedia\t{}\nsize\t{}\nversion\t{}\npreview\t{}\nextraction\t{}\nlifecycle\t{}\n",
         m.id().as_str(),
         hex(m.file_name().as_str()),
         hex(m.media_type().as_str()),
         m.byte_size(),
         record.version(),
         preview(record.preview()),
-        extraction(record.extraction())
+        extraction(record.extraction()),
+        lifecycle(record.lifecycle())
     );
     format!(
         "{SCHEMA}\nchecksum\t{:016x}\n{payload}",
@@ -146,13 +180,14 @@ fn encode(record: &AssetCatalogRecord) -> String {
 }
 fn decode(text: &str) -> Result<AssetCatalogRecord, AssetMetadataCatalogError> {
     let mut lines = text.lines();
-    match lines.next() {
-        Some(SCHEMA) => {}
+    let schema = match lines.next() {
+        Some(SCHEMA) => 2,
+        Some(LEGACY_SCHEMA) => 1,
         Some(line) if line.starts_with("schema\t") => {
             return Err(AssetMetadataCatalogError::UnsupportedSchema);
         }
         _ => return Err(AssetMetadataCatalogError::CorruptedRecord),
-    }
+    };
     let expected = lines
         .next()
         .and_then(|line| line.strip_prefix("checksum\t"))
@@ -185,7 +220,7 @@ fn decode(text: &str) -> Result<AssetCatalogRecord, AssetMetadataCatalogError> {
             .map_err(|_| AssetMetadataCatalogError::CorruptedRecord)?,
     )
     .map_err(|_| AssetMetadataCatalogError::CorruptedRecord)?;
-    AssetCatalogRecord::new(
+    let record = AssetCatalogRecord::new(
         metadata,
         find("version")?
             .parse()
@@ -193,7 +228,15 @@ fn decode(text: &str) -> Result<AssetCatalogRecord, AssetMetadataCatalogError> {
         parse_preview(find("preview")?)?,
         parse_extraction(find("extraction")?)?,
     )
-    .map_err(|_| AssetMetadataCatalogError::CorruptedRecord)
+    .map_err(|_| AssetMetadataCatalogError::CorruptedRecord)?;
+    let lifecycle = if schema == 1 {
+        AssetLifecycleState::Registered
+    } else {
+        parse_lifecycle(find("lifecycle")?)?
+    };
+    record
+        .with_lifecycle(lifecycle)
+        .map_err(|_| AssetMetadataCatalogError::CorruptedRecord)
 }
 const fn preview(value: AssetPreviewCapability) -> &'static str {
     match value {
@@ -228,6 +271,29 @@ fn parse_extraction(value: &str) -> Result<AssetExtractionStatus, AssetMetadataC
         "ready" => Ok(AssetExtractionStatus::Ready),
         "unsupported" => Ok(AssetExtractionStatus::Unsupported),
         "failed" => Ok(AssetExtractionStatus::Failed),
+        _ => Err(AssetMetadataCatalogError::CorruptedRecord),
+    }
+}
+
+const fn lifecycle(value: AssetLifecycleState) -> &'static str {
+    match value {
+        AssetLifecycleState::Registered => "registered",
+        AssetLifecycleState::Linked => "linked",
+        AssetLifecycleState::Unlinked => "unlinked",
+        AssetLifecycleState::Archived => "archived",
+        AssetLifecycleState::Restored => "restored",
+        AssetLifecycleState::Missing => "missing",
+    }
+}
+
+fn parse_lifecycle(value: &str) -> Result<AssetLifecycleState, AssetMetadataCatalogError> {
+    match value {
+        "registered" => Ok(AssetLifecycleState::Registered),
+        "linked" => Ok(AssetLifecycleState::Linked),
+        "unlinked" => Ok(AssetLifecycleState::Unlinked),
+        "archived" => Ok(AssetLifecycleState::Archived),
+        "restored" => Ok(AssetLifecycleState::Restored),
+        "missing" => Ok(AssetLifecycleState::Missing),
         _ => Err(AssetMetadataCatalogError::CorruptedRecord),
     }
 }

@@ -1,5 +1,7 @@
 # Technical Decisions
 
+이 문서는 기술 선택과 불변식을 소유한다. 각 결정의 날짜·historical section은 보존하며 과거 evidence를 최신 RC 통과로 사용하지 않는다. 현재 제품 상태는 [PROJECT](PROJECT.md), 배포 검증 상태는 [MVP_RELEASE](MVP_RELEASE.md)를 따른다.
+
 ## TD-001. CommonMark Link Event Parser
 
 - Status: Accepted
@@ -121,11 +123,15 @@ route별로 문서 바로가기를 계산하는 방식은 거부한다. Search r
 
 ## TD-004. Markdown Editor Modes And Obsidian-Like Live Preview Boundary
 
-- Status: Accepted
+- Status: Superseded
 - Date: 2026-07-22
-- Scope: macOS 개인용 로컬 데스크톱 앱의 문서 편집 경험과 CodeMirror extension 경계.
+- Scope: historical CodeMirror-first editor direction; current macOS editor boundary is defined below.
 
-### Decision
+### Current Decision
+
+기본 문서 surface는 Crepe-backed Milkdown WYSIWYG/Live Preview 단일 surface다. CodeMirror는 사용자가 명시적으로 여는 `원문 편집` modal에서만 plain-text Markdown source를 편집한다. 두 surface는 같은 canonical Markdown body를 읽고 쓰며, Milkdown/ProseMirror state·DOM·rendering rule은 domain, usecase, Rust/Tauri 저장 계층에 들어가지 않는다. unsupported Markdown block, link/asset reference, code block, blockquote/callout은 data loss 없이 안전하게 표시하고 `원문에서 편집` fallback을 제공한다.
+
+### Historical Decision
 
 현재 릴리스 범위의 문서 편집기는 CodeMirror 기반 Markdown source editor와 별도 preview 또는 split view를 제공한다. 사용자는 Markdown 원문을 직접 편집하고, preview panel에서 rendered Markdown을 확인한다. Obsidian Live Preview처럼 편집기 안에서 Markdown 문법을 일부 숨기거나 inline widget으로 렌더링하는 방식은 현재 완료 기능으로 주장하지 않는다.
 
@@ -135,7 +141,7 @@ Obsidian과 유사한 Live Preview를 구현할 경우, 저장 데이터의 cano
 
 현재 앱은 문서 저장, 첫 줄 제목 파생, diff, restore, link projection, Graph, Canvas, attachment association을 Markdown source 기준으로 검증한다. 편집기 내부 렌더링 방식을 도메인 모델에 섞으면 diff와 restore의 canonical input이 흔들리고, future platform adapter가 같은 문서 계약을 재사용하기 어렵다. 따라서 Obsidian-like UX는 presentation concern으로 격리한다.
 
-### Constraints
+### Historical Constraints
 
 - Markdown source는 저장, diff, restore, search, link projection의 단일 원천으로 유지한다.
 - Live Preview 구현은 source/split/preview mode를 제거하지 않는다.

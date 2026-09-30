@@ -3,6 +3,9 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use cabinet_domain::asset::{AssetAssociation, AssetId, AssetReference};
+use cabinet_domain::document::DocumentId;
+use cabinet_domain::version::DocumentRevisionNumber;
+use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_association_catalog::{
     AssetAssociationCatalog, AssetAssociationCatalogError,
 };
@@ -50,6 +53,19 @@ pub struct LocalCurrentDocumentAttachmentProjection {
     catalog: DurableAssetAssociationCatalog,
 }
 
+pub(crate) struct CurrentAttachmentProjectionSnapshot {
+    workspace_id: WorkspaceId,
+    document_id: DocumentId,
+    marker: Option<ProjectionMarker>,
+    associations: Vec<AssetAssociation>,
+}
+
+impl CurrentAttachmentProjectionSnapshot {
+    pub(crate) fn associations(&self) -> &[AssetAssociation] {
+        &self.associations
+    }
+}
+
 impl LocalCurrentDocumentAttachmentProjection {
     pub fn new(app_data_root: PathBuf) -> Self {
         Self {
@@ -58,11 +74,117 @@ impl LocalCurrentDocumentAttachmentProjection {
         }
     }
 
-    fn marker_path(&self, request: &CurrentDocumentAttachmentProjectionRequest) -> PathBuf {
+    /// Reads the current public association catalog for guarded restore compensation.
+    pub(crate) fn current_associations(
+        &self,
+        workspace_id: &WorkspaceId,
+        document_id: &DocumentId,
+    ) -> Result<Vec<AssetAssociation>, CurrentDocumentAttachmentProjectionError> {
+        self.catalog
+            .list_assets(workspace_id, document_id, MAX_DOCUMENT_ATTACHMENTS)
+            .map_err(map_catalog_error)
+    }
+
+    /// Captures the current association and marker projection before a guarded restore attempt.
+    pub(crate) fn snapshot_current(
+        &self,
+        workspace_id: &WorkspaceId,
+        document_id: &DocumentId,
+    ) -> Result<CurrentAttachmentProjectionSnapshot, CurrentDocumentAttachmentProjectionError> {
+        let marker = read_marker(&self.marker_path_for(workspace_id, document_id))?;
+        if let Some(marker) = marker.as_ref() {
+            validate_marker(marker)?;
+        }
+        Ok(CurrentAttachmentProjectionSnapshot {
+            workspace_id: workspace_id.clone(),
+            document_id: document_id.clone(),
+            marker,
+            associations: self.current_associations(workspace_id, document_id)?,
+        })
+    }
+
+    /// Restores only a failed restore's derived association projection; the caller guards its current pointer.
+    pub(crate) fn restore_snapshot_after_failed_revision(
+        &mut self,
+        snapshot: &CurrentAttachmentProjectionSnapshot,
+        failed_revision: DocumentRevisionNumber,
+    ) -> Result<(), CurrentDocumentAttachmentProjectionError> {
+        let marker_path = self.marker_path_for(&snapshot.workspace_id, &snapshot.document_id);
+        let current_marker = read_marker(&marker_path)?;
+        if let Some(marker) = current_marker.as_ref() {
+            validate_marker(marker)?;
+            if marker.revision_number > failed_revision.value() {
+                return Err(CurrentDocumentAttachmentProjectionError::Conflict);
+            }
+        }
+        let references = snapshot
+            .associations
+            .iter()
+            .map(|association| {
+                AssetReference::new(association.asset_id().clone(), association.label())
+                    .map_err(|_| CurrentDocumentAttachmentProjectionError::CorruptedProjection)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let previous_revision = snapshot
+            .marker
+            .as_ref()
+            .map(|marker| marker.revision_number)
+            .unwrap_or(1);
+        let request = CurrentDocumentAttachmentProjectionRequest::new(
+            snapshot.workspace_id.clone(),
+            snapshot.document_id.clone(),
+            DocumentRevisionNumber::new(previous_revision)
+                .map_err(|_| CurrentDocumentAttachmentProjectionError::CorruptedProjection)?,
+            references,
+        )
+        .map_err(|_| CurrentDocumentAttachmentProjectionError::CorruptedProjection)?;
+        self.reconcile(&request)?;
+        match snapshot.marker.clone() {
+            Some(marker) => write_marker(&marker_path, marker)?,
+            None => match fs::remove_file(&marker_path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => {}
+                Err(_) => return Err(CurrentDocumentAttachmentProjectionError::StorageUnavailable),
+            },
+        }
+        if !self.catalog_matches(&request)? {
+            return Err(CurrentDocumentAttachmentProjectionError::CorruptedProjection);
+        }
+        Ok(())
+    }
+
+    /// Reconstructs a known previous association snapshot after a crashed restore.
+    /// The caller must still guard and compare-and-set the exact failed current pointer.
+    pub(crate) fn restore_known_version_after_failed_revision(
+        &mut self,
+        request: &CurrentDocumentAttachmentProjectionRequest,
+        failed_revision: DocumentRevisionNumber,
+    ) -> Result<(), CurrentDocumentAttachmentProjectionError> {
+        let marker_path = self.marker_path(request);
+        if let Some(marker) = read_marker(&marker_path)? {
+            validate_marker(&marker)?;
+            if marker.revision_number > failed_revision.value() {
+                return Err(CurrentDocumentAttachmentProjectionError::Conflict);
+            }
+        }
+        write_marker(&marker_path, marker(request, MarkerState::Applying))?;
+        self.reconcile(request)?;
+        write_marker(&marker_path, marker(request, MarkerState::Ready))?;
+        if !self.catalog_matches(request)? {
+            return Err(CurrentDocumentAttachmentProjectionError::CorruptedProjection);
+        }
+        Ok(())
+    }
+
+    fn marker_path_for(&self, workspace_id: &WorkspaceId, document_id: &DocumentId) -> PathBuf {
         self.root
-            .join(hex(request.workspace_id().as_str()))
-            .join(hex(request.document_id().as_str()))
+            .join(hex(workspace_id.as_str()))
+            .join(hex(document_id.as_str()))
             .join(LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_MARKER_FILE)
+    }
+
+    fn marker_path(&self, request: &CurrentDocumentAttachmentProjectionRequest) -> PathBuf {
+        self.marker_path_for(request.workspace_id(), request.document_id())
     }
 
     fn catalog_matches(

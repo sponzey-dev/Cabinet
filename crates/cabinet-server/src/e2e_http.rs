@@ -142,17 +142,7 @@ fn handle_e2e_http_request(
             200,
             r#"{"workspaceId":"workspace-1","groups":[{"groupId":"editors","displayName":"Editors","memberUserIds":["actor-a"]},{"groupId":"readers","displayName":"Readers","memberUserIds":["actor-b"]}]}"#,
         ),
-        (
-            "POST",
-            [
-                "api",
-                "workspaces",
-                "workspace-1",
-                "groups",
-                "editors",
-                "members",
-            ],
-        ) => {
+        ("POST", ["api", "workspaces", "workspace-1", "groups", "editors", "members"]) => {
             println!("product_log_event=group.member_added workspace_id=workspace-1");
             E2eRouteResult::json(
                 200,
@@ -161,15 +151,7 @@ fn handle_e2e_http_request(
         }
         (
             "DELETE",
-            [
-                "api",
-                "workspaces",
-                "workspace-1",
-                "groups",
-                "editors",
-                "members",
-                "actor-b",
-            ],
+            ["api", "workspaces", "workspace-1", "groups", "editors", "members", "actor-b"],
         ) => {
             println!("product_log_event=group.member_removed workspace_id=workspace-1");
             E2eRouteResult::json(
@@ -188,72 +170,29 @@ fn handle_e2e_http_request(
                 r#"{"workspaceId":"workspace-1","assignmentId":"role-assignment-2","subjectId":"actor-b","role":"editor"}"#,
             )
         }
-        (
-            "DELETE",
-            [
-                "api",
-                "workspaces",
-                "workspace-1",
-                "roles",
-                "role-assignment-2",
-            ],
-        ) => {
+        ("DELETE", ["api", "workspaces", "workspace-1", "roles", "role-assignment-2"]) => {
             println!("product_log_event=role.revoked workspace_id=workspace-1");
             E2eRouteResult::json(
                 200,
                 r#"{"workspaceId":"workspace-1","assignmentId":"role-assignment-2","revoked":true}"#,
             )
         }
-        (
-            "GET",
-            [
-                "api",
-                "workspaces",
-                "workspace-1",
-                "documents",
-                "doc-allowed",
-                "current",
-            ],
-        ) => E2eRouteResult::json(
-            200,
-            r#"{"workspaceId":"workspace-1","documentId":"doc-allowed","title":"Allowed Document","path":"docs/allowed.md","body":"E2E document body should not be logged","versionId":"version-3","permissionDecision":{"effect":"allow","reason":"document_acl","result":"allowed","reasonCode":"document_acl"}}"#,
-        ),
-        (
-            "GET",
-            [
-                "api",
-                "workspaces",
-                "workspace-1",
-                "documents",
-                "doc-allowed",
-                "history",
-            ],
-        ) => E2eRouteResult::json(
-            200,
-            r#"{"workspaceId":"workspace-1","documentId":"doc-allowed","entries":[{"versionId":"version-1","summary":"Initial","author":"actor-a","createdAt":"2026-06-25T00:00:00Z"},{"versionId":"version-3","summary":"Reviewed","author":"actor-b","createdAt":"2026-06-26T00:00:00Z"}],"nextCursor":null}"#,
-        ),
-        (
-            "GET",
-            [
-                "api",
-                "workspaces",
-                "workspace-1",
-                "documents",
-                "doc-denied",
-                "current",
-            ],
-        ) => E2eRouteResult::json(403, r#"{"errorCode":"DOCUMENT_ACCESS_DENIED"}"#),
-        (
-            "GET",
-            [
-                "api",
-                "workspaces",
-                "workspace-1",
-                "documents",
-                "doc-allowed",
-                "graph",
-            ],
-        ) => {
+        ("GET", ["api", "workspaces", "workspace-1", "documents", "doc-allowed", "current"]) => {
+            E2eRouteResult::json(
+                200,
+                r#"{"workspaceId":"workspace-1","documentId":"doc-allowed","title":"Allowed Document","path":"docs/allowed.md","body":"E2E document body should not be logged","versionId":"version-3","permissionDecision":{"effect":"allow","reason":"document_acl","result":"allowed","reasonCode":"document_acl"}}"#,
+            )
+        }
+        ("GET", ["api", "workspaces", "workspace-1", "documents", "doc-allowed", "history"]) => {
+            E2eRouteResult::json(
+                200,
+                r#"{"workspaceId":"workspace-1","documentId":"doc-allowed","entries":[{"versionId":"version-1","summary":"Initial","author":"actor-a","createdAt":"2026-06-25T00:00:00Z"},{"versionId":"version-3","summary":"Reviewed","author":"actor-b","createdAt":"2026-06-26T00:00:00Z"}],"nextCursor":null}"#,
+            )
+        }
+        ("GET", ["api", "workspaces", "workspace-1", "documents", "doc-denied", "current"]) => {
+            E2eRouteResult::json(403, r#"{"errorCode":"DOCUMENT_ACCESS_DENIED"}"#)
+        }
+        ("GET", ["api", "workspaces", "workspace-1", "documents", "doc-allowed", "graph"]) => {
             println!(
                 "product_log_event=graph.query.completed workspace_id=masked:workspace-1 node_count=2 edge_count=1 filtered_count=1"
             );
@@ -262,34 +201,16 @@ fn handle_e2e_http_request(
                 r#"{"centerDocumentId":"doc-allowed","status":"clean","nodes":[{"id":"doc-allowed","kind":"document"},{"id":"doc-visible","kind":"document"}],"edges":[{"id":"edge-visible","sourceId":"doc-allowed","targetId":"doc-visible","kind":"document_link"}],"stats":{"candidateCount":3,"filteredCount":1},"performance":{"targetP95Ms":300,"observedMs":12}}"#,
             )
         }
-        (
-            "PUT",
-            [
-                "api",
-                "workspaces",
-                "workspace-1",
-                "documents",
-                "doc-allowed",
-                "current",
-            ],
-        ) => {
+        ("PUT", ["api", "workspaces", "workspace-1", "documents", "doc-allowed", "current"]) => {
             println!("product_log_event=document.remote_save.completed document_id=doc-allowed");
             E2eRouteResult::json(
                 200,
                 r#"{"workspaceId":"workspace-1","documentId":"doc-allowed","status":"saved-remote","versionId":"version-5"}"#,
             )
         }
-        (
-            "PUT",
-            [
-                "api",
-                "workspaces",
-                "workspace-1",
-                "documents",
-                "doc-denied",
-                "current",
-            ],
-        ) => E2eRouteResult::json(403, r#"{"errorCode":"DOCUMENT_ACCESS_DENIED"}"#),
+        ("PUT", ["api", "workspaces", "workspace-1", "documents", "doc-denied", "current"]) => {
+            E2eRouteResult::json(403, r#"{"errorCode":"DOCUMENT_ACCESS_DENIED"}"#)
+        }
         ("GET", ["api", "workspaces", "workspace-1", "search"]) => E2eRouteResult::json(
             200,
             r#"{"queryName":"permission-aware-search","workspaceId":"workspace-1","text":"needle","query":"needle","results":[{"workspaceId":"workspace-1","documentId":"doc-allowed","title":"Allowed Document","path":"docs/allowed.md","snippet":"redacted","permissionDecision":{"effect":"allow","reason":"document_acl","result":"allowed","reasonCode":"document_acl"}}],"items":[{"workspaceId":"workspace-1","documentId":"doc-allowed","title":"Allowed Document","path":"docs/allowed.md","snippet":"redacted","permissionDecision":{"effect":"allow","reason":"document_acl","result":"allowed","reasonCode":"document_acl"}}],"permissionFilteredCount":0,"durationMs":12,"performance":{"targetP95Ms":300,"observedMs":12}}"#,
@@ -381,15 +302,7 @@ fn handle_e2e_http_request(
                 r#"{"sessionId":"field-debug-session-1","state":"Requested","scope":"workspace","ttlSeconds":60}"#,
             )
         }
-        (
-            "POST",
-            [
-                "api",
-                "field-debug-sessions",
-                "field-debug-session-1",
-                "approve",
-            ],
-        ) => {
+        ("POST", ["api", "field-debug-sessions", "field-debug-session-1", "approve"]) => {
             state.field_debug_state = "Active";
             println!("product_log_event=field_debug.approved scope=workspace ttl_seconds=60");
             E2eRouteResult::json(
@@ -397,15 +310,7 @@ fn handle_e2e_http_request(
                 r#"{"sessionId":"field-debug-session-1","previousState":"Requested","nextState":"Active"}"#,
             )
         }
-        (
-            "POST",
-            [
-                "api",
-                "field-debug-sessions",
-                "field-debug-session-1",
-                "expire",
-            ],
-        ) => {
+        ("POST", ["api", "field-debug-sessions", "field-debug-session-1", "expire"]) => {
             state.field_debug_state = "Expired";
             println!("product_log_event=field_debug.expired scope=workspace");
             E2eRouteResult::json(
@@ -622,20 +527,16 @@ mod tests {
         let response = handle_e2e_http_request(&request, &mut state);
 
         assert_eq!(response.status_code, 200);
-        assert!(
-            response
-                .body
-                .contains(r#""centerDocumentId":"doc-allowed""#)
-        );
+        assert!(response
+            .body
+            .contains(r#""centerDocumentId":"doc-allowed""#));
         assert!(response.body.contains(r#""id":"doc-visible""#));
         assert!(response.body.contains(r#""candidateCount":3"#));
         assert!(response.body.contains(r#""filteredCount":1"#));
         assert!(!response.body.contains("doc-hidden"));
-        assert!(
-            !response
-                .body
-                .contains("E2E document body should not be logged")
-        );
+        assert!(!response
+            .body
+            .contains("E2E document body should not be logged"));
         assert!(!response.body.contains(E2E_SESSION_TOKEN));
     }
 

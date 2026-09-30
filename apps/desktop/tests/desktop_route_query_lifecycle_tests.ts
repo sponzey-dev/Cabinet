@@ -49,3 +49,11 @@ test("route query lifecycle rejects invalid epochs", () => {
   const state = createDesktopRouteQueryLifecycle("Home");
   assert.equal(canApplyDesktopRouteQuery(state, { route: "Home", epoch: -1 }), false);
 });
+
+test("Settings route invalidates prior query results without creating a settings query", () => {
+  const home = beginDesktopRouteQuery(createDesktopRouteQueryLifecycle("Home"), "Home");
+  assert.ok(home.ticket);
+  const settings = transitionDesktopRouteQueryLifecycle(home.state, { type: "RouteActivated", route: "Settings" });
+  assert.equal(canApplyDesktopRouteQuery(settings, home.ticket!), false);
+  assert.equal(beginDesktopRouteQuery(settings, "Home").ticket, undefined);
+});

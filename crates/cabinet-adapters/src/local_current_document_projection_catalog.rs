@@ -15,10 +15,18 @@ use crate::local_current_document_version_pointer::LocalCurrentDocumentVersionPo
 #[derive(Debug, Clone)]
 pub struct LocalCurrentDocumentProjectionCatalog {
     app_data_root: PathBuf,
+    pointer_root: String,
 }
 impl LocalCurrentDocumentProjectionCatalog {
     pub fn new(app_data_root: PathBuf) -> Self {
-        Self { app_data_root }
+        Self::with_pointer_root(app_data_root, LOCAL_DOCUMENT_POINTER_ROOT)
+    }
+
+    pub fn with_pointer_root(app_data_root: PathBuf, pointer_root: &str) -> Self {
+        Self {
+            app_data_root,
+            pointer_root: pointer_root.to_string(),
+        }
     }
 }
 
@@ -63,9 +71,8 @@ impl CurrentDocumentProjectionCatalog for LocalCurrentDocumentProjectionCatalog 
         if documents.len() > limit {
             return Err(CurrentDocumentProjectionCatalogError::LimitExceeded);
         }
-        let pointers = LocalCurrentDocumentVersionPointer::new(
-            self.app_data_root.join(LOCAL_DOCUMENT_POINTER_ROOT),
-        );
+        let pointers =
+            LocalCurrentDocumentVersionPointer::new(self.app_data_root.join(&self.pointer_root));
         documents
             .into_iter()
             .map(|document_id| {
@@ -94,7 +101,9 @@ fn encode_document_segment(value: &str) -> String {
     }
     encoded
 }
-fn decode_document_segment(value: &str) -> Result<String, CurrentDocumentProjectionCatalogError> {
+pub(crate) fn decode_document_segment(
+    value: &str,
+) -> Result<String, CurrentDocumentProjectionCatalogError> {
     let mut bytes = Vec::new();
     let raw = value.as_bytes();
     let mut index = 0;

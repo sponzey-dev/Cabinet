@@ -17,8 +17,9 @@ use cabinet_ports::document_mutation_fingerprint::{
 };
 use cabinet_ports::document_revision_commit::{
     DocumentOperationJournalClaim, DocumentOperationJournalError, DocumentOperationJournalPort,
-    DocumentOperationJournalRecord, DocumentOperationTerminalFailure, DocumentRevisionCommitError,
-    DocumentRevisionCommitPort, DocumentRevisionCommitRequest, DocumentRevisionCommitResult,
+    DocumentOperationJournalRecord, DocumentOperationJournalState,
+    DocumentOperationTerminalFailure, DocumentRevisionCommitError, DocumentRevisionCommitPort,
+    DocumentRevisionCommitRequest, DocumentRevisionCommitResult,
 };
 use cabinet_ports::document_revision_metadata::{
     DocumentRevisionClock, DocumentRevisionMetadataPortError, DocumentRevisionNumberAllocator,
@@ -269,9 +270,13 @@ fn restore_commits_target_body_and_known_attachments_with_internal_metadata() {
             "clock",
             "revision",
             "journal.claim",
-            "commit",
-            "journal.complete"
+            "commit"
         ]
+    );
+    assert_eq!(
+        journal.record.as_ref().unwrap().state(),
+        DocumentOperationJournalState::Claimed,
+        "primary restore commit must not mark a user-visible completed operation before projection",
     );
 }
 
@@ -338,6 +343,49 @@ fn restore_replays_same_operation_and_maps_stale_commit_conflict() {
         fresh_journal.record.unwrap().failure(),
         Some(DocumentOperationTerminalFailure::Conflict)
     );
+}
+
+#[test]
+fn restore_returns_exact_recoverable_result_without_recommitting() {
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let sources = Sources {
+        calls: Rc::clone(&calls),
+    };
+    let store = SnapshotStore {
+        calls: Rc::clone(&calls),
+        snapshot: Some(target_snapshot(AttachmentSnapshotState::legacy_unknown())),
+    };
+    let result = DocumentRevisionCommitResult::new(
+        version_id("version-recoverable"),
+        DocumentRevisionNumber::new(3).unwrap(),
+    );
+    let mut journal = JournalFake {
+        calls: Rc::clone(&calls),
+        record: Some(
+            DocumentOperationJournalRecord::claimed(identity())
+                .record_recovery_required(result.clone())
+                .unwrap(),
+        ),
+    };
+    let mut commit = commit_fake(Rc::clone(&calls));
+
+    let output = usecase()
+        .execute(
+            input(),
+            &store,
+            &sources,
+            &sources,
+            &sources,
+            &sources,
+            &sources,
+            &mut commit,
+            &mut journal,
+        )
+        .expect("same operation should resume its published version");
+
+    assert_eq!(output.kind(), CommitDocumentRevisionOutcomeKind::Resuming);
+    assert_eq!(output.version_id(), result.version_id());
+    assert!(commit.requests.is_empty());
 }
 
 #[test]

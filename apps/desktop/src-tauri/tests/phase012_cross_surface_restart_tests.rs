@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cabinet_adapters::durable_local_link_index::DurableLocalLinkIndex;
-use cabinet_adapters::durable_local_search_index::DurableLocalSearchIndex;
 use cabinet_desktop_shell::{
     DesktopAssetDetailRequestDto, DesktopAssetImportRequestDto, DesktopAssetImportSelectionRuntime,
     DesktopCanvasRequestDto, DesktopCanvasRuntime, DesktopDocumentAssetsRuntime,
@@ -11,9 +10,9 @@ use cabinet_desktop_shell::{
     DesktopKnowledgeGraphRuntime, DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto,
     DesktopProjectionRuntime,
 };
-use cabinet_domain::document::DocumentBodyPolicy;
 use cabinet_domain::document::DocumentId;
 use cabinet_domain::workspace::WorkspaceId;
+use cabinet_platform::fts5_search_index::Fts5SearchIndex;
 use cabinet_ports::link_index::LinkIndex;
 use cabinet_usecases::search::{SearchDocumentsInput, SearchDocumentsUsecase};
 
@@ -217,10 +216,8 @@ fn native_create_edit_projection_asset_canvas_flow_survives_runtime_restart() {
 }
 
 fn assert_search_result(root: &PathBuf, expected_document_id: &str) {
-    let search = DurableLocalSearchIndex::new(
-        root.clone(),
-        DocumentBodyPolicy::new(BODY_LIMIT).expect("body policy"),
-    );
+    let search = Fts5SearchIndex::open(&root.join("search-projection.sqlite"))
+        .expect("selected search projection");
     let output = SearchDocumentsUsecase::new()
         .execute(
             SearchDocumentsInput::new(WORKSPACE_ID, "phase012needle", 10),

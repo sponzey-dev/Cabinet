@@ -195,6 +195,45 @@ fn package_creation_time_is_injected_persisted_and_legacy_compatible() {
 }
 
 #[test]
+fn schema_one_package_without_capture_metadata_remains_valid() {
+    let fixture = Fixture::new("legacy-capture-absence");
+    fixture.seed_complete_workspace();
+    let manifest = fixture
+        .store()
+        .build_package(&workspace(), &package())
+        .expect("package");
+    let package_root = fixture.package_root();
+    fs::remove_dir_all(package_root.join("data/capture_inbox_metadata")).unwrap();
+    let manifest_path = package_root.join("manifest.tsv");
+    let manifest_text = fs::read_to_string(&manifest_path).unwrap();
+    let legacy = manifest_text
+        .replace("schema\t2\n", "schema\t1\n")
+        .lines()
+        .filter(|line| !line.contains("capture_inbox_metadata"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&manifest_path, format!("{legacy}\n")).unwrap();
+
+    let mut restarted = fixture.store();
+    let inspected = restarted
+        .inspect_manifest(&workspace(), &package())
+        .unwrap();
+    assert_eq!(inspected.schema_version(), 1);
+    assert!(
+        inspected
+            .entry(BackupDataClass::CaptureInboxMetadata)
+            .is_none()
+    );
+    assert!(
+        restarted
+            .validate_package(&workspace(), &package(), &inspected)
+            .unwrap()
+            .is_valid()
+    );
+    assert_eq!(manifest.schema_version(), 2);
+}
+
+#[test]
 fn package_validation_detects_asset_object_tampering() {
     let fixture = Fixture::new("tamper");
     fixture.seed_complete_workspace();
@@ -367,6 +406,10 @@ impl Fixture {
         self.write(
             &format!("assets/associations/{workspace_hex}/by-asset/asset/doc.link"),
             b"schema\t1\nassociation",
+        );
+        self.write(
+            &format!("capture-note/inbox/{workspace_hex}/capture.json"),
+            b"{\"schema_version\":1}",
         );
         self.write(
             &format!("graph-projections/{workspace_hex}/doc.snapshot"),

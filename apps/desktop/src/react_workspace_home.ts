@@ -28,6 +28,7 @@ export interface DesktopWorkspaceHomeElementOptions extends WorkspaceShellDocume
   readonly onOpenDocument?: (documentId: string) => void;
   readonly knowledgeGraph?: DesktopGraphSurfaceSnapshot;
   readonly onRetryKnowledgeGraph?: () => void;
+  readonly inbox?: React.ReactElement;
 }
 
 const shellRoutes: readonly WorkspaceShellRouteKind[] = ["Home", "Search", "Document", "Graph", "Canvas", "Assets", "Backup"];
@@ -68,6 +69,7 @@ export function createDesktopWorkspaceHomeElement(
               renderContinueSection(model, options),
               renderRecentDocuments(model, options),
               renderWorkspaceDetails(model),
+              options.inbox,
             ),
             e(
               "aside",

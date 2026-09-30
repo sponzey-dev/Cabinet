@@ -1,12 +1,16 @@
 # Sponzey Cabinet
 
-Sponzey Cabinet은 개인 사용자가 자신의 PC에 설치해 문서, 파일, 링크, Graph와 Canvas를 직접 소유하고 관리하는 로컬 우선 지식 관리 앱이다. 현재 제품 및 릴리스 검증 범위는 macOS 단일 사용자 데스크톱 앱이다. 멀티 사용자, 서버 호스팅, SaaS와 실시간 협업은 사용자의 명시적 요구 전까지 개발 범위에 포함하지 않는다.
+Sponzey Cabinet은 개인 사용자가 자신의 PC에 설치해 문서, 파일, 링크, Graph와 Canvas를 직접 소유하고 관리하는 로컬 우선 지식 관리 앱이다. 현재 제품 및 릴리스 검증 범위는 macOS 단일 사용자 데스크톱 앱이다. P0 common knowledge contract, P1 embedded FTS5 search core, P2 Quick Capture/Inbox와 opt-in personal-local REST v2 read/search를 구현·검증했다. MCP, 원격/shared 접근, write API, 서버 호스팅, SaaS와 실시간 협업은 현재 구현·릴리스 범위에 포함하지 않는다.
 
 ## Current State
 
 현재 구현 기준은 `personal_local_macos_desktop`이다. 데스크톱 UI는 Home, Document, Graph, Canvas, Assets, Backup route를 하나의 workspace shell 안에서 전환한다. 좌측 하단 문서 바로가기는 route별 검색 결과나 현재 화면에 따라 바뀌지 않고, root에서 계산한 최근 문서 목록을 모든 route가 공유한다. 사용자가 Home에서 문서를 열었다가 다른 메뉴로 이동한 뒤 Document 메뉴로 돌아오면 검색 화면으로 점프하지 않고 마지막 작업 문서를 우선 유지해야 한다.
 
-현재 `.tasks/plan.md`는 Home Summary, Global Graph, Local Graph와 Canvas에 적용되는 공통 node viewer 계약, current document 전체를 기준으로 한 전역 Graph, 시간순 보기, 설정과 대규모 topology 검증 완료 상태를 기록한다. 현재 source와 macOS `.app`을 결합한 자동 회귀·패키지·재시작·1k/5k/10k 게이트와 실제 macOS GUI의 pointer, keyboard, drag, custom context menu, 설정, resize와 재시작 복원 승인이 모두 통과했다. 이전 phase archive는 완료 이력과 검증 근거로 참고하되, 새 릴리스 판정에서는 같은 source fingerprint에서 필요한 명령을 다시 실행해 확인한다.
+현재 [계획](.tasks/plan.md)은 macOS 로컬 앱의 문서·첨부 무손실 기능 한 묶음(공유 첨부→버전 복원→백업/복구)을 검증·보완한다. 이전 문서 통일·RC 계획과 기록은 `.tasks/phase013/`에 보관했다. 2026-09-30 task027 로컬 unsigned artifact는 packaged initial/restart/REST, Quick Capture→Inbox/Home recent 재시작 readback과 1k/5k/10k topology·선택 성능 gate를 통과했지만 이번 무손실 통합 시나리오나 제품 전체 기능의 완료 근거는 아니다. REST smoke는 합성 fixture와 in-memory credential만 사용해 실제 Keychain 계정은 인증하지 않았다. 다른 컴퓨터 검증은 사용자 요청으로 유예, MCP 제외 전체 workspace aggregate는 미실행이다. DOC-09 Git-engine RC 범위 결정도 별도로 남아 있다([artifact별 근거](MVP_RELEASE.md)). 요구 상태는 [PROJECT](PROJECT.md)를 따른다.
+
+## P0 Foundation and P1 Direction
+
+`PersonalLocalWorkspace`는 현재 구현·인증 대상이지 최종 설치 인증 완료 상태가 아니다. 외부 server/DB/search service·수동 설정 없는 설치를 목표로 한다. `SharedWorkspace`는 공통 계약을 가진 유예 목표다. MCP·remote/shared·LLM provider·multi-user·SaaS는 별도 승인과 evidence 전까지 유예한다.
 
 ## Core Document Experience
 
@@ -48,40 +52,54 @@ macOS Tauri 개발 앱을 실행한다.
 scripts/run_desktop_app.sh
 ```
 
-개발 실행 진입점은 데스크톱 앱 하나만 제공한다. 과거 phase gate, smoke, server, mobile, web 실행 wrapper는 현재 개발 중 앱 구동용 스크립트가 아니므로 유지하지 않는다.
+일반 개발 실행 진입점은 데스크톱 앱이다. 아래 build/검증 도구는 개발자 경계이며 설치 앱의 runtime 요구사항이 아니다.
 
-현재 남아 있는 스크립트는 다음 역할만 가진다.
+현재 실행·빌드 도구의 역할:
 
 - `scripts/run_desktop_app.sh`: macOS Tauri 개발 앱 실행
 - `scripts/build_desktop_assets.mjs`, `scripts/desktop_asset_builder.mjs`: 데스크톱 앱 실행 전 React/desktop asset 생성
-- `scripts/run_web_app.mjs`: 데스크톱 UI 개발 보조용 web preview entry. 제품 릴리스 범위는 아니다.
+- `scripts/run_web_app.mjs`: 개발용 web preview. 제품 릴리스 범위가 아니다.
+- `scripts/build_unsigned_macos_release.mjs`: project-local Tauri의 fresh arm64 app/DMG 빌드와 read-only DMG identity 확인. `--receipt-file <새 JSON 경로>`는 검증된 digest receipt를 기록한다.
+- `scripts/probe_unsigned_macos_package.mjs`: `--receipt <JSON 절대 경로> --app <.app 절대 경로> --dmg <.dmg 절대 경로>`로 기존 artifact의 UI initial/같은 profile restart/REST smoke를 재빌드 없이 확인한다.
+- `scripts/run_unsigned_macos_rest_package_smoke.sh`: 현재는 매번 fresh build 뒤 REST를 검사한다. 기존 app 재사용 명령이 아니다.
+- `scripts/third_party_notice_builder.mjs`: package 자체 원문과 `scripts/license-sources/manifest.json`의 package/version 고정 upstream 원문·표준 본문을 검증해 bundle notice 생성. 텍스트 출처·digest·npm identity/Cargo revision이 불일치하면 생성을 거부한다. 빌드 중 외부 조회는 없다.
 
 표준 검증 명령은 wrapper 없이 직접 실행한다.
+JS 전체 검증에는 개발 호스트의 headless Chrome/Chromium이 필요하다. 첨부 inspector 회귀는 먼저 생성한 `apps/desktop/dist/styles.css`를 실제 브라우저에서 검사하며, 브라우저가 없으면 성공으로 건너뛰지 않는다. 설치 앱의 runtime 의존성은 아니다.
 
 ```sh
 node scripts/build_desktop_assets.mjs
-node --experimental-strip-types --test apps/desktop/tests/*.ts
+node --experimental-strip-types --test --test-concurrency=1 apps/desktop/tests/*.ts
 cargo test -p cabinet-usecases --test document_diff_tests --locked --offline
+cargo test --release -p cabinet-server --test personal_local_rest_local_10k_performance_tests --locked --offline -- --ignored --nocapture --test-threads=1
+scripts/run_unsigned_macos_rest_package_smoke.sh
 cargo test --workspace --locked --offline
 ```
 
-2026-07-27 현재 `node scripts/build_desktop_assets.mjs`와 macOS Tauri release build가 통과했고, `node --experimental-strip-types --test apps/desktop/tests/*.ts`는 925/925 통과를 반환했다. `cabinet-desktop-shell`과 나머지 Rust workspace test는 서로 분리된 `CARGO_TARGET_DIR`에서 모두 통과했다. current source fingerprint는 `50773918e276b122876e988a26f8cca0325bc7869f3189df30997cb428d69150`, current app fingerprint는 `0e9e90ea00a45559a7a2bcb73203688ff6605bd66c612b38081ea098001b02f0`다.
+2026-07-27의 `925/925` TypeScript, source fingerprint `50773918e276b122876e988a26f8cca0325bc7869f3189df30997cb428d69150`, app fingerprint `0e9e90ea00a45559a7a2bcb73203688ff6605bd66c612b38081ea098001b02f0`는 보존된 과거 release evidence이며 이후 변경된 source의 현재 fingerprint를 뜻하지 않는다.
 
-같은 지문의 packaged UI smoke는 200 samples, p95 41ms, error 0, action 124, durable readback 58을 기록했다. 6개 route의 focus/keyboard와 203/203 named control, 첨부·Canvas 재시작 readback을 통과했다. packaged macOS WebView의 1k/5k/10k scale report는 profile 3, finding 0이며 lifecycle disposal 잔존 자원이 없다.
+과거 REST 검색 38ms·조회 14ms와 package enable/search/read/disable 결과는 당시 source의 근거다. 최신 전체 통과나 MCP/shared/서명·공개배포 인증으로 사용하지 않는다. 상세 명령·결과·receipt는 [릴리스 문서](MVP_RELEASE.md)에 모은다.
 
-실제 release 앱에서 Home/Global/Local Graph의 hover, focus, node open, drag pin, custom-only context menu, zoom/pan, 설정, resize/route 왕복과 global/local preference 재시작 복원을 확인했다. 새 source fingerprint에서 릴리스 claim을 갱신할 때는 자동 packaged WebView 검증과 이 실제 앱 입력 matrix를 다시 수행한다.
+2026-07-27 packaged UI/scale 및 실제 앱 입력 승인은 역사적 근거다. task020/task023/task024 receipt는 이전 artifact 결과로 보존한다. 최신 task027 로컬 receipt의 initial/restart/REST, Quick Capture/Inbox/Home recent same-identity readback 및 topology는 통과했다. 별도 clean macOS 26 machine/VM 설치와 실제 사용자 입력 승인은 사용자의 현재 요청에 따라 유예되어 있으며, 최종 RC sign-off를 재개할 때 별도로 판단한다.
 
 ## Project Documents
 
-- [PROJECT.md](PROJECT.md): 최종 제품 목표와 기능 계약
+- [PROJECT.md](PROJECT.md): 문서별 소유 역할, 제품 목표·기능 계약과 요구사항 상태
 - [AGENTS.md](AGENTS.md): 아키텍처, TDD, 설정, 로그와 상태머신 규칙
 - [ROADMAP.md](ROADMAP.md): 단계별 범위, 산출물과 완료 조건
+- [SCHEDULE.md](SCHEDULE.md): 승인된 우선순위와 의존 순서·유예 범위
 - [MVP_RELEASE.md](MVP_RELEASE.md): 현재 macOS 로컬 릴리스 범위와 검증 방법
+- [TECHNICAL_DECISIONS.md](TECHNICAL_DECISIONS.md): 현재 및 역사적 기술 결정
 - [RESEARCH.md](RESEARCH.md): 참고 제품과 OSS 조사 기록
+- [MD-RESEARCH.md](MD-RESEARCH.md): Markdown 편집기 후보 조사와 당시 구현 기록
+- [NATIVE-DEPENDENCY-GATE.md](NATIVE-DEPENDENCY-GATE.md): P2 quick-capture native dependency, license and least-privilege gate
+- [LICENSE](LICENSE), [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md): 배포 라이선스와 별도 서면 허가 경계
+
+소스 탐색은 [desktop UI](apps/desktop/src/source.md), [desktop tests](apps/desktop/tests/source.md), [Tauri package](apps/desktop/src-tauri/source.md), [Tauri runtime](apps/desktop/src-tauri/src/source.md), [build scripts](scripts/source.md), [OpenAPI](contracts/openapi/source.md)에서 시작한다. Rust 계층은 [domain](crates/cabinet-domain/src/source.md), [ports](crates/cabinet-ports/src/source.md), [usecases](crates/cabinet-usecases/src/source.md), [core](crates/cabinet-core/src/source.md), [adapters](crates/cabinet-adapters/src/source.md), [platform](crates/cabinet-platform/src/source.md), [server](crates/cabinet-server/src/source.md) 인덱스를 사용한다. 인덱스는 코드·테스트 검증을 대체하지 않는다.
 
 ## Third-Party Libraries and Licenses
 
-아래 목록은 현재 repository manifest에 직접 선언된 주요 외부 라이브러리 기준이다. 내부 workspace 패키지와 crate는 Sponzey Cabinet 프로젝트 코드이며 workspace license는 현재 `UNLICENSED`다.
+아래 목록은 현재 repository manifest에 직접 선언된 주요 외부 라이브러리 기준이다. 내부 workspace 패키지와 crate는 Sponzey Cabinet 프로젝트 코드다. 이 저장소의 오픈소스 배포는 최상단 [GPLv3 `LICENSE`](LICENSE)를 따르며 Cargo workspace metadata도 `GPL-3.0-only`로 일치한다. GPL과 다른 조건이 필요한 상용 사용·배포·통합은 저작권자와 별도 서면 상용 라이선스를 체결해야 한다. 저장소 자체는 상용 권리를 부여하지 않으며, 자세한 경계는 [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)를 따른다. 외부 배포 전에는 해당 배포물의 third-party 고지 범위를 검토해야 한다.
 
 ### JavaScript / TypeScript
 
@@ -119,12 +137,20 @@ cargo test --workspace --locked --offline
 | `tauri`               | `2.11.3`                 | Apache-2.0 OR MIT         | macOS desktop shell runtime    |
 | `tauri-build`         | `2.6.3`                  | Apache-2.0 OR MIT         | Tauri build integration        |
 | `tauri-plugin-dialog` | `2.7.1`                  | Apache-2.0 OR MIT         | Native file/dialog integration |
+| `tauri-plugin-global-shortcut` | `2.3.2`           | Apache-2.0 OR MIT         | macOS quick-capture shortcut boundary |
 | `serde`               | `1.0.228`                | MIT OR Apache-2.0         | Serialization                  |
 | `serde_json`          | `1.0.150`                | MIT OR Apache-2.0         | JSON serialization             |
+| `bytes`               | `1.12.0`                 | MIT                       | Bounded HTTP body values       |
+| `http-body-util`      | `0.1.3`                  | MIT                       | HTTP body adapter utilities    |
+| `hyper`               | `1.10.1`                 | MIT                       | Personal-local HTTP/1 server   |
+| `hyper-util`          | `0.1.20`                 | MIT                       | Tokio-to-Hyper server adapter  |
+| `tokio`               | `1.52.3`                 | MIT                       | Local listener runtime         |
 | `uuid`                | `1.23.3`                 | Apache-2.0 OR MIT         | ID generation in adapters      |
 | `sha2`                | `0.10.9`                 | MIT OR Apache-2.0         | Content hashing                |
 | `base64`              | `0.22.1`                 | MIT OR Apache-2.0         | Binary/text encoding           |
 | `image`               | `0.25.10`                | MIT OR Apache-2.0         | PNG/image handling             |
+| `rusqlite`            | `0.40.2`                 | MIT                       | Selected embedded FTS5 adapter |
+| `tantivy`             | `0.26.1`                 | MIT                       | Deferred benchmark candidate; not a runtime dependency |
 | `pulldown-cmark`      | `0.13.4`                 | MIT                       | Markdown parsing in adapters   |
 | `similar`             | `3.1.1`                  | Apache-2.0                | Document diff                  |
 | `objc2-app-kit`       | `0.3.2`                  | Zlib OR Apache-2.0 OR MIT | macOS AppKit integration       |

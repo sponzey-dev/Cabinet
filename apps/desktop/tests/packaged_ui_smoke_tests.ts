@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { Window } from "happy-dom";
 
 import {
   PACKAGED_UI_SMOKE_DOCUMENT_TITLE,
@@ -9,10 +10,16 @@ import {
   PackagedUiSmokeState,
   activateButtonByKeyboard,
   classifyGraphAttachmentDomEvidence,
+  classifyPackagedAssetInspectorGeometry,
   classifyPackagedVisualFailure,
+  formatPackagedViewportProgressStage,
   dispatchMacSaveShortcut,
   includePackagedViewportAction,
   packagedControlledInputSettleDelayMs,
+  isCanvasTextEditActionReady,
+  isCanvasVisible,
+  isCanvasMutationReady,
+  isNewDocumentActionReady,
   isVisualRectFullyContained,
   isNewAuthoringDocumentReady,
   isExplorationNavigationReady,
@@ -29,6 +36,7 @@ import {
   transitionPackagedGraphAttachmentEvidence,
   transitionPackagedGraphEvidence,
   validatePackagedAccessibilityRouteMeasurement,
+  waitForPackagedViewportToSettle,
   waitForSelector,
 } from "../src/packaged_ui_smoke.ts";
 import {
@@ -37,6 +45,7 @@ import {
 } from "../src/milkdown_document_surface.ts";
 
 const packagedUiSmokeSource = await readFile(new URL("../src/packaged_ui_smoke.ts", import.meta.url), "utf8");
+const desktopEntrySource = await readFile(new URL("../src/desktop_entry.ts", import.meta.url), "utf8");
 
 test("packaged asset filter verification restores the neutral all filter", () => {
   const sequence = packagedAssetFilterVerificationSequence();
@@ -45,11 +54,140 @@ test("packaged asset filter verification restores the neutral all filter", () =>
   assert.equal(sequence.at(-1), "all");
 });
 
+test("canvas smoke waits for a ready revision and an enabled note action", () => {
+  assert.equal(isCanvasMutationReady("Loading", 1, true), false);
+  assert.equal(isCanvasMutationReady("Ready", Number.NaN, true), false);
+  assert.equal(isCanvasMutationReady("Ready", 1, false), false);
+  assert.equal(isCanvasMutationReady("Ready", 1, true), true);
+});
+
+test("canvas text edit waits for its scoped action after the new revision is ready", () => {
+  assert.equal(isCanvasTextEditActionReady("Saving", 2, true), false);
+  assert.equal(isCanvasTextEditActionReady("Ready", 2, false), false);
+  assert.equal(isCanvasTextEditActionReady("Ready", 2, true), true);
+});
+
+test("document smoke waits for both Home readiness and an enabled create action", () => {
+  assert.equal(isNewDocumentActionReady("Loading", true), false);
+  assert.equal(isNewDocumentActionReady("Ready", false), false);
+  assert.equal(isNewDocumentActionReady("Ready", true), true);
+});
+
+test("packaged document creation reports action, focus, and authoring readback failures separately", async () => {
+  assert.equal(await packagedDocumentCreateFailureStage("missing-action"), "documentCreateAction");
+  assert.equal(await packagedDocumentCreateFailureStage("focus-failed"), "documentCreateFocus");
+  assert.equal(await packagedDocumentCreateFailureStage("readback-missing"), "documentCreateReadback");
+});
+
+test("packaged document creation waits for transient focus before keyboard activation", async () => {
+  assert.equal(await packagedDocumentCreateFailureStage("focus-late"), "documentCreateReadback");
+});
+
+test("packaged smoke uses the secondary Quick Capture UI and preserves the main-window handoff", () => {
+  assert.match(packagedUiSmokeSource, /start_packaged_ui_quick_capture_smoke/);
+  assert.match(packagedUiSmokeSource, /metaKey:\s*true/);
+  assert.match(packagedUiSmokeSource, /openDocument|Quick capture/);
+  assert.match(packagedUiSmokeSource, /complete_packaged_ui_smoke/);
+  assert.match(desktopEntrySource, /if \(quickCaptureWindow\) void runPackagedQuickCaptureWindowSmoke\(options\);\s*else void runPackagedUiSmoke\(options\);/);
+});
+
+test("restart packaged smoke checks completed Inbox state and captured document before the other workflow", () => {
+  const restartStart = packagedUiSmokeSource.indexOf("export async function runPackagedUiSmokeRestart(");
+  const restartEnd = packagedUiSmokeSource.indexOf("async function runDocumentAttachmentWorkflow(", restartStart);
+  assert.ok(restartStart >= 0 && restartEnd > restartStart);
+  const restart = packagedUiSmokeSource.slice(restartStart, restartEnd);
+  const inbox = restart.indexOf('failureStage = "quickCaptureInboxEmpty"');
+  const capturedHomeRecent = restart.indexOf('failureStage = "quickCaptureHomeRecent"');
+  const capturedDocumentSearch = restart.indexOf('failureStage = "quickCaptureDocumentSearch"');
+  const capturedDocumentResult = restart.indexOf('failureStage = "quickCaptureDocumentResult"');
+  const capturedDocumentReadback = restart.indexOf('failureStage = "quickCaptureDocumentReadback"');
+  const primaryDocument = restart.indexOf('failureStage = "document"');
+  assert.ok(inbox >= 0 && capturedHomeRecent > inbox && capturedDocumentSearch > capturedHomeRecent && capturedDocumentResult > capturedDocumentSearch && capturedDocumentReadback > capturedDocumentResult && primaryDocument > capturedDocumentReadback);
+  assert.match(restart, /const homeRecentDocumentId = options\.document\.querySelector\(homeRecentDocumentSelector\).*?getAttribute\("data-document-id"\)/s);
+  assert.match(restart, /capturedDocumentId !== homeRecentDocumentId/);
+  assert.match(restart, /submitPackagedWorkspaceSearch\(options\.document, '\[data-action="workspace-search-input"\]'/);
+  assert.match(restart, /const durableDocumentId = options\.document\.querySelector\(durableDocumentSelector\).*?getAttribute\("data-document-id"\)/s);
+  assert.match(restart, /await waitForAuthoringDocument\(options\.document, durableDocumentId, delay, timeout\)/);
+  assert.match(restart, /inboxEmptyRestartReadbackVerified/);
+  assert.match(restart, /quickCaptureDocumentRestartReadbackVerified/);
+});
+
+async function packagedDocumentCreateFailureStage(scenario: "missing-action" | "focus-failed" | "focus-late" | "readback-missing"): Promise<string> {
+  const window = new Window();
+  const originalButton = Object.getOwnPropertyDescriptor(globalThis, "HTMLButtonElement");
+  const originalKeyboardEvent = Object.getOwnPropertyDescriptor(globalThis, "KeyboardEvent");
+  Object.defineProperty(globalThis, "HTMLButtonElement", { value: window.HTMLButtonElement, configurable: true });
+  Object.defineProperty(globalThis, "KeyboardEvent", { value: window.KeyboardEvent, configurable: true });
+  try {
+    window.document.body.innerHTML = `<div data-cabinet-home-state="Ready"></div>${scenario === "missing-action" ? "" : '<button data-action="new-document">New</button>'}`;
+    if (scenario === "focus-failed") {
+      const button = window.document.querySelector<HTMLButtonElement>('[data-action="new-document"]');
+      if (button) button.focus = () => undefined;
+    }
+    if (scenario === "focus-late") {
+      const button = window.document.querySelector<HTMLButtonElement>('[data-action="new-document"]');
+      if (button) {
+        const focus = button.focus.bind(button);
+        let attempts = 0;
+        button.focus = () => { if (++attempts >= 3) focus(); };
+      }
+    }
+    const reports: Array<{ report: { failureStage: string } }> = [];
+    const state = await runPackagedUiSmoke({
+      async invoke(command, payload) {
+        if (command === "get_packaged_ui_smoke_mode") return { enabled: true, stage: "initial" };
+        if (command === "complete_packaged_ui_smoke") reports.push(payload as { report: { failureStage: string } });
+        return undefined;
+      },
+      document: window.document,
+      delay: async () => undefined,
+      markerTimeoutMs: 5,
+    });
+    assert.equal(state, PackagedUiSmokeState.Failed);
+    assert.equal(reports.length, 1);
+    return reports[0].report.failureStage;
+  } finally {
+    if (originalButton) Object.defineProperty(globalThis, "HTMLButtonElement", originalButton);
+    else Reflect.deleteProperty(globalThis, "HTMLButtonElement");
+    if (originalKeyboardEvent) Object.defineProperty(globalThis, "KeyboardEvent", originalKeyboardEvent);
+    else Reflect.deleteProperty(globalThis, "KeyboardEvent");
+    await window.happyDOM.abort();
+  }
+}
+
+test("visual canvas evidence accepts an archived but rendered canvas", () => {
+  assert.equal(isCanvasVisible("Loading", 14), false);
+  assert.equal(isCanvasVisible("Ready", Number.NaN), false);
+  assert.equal(isCanvasVisible("Ready", 14), true);
+});
+
 test("packaged restore convergence covers every user-facing data surface", () => {
   assert.deepEqual(
     packagedRestoreConvergenceSurfaces(),
     ["Home", "Document", "Search", "Graph", "Canvas", "Assets"],
   );
+});
+
+test("packaged restore asset convergence exposes bounded substage progress", () => {
+  const workflowStart = packagedUiSmokeSource.indexOf("async function runBackupRestoreWorkflow(");
+  const workflowEnd = packagedUiSmokeSource.indexOf("export function packagedControlledInputSettleDelayMs", workflowStart);
+  assert.ok(workflowStart >= 0 && workflowEnd > workflowStart);
+  const workflow = packagedUiSmokeSource.slice(workflowStart, workflowEnd);
+  const markers = [
+    "restoreAssetsHome",
+    "restoreAssetsDocument",
+    "restoreAssetsNavigate",
+    "restoreAssetsGeneration",
+    "restoreAssetsSelected",
+    "restoreAssetsDetail",
+    "restoreAssetsLinkedDocument",
+  ];
+  let previousMarker = -1;
+  for (const marker of markers) {
+    const markerIndex = workflow.indexOf(`stage: "${marker}"`);
+    assert.ok(markerIndex > previousMarker, `missing or unordered smoke progress marker: ${marker}`);
+    previousMarker = markerIndex;
+  }
 });
 
 test("packaged visual failure preserves stable collection detail without raw errors", () => {
@@ -147,6 +285,177 @@ test("visual action collection excludes controls outside a clipping ancestor", (
     { x: 10, y: 30, width: 20, height: 20 },
     { x: 0, y: 0, width: 40, height: 40 },
   ), false);
+});
+
+test("packaged portrait asset inspector geometry fails closed on visual contract violations", () => {
+  const valid = {
+    viewport: { x: 0, y: 0, width: 760, height: 640 },
+    expectedWindowSize: { width: 760, height: 640 },
+    inspector: { x: 48, y: 24, width: 276, height: 590 },
+    actionInspector: { x: 48, y: 24, width: 276, height: 590 },
+    frame: { x: 64, y: 48, width: 244, height: 150 },
+    image: { x: 72, y: 56, width: 220, height: 134 },
+    refreshAction: { x: 64, y: 250, width: 244, height: 40 },
+    imageDecoded: true,
+    naturalWidth: 64,
+    naturalHeight: 256,
+    objectFit: "contain",
+    previewVisible: true,
+    heading: { x: 64, y: 210, width: 244, height: 30 },
+    refreshActionHit: true,
+  } as const;
+
+  assert.equal(classifyPackagedAssetInspectorGeometry(valid), "verified");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    viewport: { x: 0, y: 0, width: 760, height: 600 },
+    inspector: { x: 48, y: 24, width: 276, height: 550 },
+  }), "verified");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    viewport: { x: 0, y: 0, width: 1440, height: 860 },
+    expectedWindowSize: { width: 1440, height: 900 },
+  }), "verified");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    viewport: { x: 0, y: 0, width: 740, height: 600 },
+  }), "viewportWidthMismatch");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    viewport: { x: 0, y: 0, width: 760, height: 550 },
+  }), "viewportHeightMismatch");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    inspector: { x: 700, y: 24, width: 276, height: 590 },
+    actionInspector: { x: 700, y: 24, width: 276, height: 590 },
+    frame: { x: 716, y: 48, width: 244, height: 150 },
+    image: { x: 724, y: 56, width: 220, height: 134 },
+    heading: { x: 716, y: 210, width: 244, height: 30 },
+    refreshAction: { x: 716, y: 250, width: 244, height: 40 },
+    previewVisible: false,
+  }), "previewNotVisible");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    inspector: { x: 48, y: 24, width: 276, height: 700 },
+  }), "verified");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    inspector: { x: 48, y: 24, width: 276, height: 350 },
+    actionInspector: { x: 48, y: 200, width: 276, height: 400 },
+    refreshAction: { x: 64, y: 500, width: 244, height: 40 },
+  }), "verified");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    previewVisible: false,
+  }), "previewNotVisible");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    heading: { x: 64, y: 600, width: 244, height: 30 },
+  }), "inspectorContentOverflow");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    frame: { x: 280, y: 48, width: 244, height: 150 },
+  }), "frameHorizontalOverflow");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    frame: { x: 64, y: 500, width: 244, height: 150 },
+  }), "frameVerticalOverflow");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    image: { x: 280, y: 56, width: 220, height: 134 },
+  }), "imageOverflow");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    heading: { x: 64, y: 190, width: 244, height: 30 },
+  }), "headingOverlap");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    imageDecoded: false,
+    naturalWidth: 0,
+    naturalHeight: 0,
+  }), "imageNotReady");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    objectFit: "cover",
+  }), "imageFit");
+  assert.equal(classifyPackagedAssetInspectorGeometry({
+    ...valid,
+    refreshActionHit: false,
+  }), "refreshActionMiss");
+});
+
+test("packaged viewport smoke waits for a delayed native resize to settle in range", async () => {
+  let now = 0;
+  const readViewport = () => now >= 120
+    ? { width: 760, height: 640 }
+    : { width: 1200, height: 800 };
+  const settled = await waitForPackagedViewportToSettle(
+    readViewport,
+    { width: 760, height: 640 },
+    async (milliseconds) => { now += milliseconds; },
+    500,
+    () => now,
+    50,
+  );
+
+  assert.equal(settled, true);
+  assert.equal(now, 170);
+});
+
+test("packaged viewport smoke bounds its settle wait when the target stays clipped", async () => {
+  let now = 0;
+  const settled = await waitForPackagedViewportToSettle(
+    () => ({ width: 760, height: 550 }),
+    { width: 760, height: 640 },
+    async (milliseconds) => { now += milliseconds; },
+    50,
+    () => now,
+    20,
+  );
+
+  assert.equal(settled, false);
+  assert.equal(now, 50);
+});
+
+test("packaged visual evidence waits for its configured viewport to settle", () => {
+  const configureStart = packagedUiSmokeSource.indexOf("async configureViewport(viewport)");
+  const configureEnd = packagedUiSmokeSource.indexOf("async openRoute(route)", configureStart);
+  assert.ok(configureStart >= 0 && configureEnd > configureStart);
+  const configureViewport = packagedUiSmokeSource.slice(configureStart, configureEnd);
+
+  assert.match(configureViewport, /waitForPackagedViewportToSettle\(/);
+  assert.match(configureViewport, /formatPackagedViewportProgressStage\(/);
+  assert.match(configureViewport, /new PackagedVisualCollectionError\(/);
+  assert.doesNotMatch(configureViewport, /await delay\(300\)/);
+});
+
+test("packaged viewport progress diagnostics contain only bounded numeric dimensions", () => {
+  assert.equal(
+    formatPackagedViewportProgressStage(
+      { width: 760, height: 640 },
+      { width: 760, height: 550 },
+    ),
+    "asset-preview-viewport-760x640-actual-760x550",
+  );
+  assert.equal(
+    formatPackagedViewportProgressStage(
+      { width: Number.NaN, height: 640 },
+      { width: 760, height: 550 },
+    ),
+    "asset-preview-viewport-invalid",
+  );
+});
+
+test("packaged asset smoke measures a decoded image at both narrow and standard window sizes", () => {
+  assert.match(packagedUiSmokeSource, /runAssetActionWorkflow\(options\.invoke,\s*options\.document/);
+  assert.match(packagedUiSmokeSource, /data-asset-inspector-preview="image"/);
+  assert.match(packagedUiSmokeSource, /width: 760, height: 640, zoomPercent: 100/);
+  assert.match(packagedUiSmokeSource, /width: 1440, height: 900, zoomPercent: 100/);
+  assert.match(packagedUiSmokeSource, /frame\.scrollIntoView\(\{ block: "start", inline: "nearest" \}\)/);
+  assert.match(packagedUiSmokeSource, /refreshAction\.scrollIntoView\(\{ block: "center", inline: "nearest" \}\)/);
+  assert.match(packagedUiSmokeSource, /previewVisible,/);
+  assert.match(packagedUiSmokeSource, /classifyPackagedAssetInspectorGeometry\(\{/);
+  assert.match(packagedUiSmokeSource, /document\.elementFromPoint\(/);
 });
 
 test("packaged document input crosses the Milkdown transaction event boundary", () => {
@@ -435,21 +744,27 @@ test("restart mode fails closed when durable attachment readback is unavailable"
     report: {
       attachmentRestartReadbackVerified: false,
       canvasTextRestartReadbackVerified: false,
+      quickCaptureDocumentRestartReadbackVerified: false,
+      inboxEmptyRestartReadbackVerified: false,
       errorCount: 1,
       failureStage: "home",
     },
   }]);
 });
 
-test("restart verification selects the durable attachment document by its visible title", async () => {
+test("restart verification requires an empty Inbox and Home recent shortcut before Search readback", async () => {
   const selectors: string[] = [];
+  const reports: unknown[] = [];
   await runPackagedUiSmokeRestart({
-    async invoke() { return undefined; },
+    async invoke(_command, payload) { reports.push(payload); return undefined; },
     document: {
       querySelector(selector) {
         selectors.push(selector);
         if (selector === "[data-cabinet-home-state]") {
           return { getAttribute: () => "Ready" } as unknown as Element;
+        }
+        if (selector === ".inbox-summary") {
+          return { textContent: "새 Inbox 항목이 없습니다." } as unknown as Element;
         }
         return null;
       },
@@ -458,10 +773,10 @@ test("restart verification selects the durable attachment document by its visibl
     markerTimeoutMs: 1,
   });
 
-  assert.ok(selectors.includes(
-    `[data-action="open-recent-document"][data-document-title="${PACKAGED_UI_SMOKE_DOCUMENT_TITLE}"]`,
-  ));
-  assert.equal(selectors.includes('[data-action="open-recent-document"]'), false);
+  assert.ok(selectors.includes(".inbox-summary"));
+  assert.ok(selectors.includes('[data-action="open-recent-document"][data-document-title="Packaged quick capture smoke"]'));
+  assert.equal(selectors.includes('[data-action="workspace-search-input"]'), false);
+  assert.match(JSON.stringify(reports), /quickCaptureHomeRecent/u);
 });
 
 test("restart verification does not require background WebView focus for durable tab readback", async () => {

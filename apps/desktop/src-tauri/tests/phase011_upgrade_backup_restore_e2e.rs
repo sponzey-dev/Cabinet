@@ -150,10 +150,12 @@ fn phase011_fixture_upgrades_extends_backs_up_restores_and_reopens() {
         package_id: "upgrade-backup".into(),
     });
     assert!(preview.ok && preview.confirmation_ready == Some(true));
-    assert_eq!(
-        preview.manifest.as_ref().map(|value| value.entries.len()),
-        Some(8)
-    );
+    let manifest = preview.manifest.as_ref().expect("manifest");
+    assert_eq!(manifest.entries.len(), 9);
+    assert_eq!(manifest.entries[0].data_class, "current_documents");
+    assert_eq!(manifest.entries[6].data_class, "capture_inbox_metadata");
+    assert_eq!(manifest.entries[7].data_class, "graph_rebuild_metadata");
+    assert_eq!(manifest.entries[8].data_class, "search_rebuild_metadata");
 
     remove_authoritative_workspace_data(&runtime_root.path);
     assert!(

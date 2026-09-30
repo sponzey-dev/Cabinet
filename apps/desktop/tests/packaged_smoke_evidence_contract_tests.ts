@@ -21,6 +21,7 @@ const initialOutput = (overrides: Record<string, string> = {}): string => {
     durable_readback_count: "35",
     document_version_workflow_verified: "true",
     document_attachment_workflow_verified: "true",
+    quick_capture_inbox_workflow_verified: "true",
     attachment_import_completed: "true",
     attachment_current_readback_verified: "true",
     attachment_document_readback_verified: "true",
@@ -52,6 +53,8 @@ const restartOutput = (overrides: Record<string, string> = {}): string => {
     phase015_packaged_ui_smoke_restart: "passed",
     attachment_restart_readback_verified: "true",
     canvas_text_restart_readback_verified: "true",
+    quick_capture_document_restart_readback_verified: "true",
+    inbox_empty_restart_readback_verified: "true",
     error_count: "0",
     ...overrides,
   }
@@ -83,6 +86,7 @@ test("parses a complete initial smoke result without retaining stdout", () => {
     accessibilityVisibleControlCount: 84,
     accessibilityNamedControlCount: 84,
     accessibilityTextZoomPercent: 200,
+    quickCaptureInboxWorkflowVerified: true,
   })
   assert.equal(JSON.stringify(result).includes("private.md"), false)
   assert.equal(Object.isFrozen(result), true)
@@ -95,6 +99,10 @@ test("initial parser rejects failed, incomplete, duplicate, malformed, and over-
   )
   expectCode(
     () => parseInitialPackagedSmokeOutput(initialOutput().replace("sample_count=200\n", ""), 300, fingerprint("a")),
+    "PACKAGED_SMOKE_FIELD_MISSING",
+  )
+  expectCode(
+    () => parseInitialPackagedSmokeOutput(initialOutput().replace("quick_capture_inbox_workflow_verified=true\n", ""), 300, fingerprint("a")),
     "PACKAGED_SMOKE_FIELD_MISSING",
   )
   expectCode(
@@ -129,6 +137,10 @@ test("initial parser enforces native coverage and workflow evidence", () => {
     "PACKAGED_SMOKE_WORKFLOW_EVIDENCE_MISSING",
   )
   expectCode(
+    () => parseInitialPackagedSmokeOutput(initialOutput({ quick_capture_inbox_workflow_verified: "false" }), 300, fingerprint("a")),
+    "PACKAGED_SMOKE_WORKFLOW_EVIDENCE_MISSING",
+  )
+  expectCode(
     () => parseInitialPackagedSmokeOutput(initialOutput({ error_count: "1" }), 300, fingerprint("a")),
     "PACKAGED_SMOKE_UI_ERROR_REPORTED",
   )
@@ -154,6 +166,8 @@ test("parses restart evidence and rejects false readback or errors", () => {
     errorCount: 0,
     attachmentRestartReadbackVerified: true,
     canvasTextRestartReadbackVerified: true,
+    quickCaptureDocumentRestartReadbackVerified: true,
+    inboxEmptyRestartReadbackVerified: true,
   })
   assert.equal(Object.isFrozen(result), true)
 
@@ -166,7 +180,19 @@ test("parses restart evidence and rejects false readback or errors", () => {
     "PACKAGED_SMOKE_RESTART_READBACK_MISSING",
   )
   expectCode(
+    () => parseRestartPackagedSmokeOutput(restartOutput({ quick_capture_document_restart_readback_verified: "false" }), fingerprint("a")),
+    "PACKAGED_SMOKE_RESTART_READBACK_MISSING",
+  )
+  expectCode(
+    () => parseRestartPackagedSmokeOutput(restartOutput({ inbox_empty_restart_readback_verified: "false" }), fingerprint("a")),
+    "PACKAGED_SMOKE_RESTART_READBACK_MISSING",
+  )
+  expectCode(
     () => parseRestartPackagedSmokeOutput(restartOutput().replace("canvas_text_restart_readback_verified=true\n", ""), fingerprint("a")),
+    "PACKAGED_SMOKE_FIELD_MISSING",
+  )
+  expectCode(
+    () => parseRestartPackagedSmokeOutput(restartOutput().replace("inbox_empty_restart_readback_verified=true\n", ""), fingerprint("a")),
     "PACKAGED_SMOKE_FIELD_MISSING",
   )
   expectCode(
@@ -202,6 +228,9 @@ test("creates immutable evidence only for matching profile and valid fingerprint
     accessibilityTextZoomPercent: 200,
     attachmentRestartReadbackVerified: true,
     canvasTextRestartReadbackVerified: true,
+    quickCaptureInboxWorkflowVerified: true,
+    quickCaptureDocumentRestartReadbackVerified: true,
+    inboxEmptyRestartReadbackVerified: true,
   })
   assert.equal(Object.isFrozen(evidence), true)
 

@@ -1,10 +1,15 @@
 use std::fs;
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cabinet_adapters::durable_document_link_catalog::DurableDocumentLinkCatalog;
 use cabinet_adapters::durable_projection_work_repository::DurableProjectionWorkRepository;
+use cabinet_adapters::local_create_document_revision_runtime::LOCAL_DOCUMENT_JOURNAL_ROOT;
 use cabinet_adapters::local_current_document_revision_projection::LOCAL_CURRENT_DOCUMENT_REVISION_IDENTITY_ROOT;
+use cabinet_adapters::local_document_mutation_lock::LocalDocumentMutationLock;
+use cabinet_adapters::local_document_operation_journal::LocalDocumentOperationJournal;
 use cabinet_adapters::local_mutate_document_attachments_runtime::LocalMutateDocumentAttachmentsRuntime;
 use cabinet_adapters::local_restore_document_revision_runtime::LocalRestoreDocumentRevisionRuntime;
 use cabinet_adapters::local_workspace_home_projection::LocalWorkspaceHomeProjectionStore;
@@ -14,8 +19,12 @@ use cabinet_desktop_shell::{
     DesktopDocumentQueryRequestDto, DesktopDocumentQueryRuntime, DesktopProjectionRuntime,
 };
 use cabinet_domain::asset::AssetId;
-use cabinet_domain::document::DocumentBodyPolicy;
+use cabinet_domain::document::{DocumentBodyPolicy, DocumentId};
+use cabinet_domain::document_revision::DocumentOperationId;
 use cabinet_domain::workspace::WorkspaceId;
+use cabinet_ports::document_revision_commit::{
+    DocumentOperationJournalPort, DocumentOperationJournalState,
+};
 use cabinet_ports::link_target_resolver::{DocumentLinkTargetResolver, LinkTargetResolution};
 use cabinet_ports::projection_work::ProjectionWorkRepository;
 use cabinet_ports::workspace_home::{WorkspaceHomeProjectionLimits, WorkspaceHomeProjectionPort};
@@ -48,6 +57,118 @@ fn durable_authoring_runtime_creates_reopens_updates_and_survives_restart() {
     assert_eq!(data.kind, "current");
     assert_eq!(data.current_version_id, "v2");
     assert_eq!(data.body.as_deref(), Some("body two"));
+}
+
+#[test]
+fn separate_desktop_mutation_runtimes_wait_for_the_same_document_guard() {
+    let workspace_id = WorkspaceId::new("workspace-1").expect("workspace");
+    let document_id = DocumentId::new("doc-1").expect("document");
+
+    let authoring_temp = TempRoot::new("authoring-lock");
+    let authoring = Arc::new(build_runtime(&authoring_temp));
+    assert!(authoring.execute(create_request()).ok);
+    let held_authoring_guard = LocalDocumentMutationLock::new(authoring_temp.path.clone())
+        .acquire(&workspace_id, &document_id)
+        .expect("hold authoring document guard");
+    let authoring_for_thread = authoring.clone();
+    let (authoring_started_tx, authoring_started_rx) = mpsc::channel();
+    let (authoring_result_tx, authoring_result_rx) = mpsc::channel();
+    let authoring_thread = thread::spawn(move || {
+        authoring_started_tx.send(()).unwrap();
+        authoring_result_tx
+            .send(authoring_for_thread.execute(update_request("v1", "v2")))
+            .unwrap();
+    });
+    authoring_started_rx
+        .recv_timeout(Duration::from_secs(3))
+        .expect("authoring update starts");
+    assert!(matches!(
+        authoring_result_rx.recv_timeout(Duration::from_millis(100)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    drop(held_authoring_guard);
+    assert!(
+        authoring_result_rx
+            .recv_timeout(Duration::from_secs(3))
+            .expect("authoring update resumes after guard release")
+            .ok
+    );
+    authoring_thread.join().unwrap();
+
+    let mutation_temp = TempRoot::new("mutation-lock");
+    let mutation = Arc::new(
+        DesktopDocumentMutationRuntime::new(mutation_temp.path.clone(), 4096)
+            .expect("mutation runtime"),
+    );
+    let created = mutation.execute(DesktopDocumentMutationRequestDto::Create {
+        operation_id: "create-mutation-lock".to_string(),
+        workspace_id: workspace_id.as_str().to_string(),
+        document_id: document_id.as_str().to_string(),
+        body: "# First\nbody".to_string(),
+        author: "local-user".to_string(),
+        summary: "Create".to_string(),
+    });
+    let current_version = created.data.expect("created document").current_version_id;
+    let independent_mutation = Arc::new(
+        DesktopDocumentMutationRuntime::new(mutation_temp.path.clone(), 4096)
+            .expect("independent mutation runtime"),
+    );
+    let held_mutation_guard = LocalDocumentMutationLock::new(mutation_temp.path.clone())
+        .acquire(&workspace_id, &document_id)
+        .expect("hold mutation document guard");
+    let mutation_for_thread = independent_mutation.clone();
+    let (mutation_started_tx, mutation_started_rx) = mpsc::channel();
+    let (mutation_result_tx, mutation_result_rx) = mpsc::channel();
+    let mutation_thread = thread::spawn(move || {
+        mutation_started_tx.send(()).unwrap();
+        mutation_result_tx
+            .send(
+                mutation_for_thread.execute(DesktopDocumentMutationRequestDto::Update {
+                    operation_id: "update-mutation-lock".to_string(),
+                    workspace_id: "workspace-1".to_string(),
+                    document_id: "doc-1".to_string(),
+                    expected_current_version_id: current_version,
+                    body: "# Second\nbody".to_string(),
+                    author: "local-user".to_string(),
+                    summary: "Update".to_string(),
+                }),
+            )
+            .unwrap();
+    });
+    mutation_started_rx
+        .recv_timeout(Duration::from_secs(3))
+        .expect("mutation update starts");
+    assert!(matches!(
+        mutation_result_rx.recv_timeout(Duration::from_millis(100)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    drop(held_mutation_guard);
+    let updated = mutation_result_rx
+        .recv_timeout(Duration::from_secs(3))
+        .expect("mutation update resumes after guard release");
+    assert!(updated.ok);
+    let updated_version = updated.data.expect("updated version").current_version_id;
+    mutation_thread.join().unwrap();
+
+    let query = DesktopDocumentQueryRuntime::new(mutation_temp.path.clone(), 4096)
+        .expect("query shared mutation state");
+    let current = query.execute(DesktopDocumentQueryRequestDto::Current {
+        workspace_id: workspace_id.as_str().to_string(),
+        document_id: document_id.as_str().to_string(),
+    });
+    let current = current.data.expect("updated current document");
+    assert_eq!(
+        current.current_version_token.as_deref(),
+        Some(updated_version.as_str())
+    );
+    assert_eq!(current.body.as_deref(), Some("# Second\nbody"));
+    let history = query.execute(DesktopDocumentQueryRequestDto::History {
+        workspace_id: workspace_id.as_str().to_string(),
+        document_id: document_id.as_str().to_string(),
+        cursor: None,
+        limit: 20,
+    });
+    assert_eq!(history.data.expect("shared history").entries.len(), 2);
 }
 
 #[test]
@@ -371,6 +492,220 @@ fn restore_preview_reads_authoritative_current_pointer_and_rich_diff() {
 }
 
 #[test]
+fn restore_derived_handoff_failure_preserves_previous_current_and_nonterminal_journal() {
+    let temp = TempRoot::new("restore-derived-handoff-failure");
+    let mutation = DesktopDocumentMutationRuntime::new(temp.path.clone(), 4096).expect("mutation");
+    let target = mutation
+        .execute(DesktopDocumentMutationRequestDto::Create {
+            operation_id: "create-handoff".to_string(),
+            workspace_id: "workspace-1".to_string(),
+            document_id: "doc-1".to_string(),
+            body: "# Before\nold body".to_string(),
+            author: "local-user".to_string(),
+            summary: "Create".to_string(),
+        })
+        .data
+        .expect("target")
+        .current_version_id;
+    let previous = mutation
+        .execute(DesktopDocumentMutationRequestDto::Update {
+            operation_id: "update-handoff".to_string(),
+            workspace_id: "workspace-1".to_string(),
+            document_id: "doc-1".to_string(),
+            expected_current_version_id: target.clone(),
+            body: "# Current\ncurrent body".to_string(),
+            author: "local-user".to_string(),
+            summary: "Update".to_string(),
+        })
+        .data
+        .expect("previous")
+        .current_version_id;
+    let runtime = DesktopDocumentAuthoringRuntime::new(temp.path.clone(), 4096).expect("authoring");
+    let work_root = temp.path.join("operations").join("projection");
+    let held_work_root = temp.path.join("operations").join("projection-held");
+    fs::rename(&work_root, &held_work_root).expect("hold existing work");
+    fs::write(&work_root, b"blocked").expect("block new projection work");
+
+    let failed = runtime.execute(DesktopDocumentAuthoringRequestDto::Restore {
+        operation_id: "restore-handoff".to_string(),
+        workspace_id: "workspace-1".to_string(),
+        document_id: "doc-1".to_string(),
+        target_version_id: target.clone(),
+        expected_current_version_id: previous.clone(),
+        author: "local-user".to_string(),
+        summary: "Restore".to_string(),
+    });
+    assert!(!failed.ok);
+    assert_eq!(
+        failed.error_code.as_deref(),
+        Some("DOCUMENT_RESTORE_RECOVERY_REQUIRED")
+    );
+    let current = DesktopDocumentQueryRuntime::new(temp.path.clone(), 4096)
+        .expect("query")
+        .execute(DesktopDocumentQueryRequestDto::Current {
+            workspace_id: "workspace-1".to_string(),
+            document_id: "doc-1".to_string(),
+        });
+    let current = current.data.expect("previous current remains readable");
+    assert_eq!(
+        current.current_version_token.as_deref(),
+        Some(previous.as_str())
+    );
+    assert_eq!(current.body.as_deref(), Some("# Current\ncurrent body"));
+    let journal = LocalDocumentOperationJournal::new(temp.path.join(LOCAL_DOCUMENT_JOURNAL_ROOT));
+    let attempt = journal
+        .load_operation(&DocumentOperationId::new("restore-handoff").unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        attempt.state(),
+        DocumentOperationJournalState::RecoveryRequired
+    );
+
+    fs::remove_file(&work_root).unwrap();
+    fs::rename(held_work_root, work_root).unwrap();
+    drop(runtime);
+    let restarted = DesktopDocumentAuthoringRuntime::new(temp.path.clone(), 4096)
+        .expect("startup repairs derived projections for the previous current");
+    let home = LocalWorkspaceHomeProjectionStore::new(temp.path.clone())
+        .load_workspace_home(
+            &WorkspaceId::new("workspace-1").unwrap(),
+            WorkspaceHomeProjectionLimits::new(100, 100, 100, 100, 100).unwrap(),
+        )
+        .unwrap();
+    assert_eq!(home.recent_documents()[0].title(), "Current");
+    let retried = restarted.execute(DesktopDocumentAuthoringRequestDto::Restore {
+        operation_id: "restore-handoff".to_string(),
+        workspace_id: "workspace-1".to_string(),
+        document_id: "doc-1".to_string(),
+        target_version_id: target,
+        expected_current_version_id: previous,
+        author: "local-user".to_string(),
+        summary: "Restore".to_string(),
+    });
+    assert!(
+        retried.ok,
+        "same operation should finish after derived work is available: {:?}",
+        retried.error_code
+    );
+    let history = DesktopDocumentQueryRuntime::new(temp.path.clone(), 4096)
+        .expect("query")
+        .execute(DesktopDocumentQueryRequestDto::History {
+            workspace_id: "workspace-1".to_string(),
+            document_id: "doc-1".to_string(),
+            cursor: None,
+            limit: 20,
+        });
+    assert_eq!(history.data.expect("history").entries.len(), 3);
+}
+
+#[test]
+fn restore_home_catalog_and_fanout_handoff_failures_repair_previous_on_restart() {
+    for (label, directory) in [
+        ("home", "home-projections"),
+        ("catalog", "document-link-catalog"),
+        ("fanout", "link-projections"),
+    ] {
+        let temp = TempRoot::new(label);
+        let mutation =
+            DesktopDocumentMutationRuntime::new(temp.path.clone(), 4096).expect("mutation");
+        let target = mutation
+            .execute(DesktopDocumentMutationRequestDto::Create {
+                operation_id: format!("create-{label}"),
+                workspace_id: "workspace-1".to_string(),
+                document_id: "doc-1".to_string(),
+                body: "# Before\nold body".to_string(),
+                author: "local-user".to_string(),
+                summary: "Create".to_string(),
+            })
+            .data
+            .expect("target")
+            .current_version_id;
+        let previous = mutation
+            .execute(DesktopDocumentMutationRequestDto::Update {
+                operation_id: format!("update-{label}"),
+                workspace_id: "workspace-1".to_string(),
+                document_id: "doc-1".to_string(),
+                expected_current_version_id: target.clone(),
+                body: "# Current\ncurrent body".to_string(),
+                author: "local-user".to_string(),
+                summary: "Update".to_string(),
+            })
+            .data
+            .expect("previous")
+            .current_version_id;
+        let runtime =
+            DesktopDocumentAuthoringRuntime::new(temp.path.clone(), 4096).expect("authoring");
+        let blocker = if label == "fanout" {
+            temp.path.join(directory)
+        } else {
+            temp.path
+                .join(directory)
+                .join(format!("{}.snapshot", hex("workspace-1")))
+        };
+        let original = if label == "fanout" {
+            let held = temp.path.join("link-projections-held");
+            if blocker.exists() {
+                fs::rename(&blocker, held).unwrap();
+            }
+            fs::write(&blocker, b"blocked").unwrap();
+            None
+        } else {
+            let original = fs::read(&blocker).expect("existing projection");
+            fs::remove_file(&blocker).unwrap();
+            fs::create_dir(&blocker).unwrap();
+            Some(original)
+        };
+        let failed = runtime.execute(DesktopDocumentAuthoringRequestDto::Restore {
+            operation_id: format!("restore-{label}"),
+            workspace_id: "workspace-1".to_string(),
+            document_id: "doc-1".to_string(),
+            target_version_id: target,
+            expected_current_version_id: previous.clone(),
+            author: "local-user".to_string(),
+            summary: "Restore".to_string(),
+        });
+        assert_eq!(
+            failed.error_code.as_deref(),
+            Some("DOCUMENT_RESTORE_RECOVERY_REQUIRED")
+        );
+        let current = DesktopDocumentQueryRuntime::new(temp.path.clone(), 4096)
+            .expect("query")
+            .execute(DesktopDocumentQueryRequestDto::Current {
+                workspace_id: "workspace-1".to_string(),
+                document_id: "doc-1".to_string(),
+            })
+            .data
+            .expect("previous current");
+        assert_eq!(
+            current.current_version_token.as_deref(),
+            Some(previous.as_str())
+        );
+        assert_eq!(current.body.as_deref(), Some("# Current\ncurrent body"));
+        if let Some(original) = original {
+            fs::remove_dir(&blocker).unwrap();
+            fs::write(&blocker, original).unwrap();
+        } else {
+            fs::remove_file(&blocker).unwrap();
+            let held = temp.path.join("link-projections-held");
+            if held.exists() {
+                fs::rename(held, &blocker).unwrap();
+            }
+        }
+        drop(runtime);
+        let _restarted = DesktopDocumentAuthoringRuntime::new(temp.path.clone(), 4096)
+            .expect("previous event replay");
+        let home = LocalWorkspaceHomeProjectionStore::new(temp.path.clone())
+            .load_workspace_home(
+                &WorkspaceId::new("workspace-1").unwrap(),
+                WorkspaceHomeProjectionLimits::new(100, 100, 100, 100, 100).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(home.recent_documents()[0].title(), "Current");
+    }
+}
+
+#[test]
 fn restore_preview_and_apply_block_unchanged_missing_target_asset_without_writes() {
     let temp = TempRoot::new("authoritative-restore-missing-asset");
     let mutation = DesktopDocumentMutationRuntime::new(temp.path.clone(), 4096).expect("mutation");
@@ -469,7 +804,7 @@ fn restore_preview_and_apply_block_unchanged_missing_target_asset_without_writes
 }
 
 #[test]
-fn authoring_startup_recovers_committed_restore_projection_and_enqueues_derived_work() {
+fn authoring_startup_repairs_failed_restore_previous_derived_work() {
     let temp = TempRoot::new("startup-restore-recovery");
     let mutation = DesktopDocumentMutationRuntime::new(temp.path.clone(), 4096).expect("mutation");
     let target = mutation.execute(DesktopDocumentMutationRequestDto::Create {
@@ -520,7 +855,7 @@ fn authoring_startup_recovers_committed_restore_projection_and_enqueues_derived_
     });
     assert_eq!(
         current.data.expect("recovered current").body.as_deref(),
-        Some("# 과거 제목\n과거 본문")
+        Some("# 현재 제목\n현재 본문")
     );
     let history = query.execute(DesktopDocumentQueryRequestDto::History {
         workspace_id: "workspace-1".to_string(),
@@ -534,7 +869,7 @@ fn authoring_startup_recovers_committed_restore_projection_and_enqueues_derived_
             .list_resumable(20)
             .expect("projection work")
             .len(),
-        9
+        6
     );
     let _second_restart = DesktopDocumentAuthoringRuntime::new(temp.path.clone(), 4096)
         .expect("idempotent startup recovery");
@@ -543,7 +878,7 @@ fn authoring_startup_recovers_committed_restore_projection_and_enqueues_derived_
             .list_resumable(20)
             .expect("idempotent projection work")
             .len(),
-        9
+        6
     );
 }
 

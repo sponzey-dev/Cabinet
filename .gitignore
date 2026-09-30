@@ -6,6 +6,9 @@ Thumbs.db
 Desktop.ini
 ehthumbs.db
 Icon?
+!apps/desktop/src-tauri/icons/
+!apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.png
+!apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.icns
 ._*
 *.swp
 *.swo
@@ -109,6 +112,7 @@ node_modules/
 
 # Frontend build outputs
 apps/web/public/app.bundle.js
+apps/desktop/resources/THIRD_PARTY_NOTICES.txt
 dist/
 dist-ssr/
 build/
@@ -162,6 +166,8 @@ src-tauri/icons/*.png
 **/src-tauri/icons/*.png
 !src-tauri/icons/.gitkeep
 !**/src-tauri/icons/.gitkeep
+!apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.png
+!apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.icns
 
 # Tauri bundles and installers
 src-tauri/target/*/bundle/

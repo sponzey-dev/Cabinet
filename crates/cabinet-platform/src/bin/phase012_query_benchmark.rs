@@ -30,6 +30,7 @@ use cabinet_domain::version::{
     VersionSummary,
 };
 use cabinet_domain::workspace::WorkspaceId;
+use cabinet_platform::p0_fixture_materializer::P0FixtureMaterializer;
 use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
 use cabinet_ports::canvas_repository::{CanvasRecord, CanvasRepository};
 use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
@@ -53,16 +54,13 @@ use cabinet_usecases::graph::{
 };
 use cabinet_usecases::search::{SearchDocumentsInput, SearchDocumentsUsecase};
 
-const DOCUMENT_COUNT: usize = 10_000;
 const HISTORY_VERSION_COUNT: usize = 1_000;
-const LINK_COUNT: usize = 50_000;
 const GRAPH_NODE_COUNT: usize = 10_000;
 const GRAPH_EDGE_COUNT: usize = 50_000;
 const GLOBAL_STANDARD_NODE_COUNT: usize = 500;
 const GLOBAL_STANDARD_EDGE_COUNT: usize = 2_000;
 const CANVAS_NODE_COUNT: usize = 2_000;
 const CANVAS_EDGE_COUNT: usize = 4_000;
-const ASSET_COUNT: usize = 10_000;
 const PAGE_SIZE: usize = 50;
 const WARMUP_COUNT: usize = 30;
 const SAMPLE_COUNT: usize = 200;
@@ -73,7 +71,8 @@ const TARGET_DOCUMENT: &str = "doc-09999";
 fn main() {
     let root = benchmark_root();
     fs::create_dir_all(&root).expect("benchmark root");
-    let fixture = Fixture::seed(root.clone());
+    let materializer = P0FixtureMaterializer::current_local();
+    let fixture = Fixture::seed(root.clone(), materializer);
     let mut measurements = Vec::new();
 
     measurements.push(measure(
@@ -236,7 +235,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    fn seed(root: PathBuf) -> Self {
+    fn seed(root: PathBuf, materializer: P0FixtureMaterializer) -> Self {
         let workspace = WorkspaceId::new(WORKSPACE).expect("workspace");
         let body_policy = DocumentBodyPolicy::new(16 * 1024).expect("body policy");
         let mut documents =
@@ -250,12 +249,21 @@ impl Fixture {
         let mut canvas = DurableCanvasRepository::new(root.clone());
         let mut assets = DurableAssetMetadataCatalog::new(root.clone());
 
-        for index in 0..DOCUMENT_COUNT {
+        for index in 0..materializer.document_count() {
+            let descriptor = materializer
+                .descriptor_at(index)
+                .expect("fixture descriptor");
             let id = document_id(index);
-            let title = if index.is_multiple_of(2) {
-                format!("Benchmark Note {index:05}")
-            } else {
-                format!("Benchmark Knowledge {index:05}")
+            let title = match descriptor.language() {
+                cabinet_core::performance::KnowledgeCorpusLanguage::Korean => {
+                    format!("Benchmark Korean {index:05}")
+                }
+                cabinet_core::performance::KnowledgeCorpusLanguage::English => {
+                    format!("Benchmark English {index:05}")
+                }
+                cabinet_core::performance::KnowledgeCorpusLanguage::Mixed => {
+                    format!("Benchmark Mixed {index:05}")
+                }
             };
             let title = DocumentTitle::new(&title).expect("title");
             let path = DocumentPath::new(&format!("fixture/{index:05}.md")).expect("path");
@@ -285,10 +293,10 @@ impl Fixture {
         }
 
         seed_history(&mut versions, &workspace, body_policy);
-        seed_links(&mut links, &workspace);
+        seed_links(&mut links, &workspace, materializer);
         seed_graph(&mut graphs, &mut current_versions, &workspace);
         seed_canvas(&mut canvas, &workspace);
-        seed_assets(&mut assets, &workspace);
+        seed_assets(&mut assets, &workspace, materializer.asset_count());
 
         Self {
             documents,
@@ -377,11 +385,18 @@ fn seed_history(
     }
 }
 
-fn seed_links(links: &mut LocalLinkIndex, workspace: &WorkspaceId) {
+fn seed_links(
+    links: &mut LocalLinkIndex,
+    workspace: &WorkspaceId,
+    materializer: P0FixtureMaterializer,
+) {
     let target = DocumentId::new(TARGET_DOCUMENT).expect("target");
-    for source_index in 0..DOCUMENT_COUNT {
+    for source_index in 0..materializer.document_count() {
         let source = document_id(source_index);
-        let backlinks = (0..(LINK_COUNT / DOCUMENT_COUNT))
+        let backlinks = (0..materializer
+            .descriptor_at(source_index)
+            .expect("fixture descriptor")
+            .assigned_link_count())
             .map(|offset| {
                 Backlink::new(
                     source.clone(),
@@ -473,8 +488,12 @@ fn graph_record(
     GraphProjectionRecord::new_with_revision(graph, "performance-revision").expect("record")
 }
 
-fn seed_assets(assets: &mut DurableAssetMetadataCatalog, workspace: &WorkspaceId) {
-    for index in 0..ASSET_COUNT {
+fn seed_assets(
+    assets: &mut DurableAssetMetadataCatalog,
+    workspace: &WorkspaceId,
+    asset_count: usize,
+) {
+    for index in 0..asset_count {
         let asset_id = AssetId::from_sha256_hex(&format!("{index:064x}")).expect("asset id");
         let metadata = AssetMetadata::new(
             asset_id,

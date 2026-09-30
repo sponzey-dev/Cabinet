@@ -1,5 +1,6 @@
 use cabinet_domain::workspace::{
-    Workspace, WorkspaceError, WorkspaceId, WorkspaceName, WorkspacePath,
+    CapabilityAvailability, Workspace, WorkspaceCapability, WorkspaceError, WorkspaceId,
+    WorkspaceMode, WorkspaceModePolicy, WorkspaceName, WorkspacePath, WorkspaceReleaseStatus,
 };
 
 #[test]
@@ -62,4 +63,43 @@ fn workspace_aggregate_uses_explicit_id_name_and_logical_path() {
     assert_eq!(workspace.id().as_str(), "workspace-1");
     assert_eq!(workspace.name().as_str(), "Cabinet");
     assert_eq!(workspace.path().as_str(), "team/cabinet");
+}
+
+#[test]
+fn workspace_mode_policy_keeps_personal_local_current_and_shared_deferred() {
+    let personal = WorkspaceModePolicy::for_mode(WorkspaceMode::PersonalLocal);
+    assert_eq!(
+        personal.release_status(),
+        WorkspaceReleaseStatus::CurrentCertified
+    );
+    assert_eq!(
+        personal.capability(WorkspaceCapability::EmbeddedLocalStorage),
+        CapabilityAvailability::Available
+    );
+    assert_eq!(
+        personal.capability(WorkspaceCapability::SharedServer),
+        CapabilityAvailability::Unavailable
+    );
+    assert_eq!(
+        personal.capability(WorkspaceCapability::RemoteIdentity),
+        CapabilityAvailability::Unavailable
+    );
+
+    let shared = WorkspaceModePolicy::for_mode(WorkspaceMode::Shared);
+    assert_eq!(
+        shared.release_status(),
+        WorkspaceReleaseStatus::ApprovedDeferred
+    );
+    assert_eq!(
+        shared.capability(WorkspaceCapability::SharedServer),
+        CapabilityAvailability::Deferred
+    );
+    assert_eq!(
+        shared.capability(WorkspaceCapability::VersionedRestApi),
+        CapabilityAvailability::Deferred
+    );
+    assert_eq!(
+        shared.capability(WorkspaceCapability::McpReadSearch),
+        CapabilityAvailability::Deferred
+    );
 }

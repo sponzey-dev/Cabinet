@@ -358,11 +358,11 @@ pub fn is_collaboration_realtime_route(route_id: &str) -> bool {
 }
 
 impl<
-    S: CollaborationSessionStore,
-    E: CollaborationEventLog,
-    P: PermissionDecisionPort,
-    T: RealtimeTransport,
-> CollaborationRealtimeRuntimeTarget<S, E, P, T>
+        S: CollaborationSessionStore,
+        E: CollaborationEventLog,
+        P: PermissionDecisionPort,
+        T: RealtimeTransport,
+    > CollaborationRealtimeRuntimeTarget<S, E, P, T>
 {
     pub fn new(session_store: S, event_log: E, permission_decision: P, transport: T) -> Self {
         Self {
@@ -387,11 +387,11 @@ impl<
 }
 
 impl<
-    S: CollaborationSessionStore,
-    E: CollaborationEventLog,
-    P: PermissionDecisionPort,
-    T: RealtimeTransport,
-> ServerUsecaseTarget for CollaborationRealtimeRuntimeTarget<S, E, P, T>
+        S: CollaborationSessionStore,
+        E: CollaborationEventLog,
+        P: PermissionDecisionPort,
+        T: RealtimeTransport,
+    > ServerUsecaseTarget for CollaborationRealtimeRuntimeTarget<S, E, P, T>
 {
     fn handle(&self, input: UsecaseInputDto) -> Result<UsecaseOutputDto, ServerBoundaryError> {
         let command = match command_from_input(&input) {

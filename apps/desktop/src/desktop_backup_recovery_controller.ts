@@ -1,6 +1,7 @@
 export type DesktopBackupDataClass =
   | "current_documents" | "version_history" | "canvas_records"
   | "asset_metadata" | "asset_objects" | "asset_associations"
+  | "capture_inbox_metadata"
   | "graph_rebuild_metadata" | "search_rebuild_metadata";
 
 export interface DesktopBackupManifestEntry {

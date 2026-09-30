@@ -34,6 +34,7 @@ export interface WorkspaceShellDocumentTreeOptions {
   readonly onCreateDocumentGroup?: (label: string, parentGroupId?: string) => void;
   readonly onDeleteDocumentGroup?: (groupId: string) => void;
   readonly onMoveDocumentToGroup?: (documentKey: string, groupId: string | undefined) => void;
+  readonly sidebarAfterDocumentTree?: React.ReactNode;
 }
 
 export interface WorkspaceShellElementOptions extends WorkspaceShellDocumentTreeOptions {
@@ -109,6 +110,7 @@ export function createWorkspaceShellElement(options: WorkspaceShellElementOption
         onDeleteGroup: options.onDeleteDocumentGroup,
         onMoveDocument: options.onMoveDocumentToGroup,
       }),
+      options.sidebarAfterDocumentTree,
       e("div", { className: "sidebar-footer" }, e("span", { className: "saved-indicator" }, e("i", { "aria-hidden": "true" }), options.savedStatus ?? message("shell.saved"))),
     ),
     e("header", { className: `desktop-topbar${options.topbarClassName ? ` ${options.topbarClassName}` : ""}` }, options.topbarContent ?? e(

@@ -5,6 +5,7 @@ use cabinet_domain::projection_work::{
 use cabinet_ports::projection_work::{
     ProjectionEnqueueOutcome, ProjectionWorkRepository, ProjectionWorkRepositoryError,
 };
+use cabinet_ports::projection_work_clock::{ProjectionWorkClock, ProjectionWorkClockError};
 use cabinet_usecases::document::DocumentChangeEvent;
 use cabinet_usecases::projection_work::{EnqueueProjectionWorkError, EnqueueProjectionWorkUsecase};
 
@@ -20,7 +21,7 @@ fn supported_document_changes_enqueue_distinct_search_links_and_graph_pending_wo
     ] {
         let mut repository = FakeRepository::default();
         let output = EnqueueProjectionWorkUsecase::new()
-            .execute(event, &mut repository)
+            .execute(event, &Clock, &mut repository)
             .expect("enqueue");
 
         assert_eq!(output.enqueued_count(), 3);
@@ -32,24 +33,22 @@ fn supported_document_changes_enqueue_distinct_search_links_and_graph_pending_wo
         );
         assert_eq!(repository.works[1].identity().kind(), ProjectionKind::Links);
         assert_eq!(repository.works[2].identity().kind(), ProjectionKind::Graph);
-        assert!(
-            repository
-                .works
-                .iter()
-                .all(|work| work.state() == ProjectionWorkState::Pending)
-        );
-        assert!(
-            repository
-                .works
-                .iter()
-                .all(|work| work.identity().version_id().as_str() == "version-1")
-        );
-        assert!(
-            repository
-                .works
-                .iter()
-                .all(|work| work.identity().change_kind() == change_kind)
-        );
+        assert!(repository
+            .works
+            .iter()
+            .all(|work| work.state() == ProjectionWorkState::Pending));
+        assert!(repository
+            .works
+            .iter()
+            .all(|work| work.identity().version_id().as_str() == "version-1"));
+        assert!(repository
+            .works
+            .iter()
+            .all(|work| work.identity().change_kind() == change_kind));
+        assert!(repository
+            .works
+            .iter()
+            .all(|work| { work.identity().occurred_at_epoch_ms() == Some(1_723_960_000_123) }));
     }
 }
 
@@ -60,7 +59,7 @@ fn projection_enqueue_counts_duplicates_and_maps_safe_failures() {
         ..FakeRepository::default()
     };
     let output = EnqueueProjectionWorkUsecase::new()
-        .execute(updated(), &mut duplicate)
+        .execute(updated(), &Clock, &mut duplicate)
         .expect("duplicates");
     assert_eq!(output.enqueued_count(), 0);
     assert_eq!(output.duplicate_count(), 3);
@@ -70,7 +69,7 @@ fn projection_enqueue_counts_duplicates_and_maps_safe_failures() {
         ..FakeRepository::default()
     };
     let error = EnqueueProjectionWorkUsecase::new()
-        .execute(updated(), &mut failed)
+        .execute(updated(), &Clock, &mut failed)
         .expect_err("failure");
     assert_eq!(error, EnqueueProjectionWorkError::RepositoryUnavailable);
     assert_eq!(error.code(), "projection_enqueue.repository_unavailable");
@@ -87,11 +86,19 @@ fn projection_enqueue_rejects_invalid_identity_without_writes() {
             title: "Document".to_string(),
             path: "document.md".to_string(),
         },
+        &Clock,
         &mut repository,
     );
 
     assert_eq!(invalid, Err(EnqueueProjectionWorkError::InvalidIdentity));
     assert!(repository.works.is_empty());
+}
+
+struct Clock;
+impl ProjectionWorkClock for Clock {
+    fn now_epoch_ms(&self) -> Result<u64, ProjectionWorkClockError> {
+        Ok(1_723_960_000_123)
+    }
 }
 
 #[derive(Default)]

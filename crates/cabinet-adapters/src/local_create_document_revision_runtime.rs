@@ -16,6 +16,7 @@ use crate::guarded_document_revision_commit::GuardedDocumentRevisionCommit;
 use crate::local_current_document_revision_projection::LocalCurrentDocumentRevisionProjectionWriter;
 use crate::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
 use crate::local_document_mutation_fingerprint::LocalDocumentMutationFingerprint;
+use crate::local_document_mutation_lock::{LocalDocumentMutationGuard, LocalDocumentMutationLock};
 use crate::local_document_operation_journal::LocalDocumentOperationJournal;
 use crate::local_document_revision_metadata::{
     LocalDocumentRevisionMetadataSource, LocalDocumentRevisionNumberAllocator,
@@ -34,10 +35,12 @@ pub struct LocalCreateDocumentRevisionRuntime {
     pointer: LocalCurrentDocumentVersionPointer,
     journal: LocalDocumentOperationJournal,
     projection: LocalCurrentDocumentRevisionProjectionWriter,
+    mutation_lock: LocalDocumentMutationLock,
 }
 
 impl LocalCreateDocumentRevisionRuntime {
     pub fn new(app_data_root: PathBuf, body_policy: DocumentBodyPolicy) -> Self {
+        let mutation_lock = LocalDocumentMutationLock::new(app_data_root.clone());
         Self {
             usecase: CreateDocumentRevisionUsecase::new(body_policy),
             fingerprint: LocalDocumentMutationFingerprint::new(),
@@ -56,6 +59,7 @@ impl LocalCreateDocumentRevisionRuntime {
                 app_data_root,
                 body_policy,
             ),
+            mutation_lock,
         }
     }
 
@@ -63,10 +67,40 @@ impl LocalCreateDocumentRevisionRuntime {
         &mut self,
         input: CreateDocumentRevisionInput,
     ) -> Result<CreateDocumentRevisionOutput, CreateDocumentRevisionError> {
+        self.usecase.validate_input(&input)?;
         let workspace_id = WorkspaceId::new(input.workspace_id())
             .map_err(|_| CreateDocumentRevisionError::InvalidInput)?;
         let document_id = DocumentId::new(input.document_id())
             .map_err(|_| CreateDocumentRevisionError::InvalidInput)?;
+        let guard = self
+            .mutation_lock
+            .acquire(&workspace_id, &document_id)
+            .map_err(|_| CreateDocumentRevisionError::RecoveryRequired)?;
+        self.execute_with_guard(input, &guard)
+    }
+
+    pub fn execute_with_guard(
+        &mut self,
+        input: CreateDocumentRevisionInput,
+        guard: &LocalDocumentMutationGuard,
+    ) -> Result<CreateDocumentRevisionOutput, CreateDocumentRevisionError> {
+        self.usecase.validate_input(&input)?;
+        let workspace_id = WorkspaceId::new(input.workspace_id())
+            .map_err(|_| CreateDocumentRevisionError::InvalidInput)?;
+        let document_id = DocumentId::new(input.document_id())
+            .map_err(|_| CreateDocumentRevisionError::InvalidInput)?;
+        if !guard.matches(&self.mutation_lock, &workspace_id, &document_id) {
+            return Err(CreateDocumentRevisionError::RecoveryRequired);
+        }
+        self.execute_locked(input, workspace_id, document_id)
+    }
+
+    fn execute_locked(
+        &mut self,
+        input: CreateDocumentRevisionInput,
+        workspace_id: WorkspaceId,
+        document_id: DocumentId,
+    ) -> Result<CreateDocumentRevisionOutput, CreateDocumentRevisionError> {
         let version_reader = self.versions.clone();
         let pointer_reader = self.pointer.clone();
         let allocator = LocalDocumentRevisionNumberAllocator::new(&version_reader, &pointer_reader);

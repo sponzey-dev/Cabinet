@@ -15,7 +15,8 @@ use cabinet_ports::projection_work::{
 
 use crate::local_atomic_file::write_text_atomically;
 
-const CURRENT_SCHEMA_HEADER: &str = "schema\t2";
+const CURRENT_SCHEMA_HEADER: &str = "schema\t3";
+const PREVIOUS_SCHEMA_HEADER: &str = "schema\t2";
 const LEGACY_SCHEMA_HEADER: &str = "schema\t1";
 
 #[derive(Debug, Clone)]
@@ -53,7 +54,7 @@ impl ProjectionWorkRepository for DurableProjectionWorkRepository {
     ) -> Result<ProjectionEnqueueOutcome, ProjectionWorkRepositoryError> {
         let path = self.record_path(work.identity());
         if let Some(existing) = self.get(work.identity())? {
-            if existing.identity() != work.identity() {
+            if !same_idempotency_identity(existing.identity(), work.identity()) {
                 return Err(ProjectionWorkRepositoryError::Conflict);
             }
             return Ok(ProjectionEnqueueOutcome::AlreadyExists);
@@ -67,14 +68,16 @@ impl ProjectionWorkRepository for DurableProjectionWorkRepository {
         identity: &ProjectionWorkIdentity,
     ) -> Result<Option<ProjectionWork>, ProjectionWorkRepositoryError> {
         match read_work(&self.record_path(identity)) {
-            Ok(work) if work.identity() == identity => Ok(Some(work)),
+            Ok(work) if same_idempotency_identity(work.identity(), identity) => Ok(Some(work)),
             Ok(_) => Err(ProjectionWorkRepositoryError::Conflict),
             Err(ReadWorkError::NotFound) => {
                 let Some(legacy_path) = self.legacy_record_path(identity) else {
                     return Ok(None);
                 };
                 match read_work(&legacy_path) {
-                    Ok(work) if work.identity() == identity => Ok(Some(work)),
+                    Ok(work) if same_idempotency_identity(work.identity(), identity) => {
+                        Ok(Some(work))
+                    }
                     Ok(_) => Err(ProjectionWorkRepositoryError::Conflict),
                     Err(ReadWorkError::NotFound) => Ok(None),
                     Err(ReadWorkError::Repository(error)) => Err(error),
@@ -106,7 +109,7 @@ impl ProjectionWorkRepository for DurableProjectionWorkRepository {
             }
             Err(ReadWorkError::Repository(error)) => return Err(error),
         };
-        if current.identity() != work.identity() {
+        if !same_idempotency_identity(current.identity(), work.identity()) {
             return Err(ProjectionWorkRepositoryError::Conflict);
         }
         if current.state() != expected_state {
@@ -156,6 +159,13 @@ impl ProjectionWorkRepository for DurableProjectionWorkRepository {
     }
 }
 
+fn same_idempotency_identity(
+    left: &ProjectionWorkIdentity,
+    right: &ProjectionWorkIdentity,
+) -> bool {
+    left.idempotency_key() == right.idempotency_key()
+}
+
 fn write_work(path: &Path, work: &ProjectionWork) -> Result<(), ProjectionWorkRepositoryError> {
     write_text_atomically(path, encode_work(work))
         .map(|_| ())
@@ -181,12 +191,16 @@ fn read_work(path: &Path) -> Result<ProjectionWork, ReadWorkError> {
 fn encode_work(work: &ProjectionWork) -> String {
     let identity = work.identity();
     let payload = format!(
-        "workspace\t{}\ndocument\t{}\nversion\t{}\nkind\t{}\nchange\t{}\nstate\t{}\nattempt\t{}\n",
+        "workspace\t{}\ndocument\t{}\nversion\t{}\nkind\t{}\nchange\t{}\noccurred_at_epoch_ms\t{}\nstate\t{}\nattempt\t{}\n",
         hex_encode(identity.workspace_id().as_str()),
         hex_encode(identity.document_id().as_str()),
         hex_encode(identity.version_id().as_str()),
         identity.kind().as_str(),
         identity.change_kind().as_str(),
+        identity
+            .occurred_at_epoch_ms()
+            .map(|value| value.to_string())
+            .unwrap_or_default(),
         encode_state(work.state()),
         work.attempt(),
     );
@@ -199,7 +213,8 @@ fn encode_work(work: &ProjectionWork) -> String {
 fn decode_work(text: &str) -> Result<ProjectionWork, ProjectionWorkRepositoryError> {
     let mut lines = text.lines();
     let schema = match lines.next() {
-        Some(CURRENT_SCHEMA_HEADER) => 2,
+        Some(CURRENT_SCHEMA_HEADER) => 3,
+        Some(PREVIOUS_SCHEMA_HEADER) => 2,
         Some(LEGACY_SCHEMA_HEADER) => 1,
         Some(line) if line.starts_with("schema\t") => {
             return Err(ProjectionWorkRepositoryError::UnsupportedSchema);
@@ -220,7 +235,15 @@ fn decode_work(text: &str) -> Result<ProjectionWork, ProjectionWorkRepositoryErr
         .map(|line| line.split_once('\t'))
         .collect::<Option<Vec<_>>>()
         .ok_or(ProjectionWorkRepositoryError::CorruptedRecord)?;
-    if fields.len() != if schema == 2 { 7 } else { 6 } {
+    if fields.len()
+        != if schema == 3 {
+            8
+        } else if schema == 2 {
+            7
+        } else {
+            6
+        }
+    {
         return Err(ProjectionWorkRepositoryError::CorruptedRecord);
     }
     let find = |name: &str| {
@@ -236,13 +259,29 @@ fn decode_work(text: &str) -> Result<ProjectionWork, ProjectionWorkRepositoryErr
     let version = VersionId::new(&hex_decode(find("version")?)?)
         .map_err(|_| ProjectionWorkRepositoryError::CorruptedRecord)?;
     let kind = decode_kind(find("kind")?)?;
-    let change_kind = if schema == 2 {
+    let change_kind = if schema >= 2 {
         decode_change_kind(find("change")?)?
     } else {
         ProjectionChangeKind::Updated
     };
     let identity =
         ProjectionWorkIdentity::for_change(workspace, document, version, kind, change_kind);
+    let identity = if schema == 3 {
+        let value = find("occurred_at_epoch_ms")?;
+        if value.is_empty() {
+            identity
+        } else {
+            identity
+                .with_occurred_at_epoch_ms(
+                    value
+                        .parse::<u64>()
+                        .map_err(|_| ProjectionWorkRepositoryError::CorruptedRecord)?,
+                )
+                .map_err(|_| ProjectionWorkRepositoryError::CorruptedRecord)?
+        }
+    } else {
+        identity
+    };
     let attempt = find("attempt")?
         .parse::<u32>()
         .map_err(|_| ProjectionWorkRepositoryError::CorruptedRecord)?;

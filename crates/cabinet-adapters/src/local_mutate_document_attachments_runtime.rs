@@ -33,6 +33,7 @@ use crate::local_current_document_revision_projection::{
 };
 use crate::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
 use crate::local_document_mutation_fingerprint::LocalDocumentMutationFingerprint;
+use crate::local_document_mutation_lock::{LocalDocumentMutationGuard, LocalDocumentMutationLock};
 use crate::local_document_operation_journal::{
     LocalDocumentOperationJournal, LocalRestoreCandidateScanError,
 };
@@ -53,6 +54,7 @@ pub struct LocalMutateDocumentAttachmentsRuntime {
     attachment_projection: LocalCurrentDocumentAttachmentProjection,
     legacy_associations: DurableAssetAssociationCatalog,
     projection: LocalCurrentDocumentRevisionProjectionWriter,
+    mutation_lock: LocalDocumentMutationLock,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +109,7 @@ pub enum LocalAttachmentMutationProjectionRecoveryError {
 
 impl LocalMutateDocumentAttachmentsRuntime {
     pub fn new(app_data_root: PathBuf, body_policy: DocumentBodyPolicy) -> Self {
+        let mutation_lock = LocalDocumentMutationLock::new(app_data_root.clone());
         Self {
             usecase: MutateDocumentAttachmentsUsecase::new(),
             fingerprint: LocalDocumentMutationFingerprint::new(),
@@ -133,6 +136,7 @@ impl LocalMutateDocumentAttachmentsRuntime {
                 app_data_root,
                 body_policy,
             ),
+            mutation_lock,
         }
     }
 
@@ -144,6 +148,34 @@ impl LocalMutateDocumentAttachmentsRuntime {
             .map_err(|_| MutateDocumentAttachmentsError::InvalidInput)?;
         let document_id = DocumentId::new(input.document_id())
             .map_err(|_| MutateDocumentAttachmentsError::InvalidInput)?;
+        let guard = self
+            .mutation_lock
+            .acquire(&workspace_id, &document_id)
+            .map_err(|_| MutateDocumentAttachmentsError::StorageUnavailable)?;
+        self.execute_with_guard(input, &guard)
+    }
+
+    pub fn execute_with_guard(
+        &mut self,
+        input: MutateDocumentAttachmentsInput,
+        guard: &LocalDocumentMutationGuard,
+    ) -> Result<MutateDocumentAttachmentsOutput, MutateDocumentAttachmentsError> {
+        let workspace_id = WorkspaceId::new(input.workspace_id())
+            .map_err(|_| MutateDocumentAttachmentsError::InvalidInput)?;
+        let document_id = DocumentId::new(input.document_id())
+            .map_err(|_| MutateDocumentAttachmentsError::InvalidInput)?;
+        if !guard.matches(&self.mutation_lock, &workspace_id, &document_id) {
+            return Err(MutateDocumentAttachmentsError::RecoveryRequired);
+        }
+        self.execute_locked(input, workspace_id, document_id)
+    }
+
+    fn execute_locked(
+        &mut self,
+        input: MutateDocumentAttachmentsInput,
+        workspace_id: WorkspaceId,
+        document_id: DocumentId,
+    ) -> Result<MutateDocumentAttachmentsOutput, MutateDocumentAttachmentsError> {
         let path = self
             .current_documents
             .get_current_by_id(&workspace_id, &document_id)
@@ -243,6 +275,10 @@ impl LocalMutateDocumentAttachmentsRuntime {
         let mut recovered = Vec::new();
         let mut skipped_stale_count = 0;
         for candidate in candidates {
+            let _guard = self
+                .mutation_lock
+                .acquire(candidate.workspace_id(), candidate.document_id())
+                .map_err(|_| LocalAttachmentMutationProjectionRecoveryError::StorageUnavailable)?;
             let current = self
                 .pointer
                 .load_current_version(candidate.workspace_id(), candidate.document_id())

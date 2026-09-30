@@ -195,6 +195,113 @@ fn journal_requires_claim_before_complete_and_keeps_terminal_result() {
 }
 
 #[test]
+fn committed_result_can_be_marked_recovery_required_without_losing_identity_or_result() {
+    let identity = identity_with_kind("restore-recovery", "doc-1", DocumentMutationKind::Restore);
+    let result = DocumentRevisionCommitResult::new(
+        VersionId::new("version-2").unwrap(),
+        DocumentRevisionNumber::new(2).unwrap(),
+    );
+    let committed = DocumentOperationJournalRecord::claimed(identity.clone())
+        .complete(result.clone())
+        .unwrap();
+
+    let pending = committed.require_recovery().unwrap();
+    assert_eq!(
+        pending.state(),
+        DocumentOperationJournalState::RecoveryRequired
+    );
+    assert_eq!(pending.identity(), &identity);
+    assert_eq!(pending.result(), Some(&result));
+    assert_eq!(pending.clone().require_recovery().unwrap(), pending);
+
+    let finished = pending.finish_recovery().unwrap();
+    assert_eq!(finished.state(), DocumentOperationJournalState::Committed);
+    assert_eq!(finished.result(), Some(&result));
+}
+
+#[test]
+fn restore_primary_result_is_recoverable_before_terminal_completion() {
+    let identity = identity_with_kind("restore-pending", "doc-1", DocumentMutationKind::Restore);
+    let result = DocumentRevisionCommitResult::new(
+        VersionId::new("version-2").unwrap(),
+        DocumentRevisionNumber::new(2).unwrap(),
+    );
+    let pending = DocumentOperationJournalRecord::claimed(identity.clone())
+        .record_recovery_required(result.clone())
+        .unwrap();
+
+    assert_eq!(
+        pending.state(),
+        DocumentOperationJournalState::RecoveryRequired
+    );
+    assert_eq!(pending.identity(), &identity);
+    assert_eq!(pending.result(), Some(&result));
+    assert_eq!(
+        pending
+            .clone()
+            .record_recovery_required(result)
+            .unwrap_err(),
+        DocumentOperationJournalError::AlreadyCompleted,
+    );
+    assert_eq!(
+        pending.finish_recovery().unwrap().state(),
+        DocumentOperationJournalState::Committed,
+    );
+}
+
+#[test]
+fn recovery_transition_rejects_claimed_failed_and_terminal_overwrite() {
+    let claimed = DocumentOperationJournalRecord::claimed(identity_with_kind(
+        "restore-invalid",
+        "doc-1",
+        DocumentMutationKind::Restore,
+    ));
+    assert_eq!(
+        claimed.clone().require_recovery().unwrap_err(),
+        DocumentOperationJournalError::NotClaimed
+    );
+    let failed = claimed
+        .clone()
+        .fail(DocumentOperationTerminalFailure::Conflict)
+        .unwrap();
+    assert_eq!(
+        failed.require_recovery().unwrap_err(),
+        DocumentOperationJournalError::NotClaimed
+    );
+
+    let result = DocumentRevisionCommitResult::new(
+        VersionId::new("version-2").unwrap(),
+        DocumentRevisionNumber::new(2).unwrap(),
+    );
+    let committed = claimed.complete(result.clone()).unwrap();
+    assert_eq!(
+        committed.clone().finish_recovery().unwrap_err(),
+        DocumentOperationJournalError::AlreadyCompleted
+    );
+    let pending = committed.require_recovery().unwrap();
+    assert_eq!(
+        pending.complete(result).unwrap_err(),
+        DocumentOperationJournalError::AlreadyCompleted
+    );
+}
+
+#[test]
+fn recovery_transition_rejects_non_restore_operation() {
+    let result = DocumentRevisionCommitResult::new(
+        VersionId::new("version-2").unwrap(),
+        DocumentRevisionNumber::new(2).unwrap(),
+    );
+    let update = DocumentOperationJournalRecord::claimed(identity("update-recovery", "doc-1"))
+        .complete(result)
+        .unwrap();
+
+    assert_eq!(
+        update.require_recovery().unwrap_err(),
+        DocumentOperationJournalError::IdentityConflict,
+    );
+}
+
+#[test]
 fn journal_records_terminal_failure_and_rejects_terminal_overwrite() {
     let operation_id = DocumentOperationId::new("operation-1").expect("operation id");
     let result = DocumentRevisionCommitResult::new(
@@ -252,11 +359,19 @@ fn journal_records_terminal_failure_and_rejects_terminal_overwrite() {
 }
 
 fn identity(operation_id: &str, document_id: &str) -> DocumentOperationIdentity {
+    identity_with_kind(operation_id, document_id, DocumentMutationKind::Update)
+}
+
+fn identity_with_kind(
+    operation_id: &str,
+    document_id: &str,
+    kind: DocumentMutationKind,
+) -> DocumentOperationIdentity {
     DocumentOperationIdentity::new(
         DocumentOperationId::new(operation_id).expect("operation id"),
         WorkspaceId::new("workspace-1").expect("workspace id"),
         DocumentId::new(document_id).expect("document id"),
-        DocumentMutationKind::Update,
+        kind,
         DocumentExpectedCurrentVersion::MustMatch(
             VersionId::new("current-version").expect("current version"),
         ),

@@ -335,6 +335,16 @@ fn claimed_retry_requires_recovery_before_metadata_generation() {
 }
 
 #[test]
+fn input_validation_uses_the_same_policy_without_port_access() {
+    let usecase = CreateDocumentRevisionUsecase::new(DocumentBodyPolicy::new(4).expect("policy"));
+    assert_eq!(usecase.validate_input(&input("ok")), Ok(()));
+    assert_eq!(
+        usecase.validate_input(&input("too long")),
+        Err(CreateDocumentRevisionError::InvalidInput),
+    );
+}
+
+#[test]
 fn invalid_body_and_fingerprint_failure_stop_before_journal_or_metadata() {
     let calls = Rc::new(RefCell::new(Vec::new()));
     let mut commit = CommitFake {

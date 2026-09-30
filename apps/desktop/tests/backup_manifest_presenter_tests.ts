@@ -17,27 +17,46 @@ test("restore preflight separates replaced data from rebuildable projections", (
     authoritativeByteCount: 50,
     rebuildableRecordCount: 2,
   });
-  assert.equal(presentBackupRestorePreflight(2, entries).compatible, false);
+  assert.equal(presentBackupRestorePreflight(3, entries).compatible, false);
+});
+
+test("restore preflight accepts the current schema while retaining schema one compatibility", () => {
+  const entries = [{ dataClass: "capture_inbox_metadata", recordCount: 1, byteCount: 10 }];
+
+  assert.equal(presentBackupRestorePreflight(1, entries).compatible, true);
+  assert.equal(presentBackupRestorePreflight(2, entries).compatible, true);
+  assert.equal(presentBackupRestorePreflight(3, entries).compatible, false);
 });
 
 test("backup manifest presenter labels every durable class and totals records and bytes", () => {
   const dataClasses = [
     "current_documents", "version_history", "canvas_records", "asset_metadata",
-    "asset_objects", "asset_associations", "graph_rebuild_metadata", "search_rebuild_metadata",
+    "asset_objects", "asset_associations", "capture_inbox_metadata",
+    "graph_rebuild_metadata", "search_rebuild_metadata",
   ] as const;
   const result = presentBackupManifest(dataClasses.map((dataClass, index) => ({
     dataClass,
     recordCount: index + 1,
     byteCount: (index + 1) * 10,
   })));
-  assert.equal(result.totalRecordCount, 36);
-  assert.equal(result.totalByteCount, 360);
-  assert.equal(result.entries.length, 8);
+  assert.equal(result.totalRecordCount, 45);
+  assert.equal(result.totalByteCount, 450);
+  assert.equal(result.entries.length, 9);
   assert.equal(result.entries.some((entry) => entry.label === "기타 데이터"), false);
   assert.deepEqual(result.entries.map((entry) => entry.label), [
     "현재 문서", "문서 이력", "캔버스", "첨부 정보",
-    "첨부 원본", "첨부 연결", "관계 재구성 정보", "검색 재구성 정보",
+    "첨부 원본", "첨부 연결", "받은 편지함 정보",
+    "관계 재구성 정보", "검색 재구성 정보",
   ]);
+});
+
+test("backup manifest presenter labels capture inbox metadata without exposing its storage name", () => {
+  const result = presentBackupManifest([
+    { dataClass: "capture_inbox_metadata", recordCount: 1, byteCount: 10 },
+  ]);
+
+  assert.equal(result.entries[0]?.label, "받은 편지함 정보");
+  assert.doesNotMatch(result.entries[0]?.label ?? "", /capture_inbox_metadata/);
 });
 
 test("backup manifest presenter hides unknown internal class behind a safe fallback", () => {

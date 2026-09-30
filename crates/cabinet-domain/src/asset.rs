@@ -160,6 +160,7 @@ pub struct AssetCatalogRecord {
     version: u32,
     preview: AssetPreviewCapability,
     extraction: AssetExtractionStatus,
+    lifecycle: AssetLifecycleState,
 }
 impl AssetCatalogRecord {
     pub fn new(
@@ -179,6 +180,7 @@ impl AssetCatalogRecord {
             version,
             preview,
             extraction,
+            lifecycle: AssetLifecycleState::Registered,
         })
     }
     pub fn metadata(&self) -> &AssetMetadata {
@@ -192,6 +194,27 @@ impl AssetCatalogRecord {
     }
     pub fn extraction(&self) -> AssetExtractionStatus {
         self.extraction
+    }
+
+    pub const fn lifecycle(&self) -> AssetLifecycleState {
+        self.lifecycle
+    }
+
+    /// Applies one valid lifecycle transition while preserving immutable metadata and version.
+    pub fn with_lifecycle(mut self, lifecycle: AssetLifecycleState) -> Result<Self, AssetError> {
+        if self.lifecycle == lifecycle {
+            return Ok(self);
+        }
+        let event = match lifecycle {
+            AssetLifecycleState::Archived => AssetLifecycleEvent::Archive,
+            AssetLifecycleState::Restored => AssetLifecycleEvent::Restore,
+            AssetLifecycleState::Missing => AssetLifecycleEvent::MarkMissing,
+            AssetLifecycleState::Linked => AssetLifecycleEvent::Link,
+            AssetLifecycleState::Unlinked => AssetLifecycleEvent::Unlink,
+            AssetLifecycleState::Registered => AssetLifecycleEvent::Register,
+        };
+        self.lifecycle = transition_asset_lifecycle(self.lifecycle, event)?.next_state;
+        Ok(self)
     }
 }
 

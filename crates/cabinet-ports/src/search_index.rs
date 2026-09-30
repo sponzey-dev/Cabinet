@@ -2,6 +2,35 @@ use cabinet_domain::document::{DocumentBody, DocumentId, DocumentPath, DocumentT
 use cabinet_domain::workspace::WorkspaceId;
 
 pub const MAX_SEARCH_LIMIT: usize = 100;
+pub const MAX_SEARCH_PROJECTION_TAGS: usize = 64;
+pub const MAX_SEARCH_PROJECTION_TAG_CHARS: usize = 96;
+
+/// Bounded normalized tag metadata carried from the canonical Markdown parser into search.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchProjectionTag(String);
+
+impl SearchProjectionTag {
+    pub fn new(value: &str) -> Result<Self, SearchIndexError> {
+        let value = value.trim().trim_start_matches('#').to_lowercase();
+        if value.is_empty()
+            || value.chars().count() > MAX_SEARCH_PROJECTION_TAG_CHARS
+            || !value.chars().any(char::is_alphabetic)
+            || value.split('/').any(|segment| {
+                segment.is_empty()
+                    || segment
+                        .chars()
+                        .any(|character| !(character.is_alphanumeric() || "_-".contains(character)))
+            })
+        {
+            return Err(SearchIndexError::InvalidQuery);
+        }
+        Ok(Self(value))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchDocumentRecord {
@@ -9,6 +38,7 @@ pub struct SearchDocumentRecord {
     title: DocumentTitle,
     path: DocumentPath,
     body: DocumentBody,
+    tags: Vec<SearchProjectionTag>,
 }
 
 impl SearchDocumentRecord {
@@ -23,7 +53,25 @@ impl SearchDocumentRecord {
             title,
             path,
             body,
+            tags: Vec::new(),
         }
+    }
+
+    pub fn with_tags(mut self, tags: Vec<SearchProjectionTag>) -> Result<Self, SearchIndexError> {
+        if tags.len() > MAX_SEARCH_PROJECTION_TAGS {
+            return Err(SearchIndexError::InvalidQuery);
+        }
+        let mut normalized = Vec::new();
+        for tag in tags {
+            if !normalized
+                .iter()
+                .any(|existing: &SearchProjectionTag| existing == &tag)
+            {
+                normalized.push(tag);
+            }
+        }
+        self.tags = normalized;
+        Ok(self)
     }
 
     pub fn document_id(&self) -> &DocumentId {
@@ -40,6 +88,10 @@ impl SearchDocumentRecord {
 
     pub fn body(&self) -> &DocumentBody {
         &self.body
+    }
+
+    pub fn tags(&self) -> &[SearchProjectionTag] {
+        &self.tags
     }
 }
 

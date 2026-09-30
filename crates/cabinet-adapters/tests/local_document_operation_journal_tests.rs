@@ -93,6 +93,86 @@ fn local_journal_requires_claim_and_preserves_terminal_result_after_restart() {
 }
 
 #[test]
+fn local_journal_persists_restore_recovery_required_until_explicit_completion() {
+    let temp = TempRoot::new("restore-recovery-state");
+    let identity = identity_with_kind("restore-recovery", "doc-1", DocumentMutationKind::Restore);
+    let operation_id = identity.operation_id().clone();
+    let result = commit_result("version-2", 2);
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    journal.claim_operation(identity.clone()).unwrap();
+    journal
+        .complete_operation(&operation_id, result.clone())
+        .unwrap();
+    journal
+        .mark_restore_recovery_required(&operation_id)
+        .unwrap();
+    drop(journal);
+
+    let mut restarted = LocalDocumentOperationJournal::new(temp.path.clone());
+    let pending = restarted.load_operation(&operation_id).unwrap().unwrap();
+    assert_eq!(
+        pending.state(),
+        DocumentOperationJournalState::RecoveryRequired
+    );
+    assert_eq!(pending.identity(), &identity);
+    assert_eq!(pending.result(), Some(&result));
+    restarted.finish_restore_recovery(&operation_id).unwrap();
+    assert_eq!(
+        restarted
+            .load_operation(&operation_id)
+            .unwrap()
+            .unwrap()
+            .state(),
+        DocumentOperationJournalState::Committed,
+    );
+}
+
+#[test]
+fn local_journal_records_published_restore_without_intermediate_committed_state() {
+    let temp = TempRoot::new("restore-pending-after-primary");
+    let identity = identity_with_kind("restore-pending", "doc-1", DocumentMutationKind::Restore);
+    let operation_id = identity.operation_id().clone();
+    let result = commit_result("version-2", 2);
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    journal.claim_operation(identity).unwrap();
+    journal
+        .record_restore_recovery_required(&operation_id, result.clone())
+        .unwrap();
+    drop(journal);
+
+    let restarted = LocalDocumentOperationJournal::new(temp.path.clone());
+    let record = restarted.load_operation(&operation_id).unwrap().unwrap();
+    assert_eq!(
+        record.state(),
+        DocumentOperationJournalState::RecoveryRequired
+    );
+    assert_eq!(record.result(), Some(&result));
+}
+
+#[test]
+fn local_journal_rejects_recovery_required_for_non_restore_mutation() {
+    let temp = TempRoot::new("non-restore-recovery-state");
+    let operation_id = DocumentOperationId::new("update-recovery").unwrap();
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    journal
+        .claim_operation(identity("update-recovery", "doc-1"))
+        .unwrap();
+    journal
+        .complete_operation(&operation_id, commit_result("version-2", 2))
+        .unwrap();
+    let path = journal_record_path(&temp, "update-recovery");
+    let invalid = fs::read_to_string(&path)
+        .unwrap()
+        .replace("\"state\":\"committed\"", "\"state\":\"recovery_required\"");
+    fs::write(path, invalid).unwrap();
+
+    assert_eq!(
+        journal.load_operation(&operation_id).unwrap_err(),
+        DocumentOperationJournalError::CorruptedJournal,
+    );
+}
+
+#[test]
 fn local_journal_preserves_terminal_failure_after_restart() {
     let temp = TempRoot::new("failed-restart");
     let operation_id = DocumentOperationId::new("operation-1").expect("operation id");
@@ -341,6 +421,60 @@ fn local_journal_restore_scan_rejects_corrupt_record() {
     .unwrap();
 
     assert!(journal.list_committed_restore_candidates(20).is_err());
+}
+
+#[test]
+fn local_journal_scans_only_recoverable_restore_with_previous_and_candidate_identity() {
+    let temp = TempRoot::new("recoverable-restore-scan");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    let pending = identity_with_kind("restore-pending", "doc-1", DocumentMutationKind::Restore);
+    let committed = identity_with_kind("restore-committed", "doc-2", DocumentMutationKind::Restore);
+    journal.claim_operation(pending.clone()).unwrap();
+    journal
+        .record_restore_recovery_required(pending.operation_id(), commit_result("version-3", 3))
+        .unwrap();
+    journal.claim_operation(committed.clone()).unwrap();
+    journal
+        .complete_operation(committed.operation_id(), commit_result("version-4", 4))
+        .unwrap();
+
+    let candidates = LocalDocumentOperationJournal::new(temp.path.clone())
+        .list_recoverable_restore_candidates(20)
+        .unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].operation_id().as_str(), "restore-pending");
+    assert_eq!(candidates[0].document_id().as_str(), "doc-1");
+    assert_eq!(candidates[0].previous_version_id().as_str(), "version-1");
+    assert_eq!(candidates[0].version_id().as_str(), "version-3");
+    assert_eq!(candidates[0].revision_number().value(), 3);
+    assert!(journal.list_recoverable_restore_candidates(0).is_err());
+}
+
+#[test]
+fn local_journal_scans_claimed_restore_without_inventing_a_result() {
+    let temp = TempRoot::new("claimed-restore-scan");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    journal
+        .claim_operation(identity_with_kind(
+            "restore-claimed",
+            "doc-1",
+            DocumentMutationKind::Restore,
+        ))
+        .unwrap();
+    journal
+        .claim_operation(identity_with_kind(
+            "update-claimed",
+            "doc-2",
+            DocumentMutationKind::Update,
+        ))
+        .unwrap();
+
+    let candidates = journal.list_claimed_restore_candidates(20).unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].operation_id().as_str(), "restore-claimed");
+    assert_eq!(candidates[0].previous_version_id().as_str(), "version-1");
+    assert_eq!(candidates[0].document_id().as_str(), "doc-1");
+    assert!(journal.list_claimed_restore_candidates(0).is_err());
 }
 
 fn identity(operation_id: &str, document_id: &str) -> DocumentOperationIdentity {

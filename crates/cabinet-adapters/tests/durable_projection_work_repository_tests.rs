@@ -73,6 +73,57 @@ fn durable_projection_work_preserves_change_kind_after_restart() {
 }
 
 #[test]
+fn durable_projection_work_preserves_canonical_change_time_after_restart() {
+    let temp = TempRoot::new("occurred-at");
+    let identity = identity("version-occurred-at", ProjectionKind::Search)
+        .with_occurred_at_epoch_ms(1_723_960_000_123)
+        .expect("occurred at");
+    DurableProjectionWorkRepository::new(temp.path.clone())
+        .enqueue(ProjectionWork::pending(identity.clone()))
+        .expect("enqueue");
+
+    let loaded = DurableProjectionWorkRepository::new(temp.path.clone())
+        .get(&identity)
+        .expect("get")
+        .expect("work");
+    assert_eq!(
+        loaded.identity().occurred_at_epoch_ms(),
+        Some(1_723_960_000_123)
+    );
+}
+
+#[test]
+fn durable_projection_work_matches_idempotency_when_reindex_omits_timestamp_metadata() {
+    let temp = TempRoot::new("idempotency-with-timestamp");
+    let timestamped = identity("version-reindex", ProjectionKind::Search)
+        .with_occurred_at_epoch_ms(1_723_960_000_123)
+        .expect("occurred at");
+    let untimestamped = identity("version-reindex", ProjectionKind::Search);
+    let pending = ProjectionWork::pending(timestamped);
+    let mut repository = DurableProjectionWorkRepository::new(temp.path.clone());
+    repository.enqueue(pending.clone()).expect("enqueue");
+
+    assert_eq!(
+        repository.get(&untimestamped).expect("idempotency read"),
+        Some(pending.clone())
+    );
+    let indexing = pending
+        .transition(ProjectionWorkEvent::Start)
+        .expect("start");
+    repository
+        .replace(indexing.clone(), ProjectionWorkState::Pending)
+        .expect("idempotency replace");
+    drop(repository);
+
+    assert_eq!(
+        DurableProjectionWorkRepository::new(temp.path.clone())
+            .get(&untimestamped)
+            .expect("restart read"),
+        Some(indexing)
+    );
+}
+
+#[test]
 fn durable_projection_work_supports_runtime_sized_document_and_version_ids() {
     let temp = TempRoot::new("runtime-sized-ids");
     let identity = ProjectionWorkIdentity::for_change(

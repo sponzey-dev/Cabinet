@@ -1,6 +1,6 @@
 use cabinet_domain::asset::{
-    AssetCatalogRecord, AssetError, AssetExtractionStatus, AssetFileName, AssetId, AssetMediaType,
-    AssetMetadata, AssetPreviewCapability,
+    AssetCatalogRecord, AssetError, AssetExtractionStatus, AssetFileName, AssetId,
+    AssetLifecycleState, AssetMediaType, AssetMetadata, AssetPreviewCapability,
 };
 
 #[test]
@@ -15,6 +15,14 @@ fn catalog_record_keeps_explicit_version_preview_and_extraction_status() {
     assert_eq!(record.version(), 1);
     assert_eq!(record.preview(), AssetPreviewCapability::Pdf);
     assert_eq!(record.extraction(), AssetExtractionStatus::NotRequested);
+    assert_eq!(record.lifecycle(), AssetLifecycleState::Registered);
+    assert_eq!(
+        record
+            .with_lifecycle(AssetLifecycleState::Archived)
+            .expect("archive")
+            .lifecycle(),
+        AssetLifecycleState::Archived
+    );
 }
 
 #[test]

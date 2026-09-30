@@ -21,6 +21,7 @@ use crate::local_current_document_revision_projection::{
 };
 use crate::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
 use crate::local_document_mutation_fingerprint::LocalDocumentMutationFingerprint;
+use crate::local_document_mutation_lock::{LocalDocumentMutationGuard, LocalDocumentMutationLock};
 use crate::local_document_operation_journal::LocalDocumentOperationJournal;
 use crate::local_document_repository::LocalDocumentRepository;
 use crate::local_document_revision_metadata::{
@@ -37,10 +38,12 @@ pub struct LocalUpdateDocumentRevisionRuntime {
     journal: LocalDocumentOperationJournal,
     current_documents: LocalDocumentRepository,
     projection: LocalCurrentDocumentRevisionProjectionWriter,
+    mutation_lock: LocalDocumentMutationLock,
 }
 
 impl LocalUpdateDocumentRevisionRuntime {
     pub fn new(app_data_root: PathBuf, body_policy: DocumentBodyPolicy) -> Self {
+        let mutation_lock = LocalDocumentMutationLock::new(app_data_root.clone());
         Self {
             usecase: UpdateDocumentRevisionUsecase::new(body_policy),
             fingerprint: LocalDocumentMutationFingerprint::new(),
@@ -63,6 +66,7 @@ impl LocalUpdateDocumentRevisionRuntime {
                 app_data_root,
                 body_policy,
             ),
+            mutation_lock,
         }
     }
 
@@ -74,6 +78,34 @@ impl LocalUpdateDocumentRevisionRuntime {
             .map_err(|_| UpdateDocumentRevisionError::InvalidInput)?;
         let document_id = DocumentId::new(input.document_id())
             .map_err(|_| UpdateDocumentRevisionError::InvalidInput)?;
+        let guard = self
+            .mutation_lock
+            .acquire(&workspace_id, &document_id)
+            .map_err(|_| UpdateDocumentRevisionError::StorageUnavailable)?;
+        self.execute_with_guard(input, &guard)
+    }
+
+    pub fn execute_with_guard(
+        &mut self,
+        input: UpdateDocumentRevisionInput,
+        guard: &LocalDocumentMutationGuard,
+    ) -> Result<UpdateDocumentRevisionOutput, UpdateDocumentRevisionError> {
+        let workspace_id = WorkspaceId::new(input.workspace_id())
+            .map_err(|_| UpdateDocumentRevisionError::InvalidInput)?;
+        let document_id = DocumentId::new(input.document_id())
+            .map_err(|_| UpdateDocumentRevisionError::InvalidInput)?;
+        if !guard.matches(&self.mutation_lock, &workspace_id, &document_id) {
+            return Err(UpdateDocumentRevisionError::RecoveryRequired);
+        }
+        self.execute_locked(input, workspace_id, document_id)
+    }
+
+    fn execute_locked(
+        &mut self,
+        input: UpdateDocumentRevisionInput,
+        workspace_id: WorkspaceId,
+        document_id: DocumentId,
+    ) -> Result<UpdateDocumentRevisionOutput, UpdateDocumentRevisionError> {
         let path = self
             .current_documents
             .get_current_by_id(&workspace_id, &document_id)

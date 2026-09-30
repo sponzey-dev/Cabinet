@@ -9,9 +9,16 @@ import type {
 } from "./desktop_backup_recovery_controller.ts";
 import type { TauriInvoke } from "./tauri_home_transport.ts";
 
-const DATA_CLASSES: readonly DesktopBackupDataClass[] = Object.freeze([
+const LEGACY_DATA_CLASSES: readonly DesktopBackupDataClass[] = Object.freeze([
   "current_documents", "version_history", "canvas_records", "asset_metadata",
-  "asset_objects", "asset_associations", "graph_rebuild_metadata", "search_rebuild_metadata",
+  "asset_objects", "asset_associations",
+  "graph_rebuild_metadata", "search_rebuild_metadata",
+]);
+
+const CURRENT_DATA_CLASSES: readonly DesktopBackupDataClass[] = Object.freeze([
+  "current_documents", "version_history", "canvas_records", "asset_metadata",
+  "asset_objects", "asset_associations", "capture_inbox_metadata",
+  "graph_rebuild_metadata", "search_rebuild_metadata",
 ]);
 
 export class DesktopBackupTransportError extends Error {
@@ -170,14 +177,15 @@ function parseRestoreOperation(
 }
 
 function parseManifest(value: unknown): DesktopBackupManifestSummary {
+  const dataClasses = manifestDataClasses(value);
   if (!isRecord(value) || hasProhibitedKey(value)
-    || !isNonEmptyString(value.packageId) || value.schemaVersion !== 1
-    || !Array.isArray(value.entries) || value.entries.length !== DATA_CLASSES.length) {
+    || !isNonEmptyString(value.packageId) || !dataClasses
+    || !Array.isArray(value.entries) || value.entries.length !== dataClasses.length) {
     throw bridgeFailure();
   }
   const entries = value.entries.map((entry, index) => {
     if (!isRecord(entry) || hasProhibitedKey(entry)
-      || entry.dataClass !== DATA_CLASSES[index]
+      || entry.dataClass !== dataClasses[index]
       || !isCount(entry.recordCount) || !isCount(entry.byteCount)) {
       throw bridgeFailure();
     }
@@ -194,6 +202,13 @@ function parseManifest(value: unknown): DesktopBackupManifestSummary {
     ...(createdAtEpochMs === undefined ? {} : { createdAtEpochMs }),
     entries: Object.freeze(entries),
   });
+}
+
+function manifestDataClasses(value: unknown): readonly DesktopBackupDataClass[] | undefined {
+  if (!isRecord(value)) return undefined;
+  if (value.schemaVersion === 1) return LEGACY_DATA_CLASSES;
+  if (value.schemaVersion === 2) return CURRENT_DATA_CLASSES;
+  return undefined;
 }
 
 function optionalPositiveInteger(value: unknown): number | undefined {

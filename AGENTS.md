@@ -19,6 +19,7 @@
 - 현재 구현 및 릴리스 인증 플랫폼은 macOS 개인용 로컬 데스크톱 앱으로 제한하라.
 - Windows/Linux native 인증과 Web/iOS/Android 제품 구현은 사용자의 명시적 요구 전까지 `deferred_future`로 유지하라.
 - 멀티 사용자, self-host, SaaS, 실시간 협업, 조직/RBAC UI, SSO/SCIM, 과금과 관리자 콘솔을 사용자의 명시적 요구 없이 개발 계획, task, release gate 또는 기본 UI에 포함하지 마라.
+- 사용자가 shared knowledge, REST API 또는 MCP 검색을 명시적으로 승인하면 공통 domain/usecase/port의 contract task는 추가할 수 있다. 단, 별도 구현·인증 evidence 전까지 shared server, production identity, network listener, 조직 UI와 현재 macOS personal-local release scope를 혼동하지 마라.
 - 현재 범위를 제한하더라도 공통 domain/usecase/port를 macOS 전용으로 오염시키지 말고 차후 플랫폼 adapter가 같은 계약을 구현할 수 있게 유지하라.
 - 플랫폼별 차이는 어댑터 계층에서 처리하고 도메인/유스케이스에 누출하지 마라.
 - Home, Document, Graph, Canvas, Assets, Backup route는 공통 workspace shell 계약을 공유하라.

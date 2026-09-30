@@ -116,6 +116,25 @@ fn apply_restores_authoritative_data_removes_stale_projections_and_rollback_rest
 }
 
 #[test]
+fn schema_one_restore_without_capture_metadata_clears_live_capture_classification() {
+    let fixture = Fixture::new("legacy-capture");
+    fixture.seed_snapshot("backup");
+    fixture.make_package_legacy_without_capture_metadata();
+    let manifest = fixture
+        .package_store()
+        .inspect_manifest(&workspace(), &package())
+        .unwrap();
+    fixture.seed_snapshot("live-newer");
+    let mut store = fixture.restore_store();
+    store
+        .prepare_restore(&workspace(), &package(), &operation(), &manifest)
+        .unwrap();
+    store.apply_restore(&workspace(), &operation()).unwrap();
+
+    assert!(!fixture.capture_metadata().exists());
+}
+
+#[test]
 fn finalize_requires_applied_state_and_preserves_completed_status() {
     let fixture = Fixture::new("finalize");
     fixture.seed_snapshot("backup");
@@ -457,6 +476,20 @@ impl Fixture {
             .expect("package")
     }
 
+    fn make_package_legacy_without_capture_metadata(&self) {
+        self.build_package();
+        fs::remove_dir_all(self.package_root().join("data/capture_inbox_metadata")).unwrap();
+        let manifest_path = self.package_root().join("manifest.tsv");
+        let manifest = fs::read_to_string(&manifest_path).unwrap();
+        let legacy = manifest
+            .replace("schema\t2\n", "schema\t1\n")
+            .lines()
+            .filter(|line| !line.contains("capture_inbox_metadata"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(manifest_path, format!("{legacy}\n")).unwrap();
+    }
+
     fn seed_snapshot(&self, marker: &str) {
         let ws = hex("workspace-1");
         for relative in [
@@ -467,6 +500,7 @@ impl Fixture {
             format!("assets/metadata/{ws}/asset.asset"),
             format!("assets/objects/{ws}/asset.bin"),
             format!("assets/associations/{ws}/asset.link"),
+            format!("capture-note/inbox/{ws}/capture.json"),
             format!("graph-projections/{ws}/graph.snapshot"),
             format!("search-projections/{ws}.snapshot"),
         ] {
@@ -486,6 +520,7 @@ impl Fixture {
             format!("assets/metadata/{ws}/asset.asset"),
             format!("assets/objects/{ws}/asset.bin"),
             format!("assets/associations/{ws}/asset.link"),
+            format!("capture-note/inbox/{ws}/capture.json"),
         ]
         .into_iter()
         .map(|path| fs::read(self.root.join(path)).expect("live value"))
@@ -510,6 +545,14 @@ impl Fixture {
         self.root
             .join("search-projections")
             .join(format!("{}.snapshot", hex("workspace-1")))
+    }
+
+    fn capture_metadata(&self) -> PathBuf {
+        self.root
+            .join("capture-note")
+            .join("inbox")
+            .join(hex("workspace-1"))
+            .join("capture.json")
     }
 
     fn package_root(&self) -> PathBuf {

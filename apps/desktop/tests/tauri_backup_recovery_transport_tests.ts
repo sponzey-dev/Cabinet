@@ -11,8 +11,8 @@ test("backup transport maps all commands and returns immutable typed results", a
   const transport = createTauriBackupRecoveryTransport(async (command, args) => {
     calls.push({ command, args });
     if (command === "start_desktop_backup_operation") return operation("Queued", 0);
-    if (command === "get_desktop_backup_operation_status") return operation("Completed", 8);
-    if (command === "cancel_desktop_backup_operation") return operation("Abandoned", 3, "BACKUP_OPERATION_CANCELLED");
+    if (command === "get_desktop_backup_operation_status") return operation("Completed", 1);
+    if (command === "cancel_desktop_backup_operation") return operation("Abandoned", 0, "BACKUP_OPERATION_CANCELLED");
     if (command === "start_desktop_restore_operation") return restoreOperation("Staging");
     if (command === "get_desktop_restore_operation_status") return restoreOperation("Completed");
     if (command === "recover_desktop_backup_startup") {
@@ -76,6 +76,23 @@ test("backup transport rejects native failure, malformed classes, and sensitive 
   await assert.rejects(() => malformedTime.createBackup({ workspaceId: "workspace-1", packageId: "package-1" }), /COMMAND_BRIDGE_FAILED/);
 });
 
+test("backup transport accepts the current native manifest with capture inbox metadata", async () => {
+  const transport = createTauriBackupRecoveryTransport(async () => ({
+    ok: true,
+    state: "Ready",
+    manifest: nativeManifest(),
+    retryable: false,
+  }));
+
+  const created = await transport.createBackup({ workspaceId: "workspace-1", packageId: "package-1" });
+
+  assert.deepEqual(created.entries.map((entry) => entry.dataClass), [
+    "current_documents", "version_history", "canvas_records", "asset_metadata",
+    "asset_objects", "asset_associations", "capture_inbox_metadata",
+    "graph_rebuild_metadata", "search_rebuild_metadata",
+  ]);
+});
+
 test("backup transport accepts legacy manifest without creation time", async () => {
   const legacy = createTauriBackupRecoveryTransport(async () => {
     const { createdAtEpochMs: _omitted, ...value } = manifest();
@@ -123,12 +140,24 @@ test("backup catalog transport rejects duplicate, unsorted, and sensitive record
 });
 
 function manifest() {
-  const classes = ["current_documents", "version_history", "canvas_records", "asset_metadata", "asset_objects", "asset_associations", "graph_rebuild_metadata", "search_rebuild_metadata"] as const;
+  const classes = [
+    "current_documents", "version_history", "canvas_records", "asset_metadata",
+    "asset_objects", "asset_associations", "graph_rebuild_metadata", "search_rebuild_metadata",
+  ] as const;
   return { packageId: "package-1", schemaVersion: 1, createdAtEpochMs: 1_784_064_000_000, entries: classes.map((dataClass) => ({ dataClass, recordCount: 1, byteCount: 10 })) };
 }
 
+function nativeManifest() {
+  const classes = [
+    "current_documents", "version_history", "canvas_records", "asset_metadata",
+    "asset_objects", "asset_associations", "capture_inbox_metadata",
+    "graph_rebuild_metadata", "search_rebuild_metadata",
+  ] as const;
+  return { packageId: "package-1", schemaVersion: 2, createdAtEpochMs: 1_784_064_000_000, entries: classes.map((dataClass) => ({ dataClass, recordCount: 1, byteCount: 10 })) };
+}
+
 function operation(state: string, completed: number, errorCode?: string) {
-  return { ok: true, operationId: "operation-1", state, progressCompletedUnits: completed, progressTotalUnits: 8, errorCode, retryable: false };
+  return { ok: true, operationId: "operation-1", state, progressCompletedUnits: completed, progressTotalUnits: 1, errorCode, retryable: false };
 }
 
 function restoreOperation(state: string) {

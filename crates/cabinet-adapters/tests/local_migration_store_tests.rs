@@ -121,6 +121,37 @@ fn local_migration_store_rerun_does_not_duplicate_initial_version() {
 }
 
 #[test]
+fn local_migration_runner_preserves_a_future_ledger_without_recording() {
+    let profile = TempProfile::new("future-version");
+    let config = profile.app_config();
+    run_first_run(&config);
+    let ledger = config
+        .local_paths
+        .metadata_dir
+        .join(MIGRATION_VERSIONS_FILE);
+    let lock = config.local_paths.metadata_dir.join(MIGRATION_LOCK_FILE);
+    fs::write(&ledger, "999\n").expect("future fixture ledger should be written");
+
+    let outcome = MigrationRunner::new(MigrationPlan::initial()).run(
+        &mut LocalMigrationStore::new(config.local_paths.metadata_dir.clone()),
+    );
+
+    assert_eq!(
+        outcome.final_state,
+        MigrationState::Failed {
+            error_code: MigrationErrorCode::UnsupportedVersion,
+            retryable: true,
+        }
+    );
+    assert!(outcome.applied_versions.is_empty());
+    assert_eq!(
+        fs::read_to_string(ledger).expect("future ledger should remain readable"),
+        "999\n"
+    );
+    assert!(!lock.exists(), "unsupported migration must release its lock");
+}
+
+#[test]
 fn local_migration_store_rejects_malformed_duplicate_and_out_of_order_ledgers() {
     for (name, content) in [
         ("malformed", "1\nnot-a-version\n"),

@@ -5,7 +5,9 @@ pub mod first_run;
 pub mod logging;
 pub mod migration;
 pub mod performance;
+pub mod public_knowledge_schema;
 pub mod server_config;
+pub mod v2_public_resource_uri;
 
 /// Returns the architectural layer name for smoke tests and diagnostics.
 pub const fn layer_name() -> &'static str {

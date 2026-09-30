@@ -8,7 +8,8 @@ use cabinet_domain::asset::{
 };
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_metadata_catalog::{
-    AssetMetadataCatalog, AssetMetadataCatalogError, AssetMetadataPutOutcome,
+    AssetMetadataArchiveOutcome, AssetMetadataCatalog, AssetMetadataCatalogError,
+    AssetMetadataPutOutcome, AssetMetadataRemoveOutcome,
 };
 
 #[test]
@@ -60,10 +61,63 @@ fn catalog_reports_invalid_limit_and_corruption() {
         AssetMetadataCatalogError::InvalidLimit
     );
     let record_path = walk_first_file(&root);
-    fs::write(record_path, "schema\t2\n").expect("corrupt");
+    fs::write(record_path, "schema\t3\n").expect("corrupt");
     assert_eq!(
         catalog.list(&workspace, None, 10).expect_err("schema"),
         AssetMetadataCatalogError::UnsupportedSchema
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn catalog_archival_is_idempotent_and_survives_restart() {
+    let root = temp_root("archive");
+    let workspace = WorkspaceId::new("workspace-1").expect("workspace");
+    let record = record('d');
+    let id = record.metadata().id().clone();
+    let mut catalog = DurableAssetMetadataCatalog::new(root.clone());
+    catalog.put(&workspace, record).expect("put");
+
+    assert_eq!(
+        catalog.archive(&workspace, &id).expect("archive"),
+        AssetMetadataArchiveOutcome::Archived
+    );
+    assert_eq!(
+        DurableAssetMetadataCatalog::new(root.clone())
+            .get(&workspace, &id)
+            .expect("restart get")
+            .expect("record")
+            .lifecycle(),
+        cabinet_domain::asset::AssetLifecycleState::Archived
+    );
+    assert_eq!(
+        catalog.archive(&workspace, &id).expect("duplicate archive"),
+        AssetMetadataArchiveOutcome::AlreadyArchived
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn catalog_removal_is_idempotent_and_survives_restart() {
+    let root = temp_root("remove");
+    let workspace = WorkspaceId::new("workspace-1").expect("workspace");
+    let record = record('c');
+    let id = record.metadata().id().clone();
+    let mut catalog = DurableAssetMetadataCatalog::new(root.clone());
+    catalog.put(&workspace, record).expect("put");
+    assert_eq!(
+        catalog.remove(&workspace, &id).expect("remove"),
+        AssetMetadataRemoveOutcome::Removed
+    );
+    assert_eq!(
+        DurableAssetMetadataCatalog::new(root.clone())
+            .get(&workspace, &id)
+            .expect("restart get"),
+        None
+    );
+    assert_eq!(
+        catalog.remove(&workspace, &id).expect("duplicate remove"),
+        AssetMetadataRemoveOutcome::NotPresent
     );
     let _ = fs::remove_dir_all(root);
 }

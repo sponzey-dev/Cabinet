@@ -1,13 +1,13 @@
 # Sponzey Cabinet 단계별 목표와 개발 계획
 
 작성일: 2026-06-22  
-최종 갱신일: 2026-07-23
+최종 갱신일: 2026-09-30
 문서 성격: `PROJECT.md`의 최종 제품 목표를 단계적으로 구현하기 위한 개발 계획  
 기준 문서: `PROJECT.md`, `AGENTS.md`
 
 ## 계획 수립 원칙
 
-현재 활성 로드맵은 개인 PC에 설치하는 단일 사용자 로컬 지식관리 제품만 다룬다. 아래 6단계 구조 중 self-host, 멀티 사용자, SaaS, 엔터프라이즈에 해당하는 단계는 장기 확장 참고안이며 사용자의 명시적 요구 전까지 활성 개발 순서, task, release gate 또는 기본 UI 범위로 사용하지 않는다.
+현재 인증 대상은 macOS 개인용 로컬 제품이며 최종 RC 설치 인증은 미완료다. P0 product/search/external access는 공통 계약이며 self-host·멀티 사용자·MCP·SaaS 구현이나 인증을 활성화하지 않는다.
 
 누적 개발은 초기 MVP 범위를 넘어 macOS 개인용 데스크톱 제품의 durable document, Graph, Canvas, Asset, backup/recovery, 공통 workspace shell, 한국어 사용자 표현, 내부 ID 비노출, 실제 action 연결을 확장해 왔다. 현재 문서 제목은 Markdown 첫 줄을 단일 원천으로 사용하고, 좌측 하단 문서 바로가기는 route별 임시 데이터가 아니라 root에서 계산한 최근 문서 목록을 모든 route가 공유한다. Penpot `20260721` UI fidelity archive는 packaged UI smoke, restart readback, route regression, visual/accessibility evidence와 selected native runtime test 통과 기록을 포함한다. 다음 단계가 생성되더라도 사용자가 범위를 변경하기 전에는 이 로컬 제품의 사용성, 안정성, 데이터 소유권과 배포 품질만 확장해야 한다.
 
@@ -23,7 +23,9 @@
 - Git은 Markdown/MDX 원본과 변경 이력 관리를 위한 내부 엔진으로만 사용한다.
 - 사용자는 Git, commit, branch, repository를 몰라도 제품을 사용할 수 있어야 한다.
 - Git provider 연동과 코드 저장소형 리뷰/병합 흐름은 제품 목표에 포함하지 않는다.
-- 현재 구현 및 인증 플랫폼은 macOS다. Windows/Linux는 공통 아키텍처를 유지하는 차후 데스크톱 인증 대상이고, Web/iOS/Android는 차후 제품 대상이다.
+
+위 Git 엔진은 장기 단계 목표다. 현재 adapter는 file-backed `LocalVersionStore`이고, 내부 Git 엔진을 이번 RC에 포함할지는 DOC-09 사용자 결정 전까지 미확정이다. 활성 기능 계획은 저장 엔진 선택이 아니라 `VersionStore` 경계의 데이터 보존을 다룬다.
+- 현재 구현 및 인증 대상은 macOS다. Windows/Linux는 차후 native 인증, Web/iOS/Android는 차후 제품 범위다.
 - 플랫폼별 구현은 공통 도메인/유스케이스를 재사용하고, 플랫폼 차이는 어댑터 계층에서 처리한다.
 - 개인 구축 로컬 설정은 설치 1회로 완료되어야 한다.
 - 로컬 앱은 별도 DB, 검색 서버, Git CLI, Node.js, 환경 변수 편집, 외부 설정 파일 수정을 기본 사용 조건으로 요구하지 않는다.
@@ -33,7 +35,7 @@
 | 단계 | 이름                             | 핵심 목표                                                  | 주요 산출물                                                                                                          |
 | -- | ------------------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
 | 1  | 개인 로컬 Knowledge Base 제품 | 단일 사용자가 Markdown 문서를 작성하고 관계와 파일을 관리하며 Graph와 Canvas로 지식을 탐색한다. | 공통 core, macOS Tauri 앱, Crepe-backed Milkdown WYSIWYG/Live Preview 단일 문서 surface, CodeMirror 기반 `원문 편집` modal, 첫 줄 기반 문서 제목, durable current/history, 검색/링크 projection, 공통 node viewer 기반 Home/Global/Local Graph와 Canvas, Asset, backup/recovery, route 전환에 흔들리지 않는 공통 workspace shell. current source/app 지문 기반 자동 package·restart·1k/5k/10k 검증과 실제 macOS GUI 승인 통과 |
-| 2  | 개인 호스팅과 팀 협업 기반 | **중지된 차후 목표.** 사용자가 명시적으로 활성화한 뒤에만 계획한다. | 서버 API, RBAC, 댓글, 리뷰와 감사는 현재 구현 범위가 아니다. |
+| 2  | 개인 호스팅과 팀 협업 기반 | **approved deferred target.** P0가 workspace/search/API/MCP contract를 준비하지만 구현은 별도 단계다. | 서버 API, RBAC, 댓글, 리뷰와 감사는 현재 release 범위가 아니다. |
 | 3  | 협업 Graph/Canvas 확장 | **중지된 차후 목표.** 현재 개인용 Graph/Canvas와 실시간 협업을 혼동하지 않는다. | 실시간 공동 편집, 협업 Canvas, 모바일 클라이언트는 현재 구현 범위가 아니다. |
 | 4  | AI와 외부 연동 플랫폼 | 로컬 개인 제품 범위의 AI/연동은 별도 후속 계획으로만 구체화한다. 서버형 integration platform은 중지한다. | provider boundary와 확장성은 유지하되 원격 플랫폼 기능을 현재 완료로 주장하지 않는다. |
 | 5  | 플러그인과 업무 객체 플랫폼 | **중지된 차후 목표.** 사용자의 명시적 범위 변경이 필요하다. | plugin runtime, CRM과 custom object는 현재 구현 범위가 아니다. |
@@ -42,17 +44,18 @@
 ## 현재 개발 상태
 
 - 검증 범위: macOS 개인용 로컬 데스크톱 앱
-- 활성 계획: 현재 `.tasks/plan.md`는 공통 Graph/node viewer, authoritative global/local Graph, Obsidian형 상호작용, 시간순 보기, 1k/5k/10k 성능과 packaged macOS 검증을 기록함
-- 로컬 task archive: 이전 phase archive와 현재 task001-task072 기록을 참고하되, 새 release claim은 현재 source/app fingerprint 검증으로 판단함
+- 활성 계획: [.tasks/plan.md](.tasks/plan.md)의 macOS 로컬 문서·첨부 무손실 기능. REQ-04/06/13과 관련 이력·지원 migration에 한정하며 다른 부분 구현 요구는 후속 목표다. 이전 RC 마감 계획은 `.tasks/phase013/`에 보관했다.
+- 기록: 직전 활성 plan과 task/state/context 등 59개 직계 항목은 `.tasks/phase013/`에 이동 보관했다. 앞선 `.tasks/phase012/` 및 기존 phase는 유지했다. 작업 수·과거 체크박스는 제품 완료율이 아니다.
 - 실행 스크립트: `scripts/run_desktop_app.sh`를 데스크톱 개발 앱 구동 entry로 유지함
-- 표준 JS 검증: `node --experimental-strip-types --test apps/desktop/tests/*.ts`
+- 표준 JS 검증: `node --experimental-strip-types --test --test-concurrency=1 apps/desktop/tests/*.ts`
 - 표준 Rust 검증: `cargo test --workspace --locked --offline`
-- 최근 Graph/package 검증: desktop asset build, `node --experimental-strip-types --test apps/desktop/tests/*.ts` 925개, 전체 Rust workspace, macOS release package와 packaged UI/restart smoke 통과. packaged 1k/5k/10k scale report는 profile 3, finding 0이며 source `50773918e276b122876e988a26f8cca0325bc7869f3189df30997cb428d69150`, app `0e9e90ea00a45559a7a2bcb73203688ff6605bd66c612b38081ea098001b02f0`가 일치함
+- 최신 검증 상태: [MVP_RELEASE](MVP_RELEASE.md)의 artifact별 evidence를 따른다. task027 로컬 package·선택 성능 gate는 통과했으나 새 무손실 기능 시나리오는 미검증이고 MCP 제외 전체 workspace aggregate·clean-machine GUI도 미완료다. 과거 수치를 현재 source의 새 결과로 승격하지 않는다.
 - 현재 UI 기준: Home, Document, Graph, Canvas, Assets, Backup route가 공통 shell을 공유하고, 좌측 하단 문서 바로가기는 route 전환으로 바뀌지 않아야 함
 - 현재 문서 기준: 제목은 Markdown 첫 줄에서 파생하고, 내부 ID와 문서 파일명은 일반 UI에 노출하지 않아야 함
 - 현재 editor 기준: Crepe-backed Milkdown WYSIWYG/Live Preview 단일 surface가 기본 문서 화면이고, CodeMirror는 명시적 `원문 편집` modal에서만 raw Markdown source editor로 사용한다. 저장 canonical form은 Markdown source이며 Milkdown/ProseMirror 내부 상태를 저장하지 않는다.
-- 실제 macOS 승인: release 앱에서 Graph pointer/keyboard/drag/custom context/settings/resize/route와 global/local preference 재시작 복원을 직접 확인했으며 현재 계획의 보류 항목은 없음
-- 유예 범위: Windows/Linux native certification, Web/iOS/Android 제품, self-host, SaaS, 멀티 사용자, 실시간 협업, 조직/RBAC UI
+- 실제 macOS 승인: 과거 Graph 입력·재시작 승인은 역사적 근거이며 최신 artifact의 전체 설치·GUI 승인을 대체하지 않는다.
+- 구현/검증 상태: [PROJECT 요구사항 상태표](PROJECT.md#요구사항-상태표)의 REQ-01~26을 따른다. 로컬 보완 완료와 최종 RC 완료는 구분한다.
+- 유예 범위: MCP listener, Windows/Linux native certification, Web/iOS/Android 제품, shared production deployment, write API, SaaS, 멀티 사용자, 실시간 협업, 조직/RBAC UI와 LLM provider
 
 완료 상태는 task 체크박스나 과거 phase 이름만으로 판단하지 않는다. 현재 source fingerprint에서 실행한 테스트, durable readback, 앱 재시작 확인, UI smoke, 성능과 보안 evidence를 함께 사용한다. 로컬에 존재하지 않는 archive 경로를 현재 완료 증거로 참조하지 않는다.
 
@@ -152,8 +155,8 @@
 - macOS Tauri 데스크톱 앱. Windows/Linux native 인증은 유예한다.
 - 로컬 워크스페이스 생성
 - Markdown/MDX 문서 생성, 읽기, 수정, 삭제
-- 현재 구현 범위의 CodeMirror Markdown source 편집, split view와 preview mode
-- 후속 editor milestone인 Obsidian Live Preview 유사 inline preview. 저장 데이터는 Markdown source를 canonical form으로 유지하고, 구현은 CodeMirror presentation adapter의 decoration/widget/plugin 경계에 둔다.
+- 현재 구현 범위의 Crepe-backed Milkdown WYSIWYG/Live Preview 단일 surface와 CodeMirror 기반 `원문 편집` modal. 저장 데이터는 Markdown source를 canonical form으로 유지한다.
+- unsupported block, link/asset reference, code block, blockquote/callout은 안전한 표시와 `원문에서 편집` fallback을 제공한다.
 - Markdown 첫 번째 물리적 줄에서 파생되는 문서 제목. 별도 제목 입력과 독립 title mutation은 기본 사용자 흐름에서 제외한다.
 - 제목에서 파생되는 slug와 별도 관리되는 owner, tags, status, createdAt, updatedAt 메타데이터
 - Markdown link와 Wikilink 파싱

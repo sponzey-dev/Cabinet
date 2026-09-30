@@ -1,13 +1,16 @@
 //! Pure domain model boundary for Sponzey Cabinet.
 
+pub mod access_context;
 pub mod ai;
 pub mod asset;
 pub mod asset_import_operation;
+pub mod asset_search_projection_work;
 pub mod attachment_operation;
 pub mod attachment_snapshot_mutation;
 pub mod audit;
 pub mod backup;
 pub mod canvas;
+pub mod capture_note;
 pub mod collaboration;
 pub mod comment;
 pub mod connector;

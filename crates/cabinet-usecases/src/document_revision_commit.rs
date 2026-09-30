@@ -1,13 +1,15 @@
+use cabinet_domain::document_revision::DocumentMutationKind;
 use cabinet_ports::document_revision_commit::{
     DocumentOperationJournalClaim, DocumentOperationJournalError, DocumentOperationJournalPort,
-    DocumentOperationTerminalFailure, DocumentRevisionCommitError, DocumentRevisionCommitPort,
-    DocumentRevisionCommitRequest, DocumentRevisionCommitResult,
+    DocumentOperationJournalState, DocumentOperationTerminalFailure, DocumentRevisionCommitError,
+    DocumentRevisionCommitPort, DocumentRevisionCommitRequest, DocumentRevisionCommitResult,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitDocumentRevisionOutcomeKind {
     Fresh,
     Replayed,
+    Resuming,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +88,10 @@ impl CommitDocumentRevisionUsecase {
                     return Err(CommitDocumentRevisionError::OperationConflict);
                 }
 
+                if record.state() == DocumentOperationJournalState::RecoveryRequired {
+                    return Err(CommitDocumentRevisionError::RecoveryRequired);
+                }
+
                 if let Some(failure) = record.failure() {
                     return Err(map_terminal_failure(failure));
                 }
@@ -120,9 +126,11 @@ impl CommitDocumentRevisionUsecase {
                     Err(error) => return Err(map_commit_error(error)),
                 };
 
-                journal_port
-                    .complete_operation(&operation_id, result.clone())
-                    .map_err(|_| CommitDocumentRevisionError::RecoveryRequired)?;
+                if identity.kind() != DocumentMutationKind::Restore {
+                    journal_port
+                        .complete_operation(&operation_id, result.clone())
+                        .map_err(|_| CommitDocumentRevisionError::RecoveryRequired)?;
+                }
 
                 Ok(CommitDocumentRevisionOutput::new(
                     CommitDocumentRevisionOutcomeKind::Fresh,

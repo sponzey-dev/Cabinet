@@ -1,0 +1,14 @@
+# Build and Local Development Scripts Source Index
+
+These scripts build development or release artifacts and start local developer workflows. They are tooling boundaries and do not own product domain rules.
+
+| Path | Responsibility | Boundary / Side effects |
+| --- | --- | --- |
+| `third_party_notice_builder.mjs` | Collect each locked package's own license text with relative source and SHA-256; check installed npm identity and reject missing text | Writes the git-ignored bundle resource only after collection succeeds; bounds resolved license paths, never borrows unrelated same-license text, and makes no legal-compatibility determination |
+| `third_party_license_sources.mjs` | Validate offline reviewed upstream license declarations/full texts against exact dependency identity, immutable revision, npm integrity or Cargo VCS, and local SHA-256 | Reads `license-sources/manifest.json` and vendored evidence files only; no network, user runtime dependency or license compatibility decision |
+| `license-sources/manifest.json` and `license-sources/files/` | Reviewed package/version to immutable upstream source mapping and byte-for-byte license evidence for missing installed package texts | Build inputs only; copied license texts are vendored material and are not indexed as handwritten source |
+| `build_desktop_assets.mjs` / `desktop_asset_builder.mjs` | Generate third-party notices, then build the desktop frontend distribution and report its source inputs | Writes the notice resource and `apps/desktop/dist` build output |
+| `build_unsigned_macos_release.mjs` / `unsigned_macos_release_runner.mjs` | Generate notices, require identical pre/post-build input fingerprints, validate Mach-O arm64, approved ICNS and full bundled notice bytes, bundle metadata/content, DMG identity, and optional private receipt file | Writes notices, removes only prior macOS/DMG outputs, invokes project-local Tauri and temporary read-only mount; exposes read-only receipt verification for a provided app/DMG |
+| `probe_unsigned_macos_package.mjs` / `unsigned_macos_package_probe.mjs` | Run receipt-bound existing app UI initial/restart and separate REST smoke with stage markers, bounded failure diagnostics and repeated source/app/DMG identity checks | Launches only the provided bundle executable with temporary profiles; a stalled direct child is force-terminated at its timeout; no rebuild, profile path or raw process output in the result/error |
+| `run_desktop_app.sh` / `run_web_app.mjs` | Start local development applications | Starts local development processes |
+| `run_unsigned_macos_rest_package_smoke.sh` | Build a fresh unsigned macOS arm64 artifact, then exercise its packaged local REST behavior | Invokes the release runner; uses a temporary app-data profile and target-qualified package executable |

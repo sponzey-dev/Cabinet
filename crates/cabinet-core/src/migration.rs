@@ -78,6 +78,20 @@ impl MigrationRunner {
                 return failed_migration_outcome(state, error_code, Vec::new());
             }
         };
+        if already_applied.iter().any(|version| {
+            !self
+                .plan
+                .steps()
+                .iter()
+                .any(|step| step.version == *version)
+        }) {
+            let _ = store.release_lock();
+            return failed_migration_outcome(
+                state,
+                MigrationErrorCode::UnsupportedVersion,
+                Vec::new(),
+            );
+        }
 
         state = transition_or_failed(
             state,
@@ -153,6 +167,7 @@ pub enum MigrationErrorCode {
     LockAcquireFailed,
     LockReleaseFailed,
     VersionReadFailed,
+    UnsupportedVersion,
     VersionRecordFailed,
 }
 

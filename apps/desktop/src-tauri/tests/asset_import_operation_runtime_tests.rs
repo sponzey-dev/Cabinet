@@ -5,6 +5,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use cabinet_adapters::durable_asset_association_catalog::DurableAssetAssociationCatalog;
 use cabinet_adapters::durable_asset_import_operation_repository::DurableAssetImportOperationRepository;
 use cabinet_adapters::durable_asset_metadata_catalog::DurableAssetMetadataCatalog;
+use cabinet_adapters::durable_asset_search_projection_recovery_repository::DurableAssetSearchProjectionRecoveryRepository;
+use cabinet_adapters::durable_asset_search_projection_work_repository::DurableAssetSearchProjectionWorkRepository;
 use cabinet_adapters::durable_local_graph_projection::DurableLocalGraphProjectionStore;
 use cabinet_adapters::durable_projection_work_repository::DurableProjectionWorkRepository;
 use cabinet_adapters::local_asset_staging_writer::LocalAssetStagingWriter;
@@ -16,11 +18,12 @@ use cabinet_adapters::local_current_document_version_pointer::LocalCurrentDocume
 use cabinet_adapters::local_document_repository::LocalDocumentRepository;
 use cabinet_adapters::local_version_store::{LocalVersionStore, VERSION_ATTACHMENTS_FILE};
 use cabinet_desktop_shell::{
-    DesktopAssetImportRequestDto, DesktopAssetImportSelectionRuntime, DesktopDocumentAssetsRuntime,
-    DesktopDocumentAuthoringRequestDto, DesktopDocumentAuthoringRuntime,
-    DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto, DesktopProjectionRuntime,
-    DesktopRevisionGuardedAssetImportRequestDto,
+    DesktopAssetImportRequestDto, DesktopAssetImportSelectionRuntime, DesktopAssetSearchRequestDto,
+    DesktopAssetSearchRuntime, DesktopDocumentAssetsRuntime, DesktopDocumentAuthoringRequestDto,
+    DesktopDocumentAuthoringRuntime, DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto,
+    DesktopProjectionRuntime, DesktopRevisionGuardedAssetImportRequestDto,
 };
+use cabinet_domain::access_context::{AccessAudience, TrustedAccessContext};
 use cabinet_domain::asset::AssetId;
 use cabinet_domain::asset_import_operation::{
     AssetImportEvent, AssetImportOperation, AssetImportOperationId, AssetImportState,
@@ -34,15 +37,22 @@ use cabinet_domain::version::{
     VersionAuthor, VersionEntry, VersionId, VersionSummary,
 };
 use cabinet_domain::workspace::WorkspaceId;
+use cabinet_domain::{tool::ToolScope, user::UserId};
+use cabinet_platform::fts5_search_index::Fts5SearchIndex;
 use cabinet_ports::asset_association_catalog::AssetAssociationCatalog;
 use cabinet_ports::asset_import_operation_repository::AssetImportOperationRepository;
 use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
+use cabinet_ports::asset_search_index::{AssetSearchIndex, AssetSearchQuery};
 use cabinet_ports::asset_staging::AssetStagingWriter;
 use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
 use cabinet_ports::document_repository::{CurrentDocumentRecord, DocumentRepository};
 use cabinet_ports::graph_projection::GraphProjectionStore;
+use cabinet_ports::knowledge_search::{
+    KnowledgeSearchPort, KnowledgeSearchQuery, KnowledgeSourceKind,
+};
 use cabinet_ports::projection_work::ProjectionWorkRepository;
 use cabinet_ports::version_store::{HistoryPageRequest, VersionStore};
+use cabinet_usecases::asset_lifecycle::{RemoveAssetMetadataInput, RemoveAssetMetadataUsecase};
 use cabinet_usecases::project_current_document_revision::{
     ProjectCurrentDocumentRevisionInput, ProjectCurrentDocumentRevisionUsecase,
 };
@@ -337,6 +347,143 @@ fn native_import_hands_completed_association_to_graph_projection_idempotently() 
 
     drop(projection);
     assert_eq!(imported_attachment_edges(&root, "doc-graph"), 1);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn native_import_projects_asset_search_work_to_selected_fts5_without_catalog_enumeration() {
+    let root = temp_root("fts5-search-handoff");
+    seed_authored_document(&root, "doc-search");
+    let selected_path = root.join("indexed-handbook.pdf");
+    fs::write(&selected_path, b"indexed asset").expect("source");
+    let runtime =
+        DesktopAssetImportSelectionRuntime::with_app_data_root(root.clone(), "workspace-1", 4)
+            .expect("runtime");
+    let selection = runtime.register_selected_paths(vec![selected_path]);
+    let handle = selection.data.expect("selection").files[0].handle.clone();
+    let imported = runtime.import(DesktopAssetImportRequestDto {
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-search".into(),
+        handle,
+        label: "Indexed handbook".into(),
+    });
+    assert!(imported.ok, "imported={imported:?}");
+
+    let projection =
+        DesktopProjectionRuntime::new(root.clone(), 10 * 1024 * 1024, 20, 3).expect("projection");
+    let projected = projection.run_once();
+    assert!(projected.ok, "projected={projected:?}");
+    assert!(projected.ready_count >= 1);
+
+    let search = DesktopAssetSearchRuntime::new(root.clone())
+        .expect("selected FTS5 search runtime")
+        .execute(DesktopAssetSearchRequestDto {
+            workspace_id: "workspace-1".into(),
+            text: "indexed-handbook".into(),
+            limit: 10,
+        });
+    assert!(search.ok, "search={search:?}");
+    assert_eq!(search.data.expect("search data").results.len(), 1);
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn complete_asset_removal_tombstones_selected_fts5_search_across_reopen() {
+    let root = temp_root("fts5-search-tombstone");
+    seed_authored_document(&root, "doc-delete");
+    let selected_path = root.join("retired-handbook.pdf");
+    fs::write(&selected_path, b"retired asset").expect("source");
+    let importer =
+        DesktopAssetImportSelectionRuntime::with_app_data_root(root.clone(), "workspace-1", 4)
+            .expect("runtime");
+    let handle = importer
+        .register_selected_paths(vec![selected_path])
+        .data
+        .expect("selection")
+        .files[0]
+        .handle
+        .clone();
+    let imported = importer.import(DesktopAssetImportRequestDto {
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-delete".into(),
+        handle,
+        label: "Retired handbook".into(),
+    });
+    let asset_id = imported.asset_id.expect("asset id");
+    let projection =
+        DesktopProjectionRuntime::new(root.clone(), 10 * 1024 * 1024, 20, 3).expect("projection");
+    assert!(projection.run_once().ok);
+    let workspace = WorkspaceId::new("workspace-1").unwrap();
+    let context = TrustedAccessContext::new(
+        UserId::new("desktop-local-user").unwrap(),
+        workspace.clone(),
+        AccessAudience::new("desktop").unwrap(),
+        vec![ToolScope::Search],
+    )
+    .unwrap();
+    let index = Fts5SearchIndex::open(&root.join("search-projection.sqlite")).unwrap();
+    let resource = index
+        .search_current(
+            &context,
+            KnowledgeSearchQuery::new(
+                "retired-handbook",
+                vec![KnowledgeSourceKind::AssetMetadata],
+                10,
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .results()[0]
+        .resource()
+        .clone();
+    assert_eq!(
+        index.resolve_asset_resource(&workspace, &resource).unwrap(),
+        Some(AssetId::from_sha256_hex(&asset_id).unwrap())
+    );
+    drop(index);
+
+    let assets = DesktopDocumentAssetsRuntime::new(root.clone(), 10 * 1024 * 1024).unwrap();
+    assert!(
+        assets
+            .unlink(cabinet_desktop_shell::DesktopAssetUnlinkRequestDto {
+                workspace_id: "workspace-1".into(),
+                document_id: "doc-delete".into(),
+                asset_id: asset_id.clone(),
+            })
+            .ok
+    );
+    let mut metadata = DurableAssetMetadataCatalog::new(root.clone());
+    let mut work = DurableAssetSearchProjectionWorkRepository::new(root.clone());
+    let mut recovery = DurableAssetSearchProjectionRecoveryRepository::new(root.clone());
+    let removed = RemoveAssetMetadataUsecase::new()
+        .execute(
+            RemoveAssetMetadataInput::new("workspace-1", &asset_id).unwrap(),
+            &mut metadata,
+            &DurableAssetAssociationCatalog::new(root.clone()),
+            &mut work,
+            &mut recovery,
+        )
+        .expect("remove");
+    assert!(removed.removed());
+    assert!(projection.run_once().ok);
+    drop(projection);
+
+    let index = Fts5SearchIndex::open(&root.join("search-projection.sqlite")).unwrap();
+    assert!(
+        index
+            .search_assets(
+                &WorkspaceId::new("workspace-1").unwrap(),
+                AssetSearchQuery::new("retired-handbook", 10).unwrap(),
+            )
+            .unwrap()
+            .results()
+            .is_empty()
+    );
+    assert_eq!(
+        index.resolve_asset_resource(&workspace, &resource).unwrap(),
+        None
+    );
     let _ = fs::remove_dir_all(root);
 }
 

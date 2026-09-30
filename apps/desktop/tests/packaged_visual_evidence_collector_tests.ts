@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import {
+  DEFAULT_PACKAGED_VISUAL_OPERATION_TIMEOUT_MS,
   collectPackagedVisualEvidence,
   collectPackagedVisualReceipts,
   PackagedVisualCollectionError,
@@ -16,6 +17,11 @@ import type {
 } from "../src/viewport_visual_evidence_contract.ts"
 
 const digest = (digit: string): string => digit.repeat(64)
+
+test("default visual operation timeout covers the packaged route readiness bound", () => {
+  assert.equal(DEFAULT_PACKAGED_VISUAL_OPERATION_TIMEOUT_MS, 15_000)
+})
+
 const policy: VisualEvidencePolicy = {
   routes: ["Home", "Graph", "Canvas"],
   viewports: [

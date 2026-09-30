@@ -2,6 +2,15 @@ use cabinet_adapters::local_asset_external_opener::{
     ExternalPathLauncher, LocalAssetExternalOpener,
 };
 use cabinet_adapters::local_document_store_migration::LocalDocumentStoreMigration;
+use cabinet_adapters::{
+    durable_knowledge_access_audit::DurableKnowledgeAccessAudit,
+    in_memory_knowledge_access_rate_limit::{
+        InMemoryKnowledgeAccessRateLimit, KnowledgeAccessRateLimitClock,
+        KnowledgeAccessRateLimitPolicy,
+    },
+    macos_keychain_bearer_credential_store::MacosKeychainBearerCredentialStore,
+    os_local_bearer_generator::OsLocalBearerGenerator,
+};
 use cabinet_desktop_shell::{
     DesktopAssetDetailRequestDto, DesktopAssetDetailResponse, DesktopAssetExternalOpenResponse,
     DesktopAssetImportOperationRequestDto, DesktopAssetImportResponse,
@@ -29,43 +38,116 @@ use cabinet_desktop_shell::{
     DesktopGlobalKnowledgeGraphRuntime, DesktopGraphPreferenceLoadRequestDto,
     DesktopGraphPreferenceLoadResponse, DesktopGraphPreferenceRuntime,
     DesktopGraphPreferenceSaveRequestDto, DesktopGraphPreferenceSaveResponse,
-    DesktopInlineImageAssetImportRequestDto, DesktopKnowledgeGraphCommandResponse,
-    DesktopKnowledgeGraphRuntime, DesktopLocalCommandRequestDto,
-    DesktopLocalCommandRuntimeResponse, DesktopProjectionFreshnessResponse,
-    DesktopProjectionIdentityRequestDto, DesktopProjectionReindexResponse,
-    DesktopProjectionRepairOperationRequestDto, DesktopProjectionRepairOperationResponse,
-    DesktopProjectionRepairOperationRuntime, DesktopProjectionRepairStartRequestDto,
-    DesktopProjectionRunResponse, DesktopProjectionRuntime, DesktopRestoreCancelRequestDto,
-    DesktopRestoreConfirmRequestDto, DesktopRevisionGuardedAssetImportRequestDto,
-    DesktopShellRequest, DesktopWorkspaceAssetsRequestDto, DesktopWorkspaceAssetsResponse,
-    DesktopWorkspaceHomeCommandResponse, DesktopWorkspaceHomeRuntime,
-    PackagedTopologyScaleCompletionRequest, PackagedTopologyScaleIdentity,
-    PackagedTopologyScaleIdentityResponse, PackagedTopologyScaleMemoryProvider,
-    PackagedTopologyScaleMemoryResponse, PackagedUiSmokeAssetFixture, PackagedUiSmokeCanvasFixture,
-    PackagedUiSmokeMode, PackagedUiSmokeModeResponse, PackagedUiSmokeReport,
-    PackagedUiSmokeRestartReport, PackagedUiSmokeStage, create_desktop_package_smoke_report,
+    DesktopInboxCompletionRequestDto, DesktopInboxCompletionResponse, DesktopInboxQueryRequestDto,
+    DesktopInboxQueryResponse, DesktopInboxRuntime, DesktopInlineImageAssetImportRequestDto,
+    DesktopKnowledgeGraphCommandResponse, DesktopKnowledgeGraphRuntime,
+    DesktopLocalCommandRequestDto, DesktopLocalCommandRuntimeResponse,
+    DesktopProjectionFreshnessResponse, DesktopProjectionIdentityRequestDto,
+    DesktopProjectionReindexResponse, DesktopProjectionRepairOperationRequestDto,
+    DesktopProjectionRepairOperationResponse, DesktopProjectionRepairOperationRuntime,
+    DesktopProjectionRepairStartRequestDto, DesktopProjectionRunResponse, DesktopProjectionRuntime,
+    DesktopQuickCaptureRequestDto, DesktopQuickCaptureResponse, DesktopQuickCaptureRuntime,
+    DesktopQuickCaptureDraftPrivateResponse,
+    DesktopQuickCaptureOpenPrivateResponse,
+    DesktopRestoreCancelRequestDto, DesktopRestoreConfirmRequestDto,
+    DesktopRevisionGuardedAssetImportRequestDto, DesktopShellRequest,
+    DesktopV2KnowledgeAccessResponse, DesktopV2KnowledgeAccessRuntime,
+    DesktopV2KnowledgeReadRequestDto, DesktopV2KnowledgeRelatedRequestDto,
+    DesktopV2KnowledgeSearchCommandResponse, DesktopV2KnowledgeSearchRequestDto,
+    DesktopV2KnowledgeSearchRuntime, DesktopWorkspaceAssetsRequestDto,
+    DesktopLocalRestLifecycleCommand, DesktopLocalRestLifecycleCommandResult,
+    DesktopLocalRestLifecycleStatus, DesktopPersonalLocalRestWorker,
+    DesktopWorkspaceAssetsResponse, DesktopWorkspaceHomeCommandResponse,
+    DesktopWorkspaceHomeRuntime, PackagedTopologyScaleCompletionRequest,
+    PackagedTopologyScaleIdentity, PackagedTopologyScaleIdentityResponse,
+    PackagedTopologyScaleMemoryProvider, PackagedTopologyScaleMemoryResponse,
+    PackagedUiSmokeAssetFixture, PackagedUiSmokeCanvasFixture, PackagedUiSmokeMode,
+    PackagedUiSmokeModeResponse, PackagedUiSmokeReport, PackagedUiSmokeRestartReport,
+    PackagedUiSmokeStage, create_desktop_package_smoke_report, quick_capture_host,
     read_packaged_topology_scale_memory, route_desktop_command,
     route_local_desktop_command_request, route_tauri_command,
     validate_packaged_topology_scale_completion, validate_packaged_ui_smoke_initial_report,
     validate_packaged_ui_smoke_restart_report,
 };
-use cabinet_domain::document::DocumentBodyPolicy;
+use cabinet_domain::{
+    access_context::{AccessAudience, TrustedAccessContext},
+    document::{DocumentBody, DocumentBodyPolicy, DocumentId, DocumentPath, DocumentTitle},
+    tool::ToolScope,
+    user::UserId,
+    workspace::WorkspaceId,
+};
+use cabinet_platform::fts5_search_index::Fts5SearchIndex;
+use cabinet_server::personal_local_rest_lifecycle_composition::PersonalLocalRestLifecycleEffects;
+use cabinet_platform::personal_local_knowledge_ports::PersonalLocalKnowledgePorts;
 use cabinet_ports::asset_external_open::AssetExternalOpener;
+use cabinet_ports::local_bearer_credential::{
+    LocalBearerCredentialPortError, LocalBearerCredentialStore, LocalBearerSecret,
+    PresentedLocalBearer,
+};
+use cabinet_ports::search_index::{SearchDocumentRecord, SearchIndex};
+use cabinet_core::v2_public_resource_uri::{V2PublicResourceKind, V2PublicResourceUri};
+use cabinet_usecases::capture_note_execution::CAPTURE_NOTE_MAX_BODY_BYTES;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use tauri::{Emitter, LogicalSize, Manager};
+use std::thread;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
+#[cfg(target_os = "macos")]
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+#[cfg(test)]
 mod bounded_child_process;
 
 const ASSET_DRAG_STATE_EVENT: &str = "cabinet-asset-drag-state";
 const ASSET_DROP_SELECTION_EVENT: &str = "cabinet-asset-drop-selection";
+const QUICK_CAPTURE_WINDOW_LABEL: &str = "quick-capture";
+
+#[derive(Debug, Clone, Copy)]
+struct NativeQuickCaptureCapability {
+    shortcut_state: quick_capture_host::QuickCaptureHostState,
+}
+
+impl NativeQuickCaptureCapability {
+    const fn unavailable() -> Self {
+        Self {
+            shortcut_state: quick_capture_host::QuickCaptureHostState::ShortcutUnavailable,
+        }
+    }
+
+    const fn running() -> Self {
+        Self {
+            shortcut_state: quick_capture_host::QuickCaptureHostState::Running,
+        }
+    }
+}
+
+fn request_quick_capture_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window(QUICK_CAPTURE_WINDOW_LABEL) {
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    if let Ok(window) = WebviewWindowBuilder::new(
+        app,
+        QUICK_CAPTURE_WINDOW_LABEL,
+        WebviewUrl::App("index.html?quick-capture=1".into()),
+    )
+    .title("빠른 입력")
+    .inner_size(520.0, 520.0)
+    .resizable(false)
+    .visible(false)
+    .build()
+    {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -161,6 +243,82 @@ const PACKAGED_UPGRADE_DOCUMENT_ID: &str = "packaged-upgrade-document";
 const PACKAGED_UPGRADE_DOCUMENT_TITLE: &str = "이전 버전 문서";
 const PACKAGED_UPGRADE_DOCUMENT_BODY: &str = "# 이전 버전 문서\n\n업그레이드 보존 검증\n";
 
+/// Startup-owned monotonic-enough clock for the personal-local REST rate bucket.
+struct SystemLocalRestRateLimitClock;
+
+impl KnowledgeAccessRateLimitClock for SystemLocalRestRateLimitClock {
+    fn now_seconds(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopLocalRestConnectionResponse {
+    state: &'static str,
+    endpoint: Option<String>,
+    error: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    token: Option<String>,
+}
+
+impl DesktopLocalRestConnectionResponse {
+    fn from_result(mut result: DesktopLocalRestLifecycleCommandResult) -> Self {
+        let status = result.status();
+        Self {
+            state: status.state(),
+            endpoint: status.endpoint().map(str::to_string),
+            error: status.error(),
+            token: result
+                .take_reveal()
+                .map(|reveal| reveal.expose_for_explicit_copy().to_string()),
+        }
+    }
+}
+
+#[tauri::command]
+fn enable_desktop_local_rest(
+    worker: tauri::State<'_, DesktopPersonalLocalRestWorker>,
+) -> DesktopLocalRestConnectionResponse {
+    DesktopLocalRestConnectionResponse::from_result(
+        worker.execute_with_reveal(DesktopLocalRestLifecycleCommand::Enable),
+    )
+}
+
+#[tauri::command]
+fn rotate_desktop_local_rest(
+    worker: tauri::State<'_, DesktopPersonalLocalRestWorker>,
+) -> DesktopLocalRestConnectionResponse {
+    DesktopLocalRestConnectionResponse::from_result(
+        worker.execute_with_reveal(DesktopLocalRestLifecycleCommand::Rotate),
+    )
+}
+
+#[tauri::command]
+fn disable_desktop_local_rest(
+    worker: tauri::State<'_, DesktopPersonalLocalRestWorker>,
+) -> DesktopLocalRestConnectionResponse {
+    DesktopLocalRestConnectionResponse::from_result(
+        worker.execute_with_reveal(DesktopLocalRestLifecycleCommand::Disable),
+    )
+}
+
+#[tauri::command]
+fn desktop_local_rest_status(
+    worker: tauri::State<'_, DesktopPersonalLocalRestWorker>,
+) -> DesktopLocalRestConnectionResponse {
+    let status = worker.status();
+    DesktopLocalRestConnectionResponse {
+        state: status.state(),
+        endpoint: status.endpoint().map(str::to_string),
+        error: status.error(),
+        token: None,
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct PackagedSmokeExternalPathLauncher;
 
@@ -238,6 +396,18 @@ fn main() {
 
     if args.first().is_some_and(|arg| arg == "--packaged-smoke") {
         run_packaged_smoke();
+        return;
+    }
+
+    if args
+        .first()
+        .is_some_and(|arg| arg == "--packaged-local-rest-smoke")
+    {
+        let Some(root) = args.get(1).map(PathBuf::from) else {
+            print_packaged_local_rest_smoke_failure("PROFILE_MISSING");
+            std::process::exit(1);
+        };
+        run_packaged_local_rest_smoke(root);
         return;
     }
 
@@ -358,6 +528,274 @@ fn run_packaged_smoke() {
     }
 }
 
+const PACKAGED_LOCAL_REST_SMOKE_FIXTURE: &str = "packaged-local-rest-current-v1";
+const PACKAGED_LOCAL_REST_SMOKE_DOCUMENT_ID: &str = "package-rest-smoke-document";
+const PACKAGED_LOCAL_REST_SMOKE_MARKER: &str = "packaged-local-rest-needle";
+
+/// Keeps the explicit packaged REST smoke isolated from a user's persistent macOS Keychain.
+#[derive(Default)]
+struct PackagedLocalRestSmokeCredentialStore {
+    current: Option<LocalBearerSecret>,
+}
+
+impl LocalBearerCredentialStore for PackagedLocalRestSmokeCredentialStore {
+    fn replace(&mut self, secret: LocalBearerSecret) -> Result<(), LocalBearerCredentialPortError> {
+        self.current = Some(secret);
+        Ok(())
+    }
+
+    fn matches(
+        &self,
+        presented: &PresentedLocalBearer,
+    ) -> Result<bool, LocalBearerCredentialPortError> {
+        Ok(self.current.as_ref().is_some_and(|stored| {
+            constant_time_secret_match(
+                stored.expose_for_secure_boundary().as_bytes(),
+                presented.expose_for_secure_boundary().as_bytes(),
+            )
+        }))
+    }
+
+    fn revoke(&mut self) -> Result<(), LocalBearerCredentialPortError> {
+        self.current = None;
+        Ok(())
+    }
+}
+
+fn constant_time_secret_match(left: &[u8], right: &[u8]) -> bool {
+    let mut difference = left.len() ^ right.len();
+    for index in 0..left.len().max(right.len()) {
+        difference |= usize::from(*left.get(index).unwrap_or(&0) ^ *right.get(index).unwrap_or(&0));
+    }
+    difference == 0
+}
+
+fn run_packaged_local_rest_smoke(root: PathBuf) {
+    let result = (|| {
+        let policy = DocumentBodyPolicy::new(DEFAULT_DOCUMENT_BODY_MAX_BYTES)
+            .map_err(|_| "BODY_POLICY_INVALID")?;
+        LocalDocumentStoreMigration::new(root.clone(), policy)
+            .execute()
+            .map_err(|_| "WORKSPACE_INIT_FAILED")?;
+        let authoring =
+            DesktopDocumentAuthoringRuntime::new(root.clone(), DEFAULT_DOCUMENT_BODY_MAX_BYTES)
+                .map_err(|_| "AUTHORING_INIT_FAILED")?;
+        let created = authoring.execute(DesktopDocumentAuthoringRequestDto::Create {
+            workspace_id: "workspace-1".to_string(),
+            document_id: PACKAGED_LOCAL_REST_SMOKE_DOCUMENT_ID.to_string(),
+            path: "smoke/rest.md".to_string(),
+            body: format!("# Local REST smoke\n{PACKAGED_LOCAL_REST_SMOKE_MARKER}"),
+            version_id: "package-rest-smoke-version".to_string(),
+            snapshot_ref: "package-rest-smoke-snapshot".to_string(),
+            author: "local-user".to_string(),
+            summary: "Created".to_string(),
+        });
+        if !created.ok {
+            return Err("DOCUMENT_CREATE_FAILED");
+        }
+        let workspace = WorkspaceId::new("workspace-1").map_err(|_| "WORKSPACE_INVALID")?;
+        let document_id = DocumentId::new(PACKAGED_LOCAL_REST_SMOKE_DOCUMENT_ID)
+            .map_err(|_| "DOCUMENT_INVALID")?;
+        let title = DocumentTitle::new("Local REST smoke").map_err(|_| "TITLE_INVALID")?;
+        let path = DocumentPath::new("smoke/rest.md").map_err(|_| "PATH_INVALID")?;
+        let body = DocumentBody::new(
+            &format!("# Local REST smoke\n{PACKAGED_LOCAL_REST_SMOKE_MARKER}"),
+            policy,
+        )
+        .map_err(|_| "BODY_INVALID")?;
+        let mut search = Fts5SearchIndex::open(&root.join("search-projection.sqlite"))
+            .map_err(|_| "SEARCH_INIT_FAILED")?;
+        search
+            .upsert_document(
+                &workspace,
+                SearchDocumentRecord::new(document_id.clone(), title, path, body),
+            )
+            .map_err(|_| "SEARCH_INDEX_FAILED")?;
+        let handle = search
+            .resource_for_document(&workspace, &document_id)
+            .map_err(|_| "RESOURCE_LOOKUP_FAILED")?
+            .ok_or("RESOURCE_MISSING")?;
+        let document_uri =
+            V2PublicResourceUri::from_handle(V2PublicResourceKind::Document, &handle)
+                .as_str()
+                .to_string();
+        let ports = Arc::new(
+            PersonalLocalKnowledgePorts::open(&root, policy)
+                .map_err(|_| "KNOWLEDGE_PORTS_FAILED")?,
+        );
+        let context = TrustedAccessContext::new(
+            UserId::new("desktop-local-user").map_err(|_| "ACTOR_INVALID")?,
+            workspace,
+            AccessAudience::new("cabinet-server").map_err(|_| "AUDIENCE_INVALID")?,
+            vec![ToolScope::Search, ToolScope::Read, ToolScope::Query],
+        )
+        .map_err(|_| "CONTEXT_INVALID")?;
+        let rate_limit = InMemoryKnowledgeAccessRateLimit::new(
+            KnowledgeAccessRateLimitPolicy::new(8, 60, 1).map_err(|_| "RATE_POLICY_INVALID")?,
+            SystemLocalRestRateLimitClock,
+        );
+        let worker = DesktopPersonalLocalRestWorker::spawn(
+            context,
+            ports,
+            PersonalLocalRestLifecycleEffects::new(
+                OsLocalBearerGenerator::new(),
+                PackagedLocalRestSmokeCredentialStore::default(),
+            ),
+            rate_limit,
+            DurableKnowledgeAccessAudit::new(root),
+        );
+        let mut enabled = worker.execute_with_reveal(DesktopLocalRestLifecycleCommand::Enable);
+        let endpoint = enabled
+            .status()
+            .endpoint()
+            .ok_or_else(|| packaged_local_rest_enable_failure_code(enabled.status()))?
+            .to_string();
+        let bearer = enabled
+            .take_reveal()
+            .ok_or("REST_BEARER_UNAVAILABLE")?
+            .expose_for_explicit_copy()
+            .to_string();
+        assert_packaged_local_rest_success(
+            &endpoint,
+            &bearer,
+            "/api/v2/knowledge/search",
+            &format!(
+                r#"{{"text":"{PACKAGED_LOCAL_REST_SMOKE_MARKER}","sources":["document"],"limit":10}}"#
+            ),
+            PACKAGED_LOCAL_REST_SMOKE_MARKER,
+        )?;
+        assert_packaged_local_rest_success(
+            &endpoint,
+            &bearer,
+            "/api/v2/knowledge/documents/read",
+            &format!(r#"{{"uri":"{document_uri}"}}"#),
+            PACKAGED_LOCAL_REST_SMOKE_MARKER,
+        )?;
+        if worker
+            .execute(DesktopLocalRestLifecycleCommand::Disable)
+            .state()
+            != "disabled"
+        {
+            return Err("REST_DISABLE_FAILED");
+        }
+        Ok(())
+    })();
+
+    match result {
+        Ok(()) => {
+            println!(
+                "packaged_local_rest_smoke=passed fixture_fingerprint={PACKAGED_LOCAL_REST_SMOKE_FIXTURE} operations=enable,search,read,disable external_runtime_required=false"
+            );
+        }
+        Err(code) => {
+            print_packaged_local_rest_smoke_failure(code);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn packaged_local_rest_enable_failure_code(
+    status: &DesktopLocalRestLifecycleStatus,
+) -> &'static str {
+    match status.error() {
+        Some("credential_preparation_failed") => "REST_CREDENTIAL_PREPARATION_FAILED",
+        Some("bind_failed") => "REST_BIND_FAILED",
+        Some("start_rollback_failed") => "REST_START_ROLLBACK_FAILED",
+        Some("invalid_transition") => "REST_INVALID_TRANSITION",
+        _ => "REST_ENABLE_FAILED",
+    }
+}
+
+fn assert_packaged_local_rest_success(
+    endpoint: &str,
+    bearer: &str,
+    route: &str,
+    body: &str,
+    expected_fixture: &str,
+) -> Result<(), &'static str> {
+    let address = endpoint
+        .strip_prefix("http://")
+        .ok_or("ENDPOINT_INVALID")?
+        .to_string();
+    let host = address.clone();
+    let request = format!(
+        "POST {route} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {bearer}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len(),
+    );
+    let client = thread::spawn(move || -> Result<Vec<u8>, &'static str> {
+        let mut stream = TcpStream::connect(address).map_err(|_| "CLIENT_CONNECT_FAILED")?;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .map_err(|_| "CLIENT_TIMEOUT_CONFIG_FAILED")?;
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|_| "CLIENT_WRITE_FAILED")?;
+        read_complete_packaged_local_rest_response(&mut stream)
+    });
+    let response = client.join().map_err(|_| "CLIENT_THREAD_FAILED")??;
+    if !response.starts_with(b"HTTP/1.1 200") {
+        return Err("REST_REQUEST_FAILED");
+    }
+    packaged_local_rest_response_contains_fixture(&response, expected_fixture)
+        .then_some(())
+        .ok_or("REST_RESPONSE_READBACK_FAILED")
+}
+
+fn read_complete_packaged_local_rest_response(
+    stream: &mut TcpStream,
+) -> Result<Vec<u8>, &'static str> {
+    let mut response = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    loop {
+        let read = stream.read(&mut chunk).map_err(|_| "CLIENT_READ_FAILED")?;
+        if read == 0 {
+            return response_is_complete(&response)
+                .then_some(response)
+                .ok_or("CLIENT_RESPONSE_INCOMPLETE");
+        }
+        response.extend_from_slice(&chunk[..read]);
+        if response_is_complete(&response) {
+            return Ok(response);
+        }
+    }
+}
+
+fn response_is_complete(response: &[u8]) -> bool {
+    let Some(header_end) = response.windows(4).position(|window| window == b"\r\n\r\n") else {
+        return false;
+    };
+    let Ok(headers) = std::str::from_utf8(&response[..header_end]) else {
+        return false;
+    };
+    headers
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length: "))
+        .and_then(|value| value.parse::<usize>().ok())
+        .is_some_and(|content_length| response.len() >= header_end + 4 + content_length)
+}
+
+/// Validates only the complete success body and synthetic marker; it never exposes response text.
+fn packaged_local_rest_response_contains_fixture(response: &[u8], fixture: &str) -> bool {
+    if fixture.is_empty()
+        || !response.starts_with(b"HTTP/1.1 200")
+        || !response_is_complete(response)
+    {
+        return false;
+    }
+    let Some(header_end) = response.windows(4).position(|window| window == b"\r\n\r\n") else {
+        return false;
+    };
+    response[header_end + 4..]
+        .windows(fixture.len())
+        .any(|window| window == fixture.as_bytes())
+}
+
+fn print_packaged_local_rest_smoke_failure(code: &str) {
+    println!(
+        "packaged_local_rest_smoke=failed fixture_fingerprint={PACKAGED_LOCAL_REST_SMOKE_FIXTURE} error_code={code}"
+    );
+}
+
 #[tauri::command]
 fn route_desktop_shell_command(
     command: String,
@@ -397,6 +835,30 @@ fn search_desktop_documents(
 }
 
 #[tauri::command]
+fn search_desktop_v2_knowledge(
+    request: DesktopV2KnowledgeSearchRequestDto,
+    runtime: tauri::State<'_, DesktopV2KnowledgeSearchRuntime>,
+) -> DesktopV2KnowledgeSearchCommandResponse {
+    runtime.execute(request)
+}
+
+#[tauri::command]
+fn read_desktop_v2_knowledge(
+    request: DesktopV2KnowledgeReadRequestDto,
+    runtime: tauri::State<'_, DesktopV2KnowledgeAccessRuntime>,
+) -> DesktopV2KnowledgeAccessResponse {
+    runtime.read_current(request)
+}
+
+#[tauri::command]
+fn list_desktop_v2_knowledge_related(
+    request: DesktopV2KnowledgeRelatedRequestDto,
+    runtime: tauri::State<'_, DesktopV2KnowledgeAccessRuntime>,
+) -> DesktopV2KnowledgeAccessResponse {
+    runtime.list_related(request)
+}
+
+#[tauri::command]
 fn search_desktop_assets(
     request: DesktopAssetSearchRequestDto,
     runtime: tauri::State<'_, DesktopAssetSearchRuntime>,
@@ -410,6 +872,76 @@ fn execute_desktop_document_authoring(
     runtime: tauri::State<'_, DesktopDocumentAuthoringRuntime>,
 ) -> DesktopDocumentAuthoringCommandResponse {
     runtime.execute(request)
+}
+
+#[tauri::command]
+fn execute_desktop_quick_capture(
+    request: DesktopQuickCaptureRequestDto,
+    runtime: tauri::State<'_, DesktopQuickCaptureRuntime>,
+) -> DesktopQuickCaptureResponse {
+    runtime.execute(request)
+}
+
+#[tauri::command]
+fn load_desktop_quick_capture_draft(
+    runtime: tauri::State<'_, DesktopQuickCaptureRuntime>,
+) -> DesktopQuickCaptureDraftPrivateResponse {
+    runtime.load_private_draft()
+}
+
+#[tauri::command]
+fn save_desktop_quick_capture_draft(
+    request: DesktopQuickCaptureRequestDto,
+    runtime: tauri::State<'_, DesktopQuickCaptureRuntime>,
+) -> DesktopQuickCaptureResponse {
+    runtime.save_private_draft(request)
+}
+
+#[tauri::command]
+fn discard_desktop_quick_capture_draft(
+    runtime: tauri::State<'_, DesktopQuickCaptureRuntime>,
+) -> DesktopQuickCaptureResponse {
+    runtime.discard_draft()
+}
+
+#[tauri::command]
+fn open_desktop_quick_capture_document(
+    app: tauri::AppHandle,
+    runtime: tauri::State<'_, DesktopQuickCaptureRuntime>,
+) -> DesktopQuickCaptureResponse {
+    if !runtime.has_completed_document_to_open() {
+        return DesktopQuickCaptureResponse { ok: false, error_code: Some("QUICK_CAPTURE_DOCUMENT_UNAVAILABLE".to_string()), retryable: false };
+    }
+    let Some(window) = app.get_webview_window("main") else {
+        return DesktopQuickCaptureResponse { ok: false, error_code: Some("QUICK_CAPTURE_DOCUMENT_UNAVAILABLE".to_string()), retryable: true };
+    };
+    if window.show().is_err() || window.set_focus().is_err() || app.emit_to("main", "cabinet-quick-capture-open", ()).is_err() {
+        return DesktopQuickCaptureResponse { ok: false, error_code: Some("QUICK_CAPTURE_DOCUMENT_UNAVAILABLE".to_string()), retryable: true };
+    }
+    DesktopQuickCaptureResponse { ok: true, error_code: None, retryable: false }
+}
+
+#[tauri::command]
+fn take_desktop_quick_capture_document(
+    runtime: tauri::State<'_, DesktopQuickCaptureRuntime>,
+) -> DesktopQuickCaptureOpenPrivateResponse {
+    runtime.take_private_completed_document()
+}
+
+#[tauri::command]
+fn get_desktop_inbox(
+    request: DesktopInboxQueryRequestDto,
+    runtime: tauri::State<'_, DesktopInboxRuntime>,
+) -> DesktopInboxQueryResponse {
+    runtime.execute(request)
+}
+
+#[tauri::command]
+fn complete_desktop_inbox_item(
+    request: DesktopInboxCompletionRequestDto,
+    runtime: tauri::State<'_, DesktopInboxRuntime>,
+) -> DesktopInboxCompletionResponse {
+    runtime.complete(request)
 }
 
 #[tauri::command]
@@ -832,6 +1364,22 @@ fn get_packaged_ui_smoke_mode(
 }
 
 #[tauri::command]
+fn start_packaged_ui_quick_capture_smoke(
+    app: tauri::AppHandle,
+    mode: tauri::State<'_, PackagedUiSmokeMode>,
+) -> Result<(), String> {
+    if !mode.allows_quick_capture_smoke() {
+        return Err("PACKAGED_UI_QUICK_CAPTURE_SMOKE_DISABLED".to_owned());
+    }
+    request_quick_capture_window(&app);
+    if app.get_webview_window(QUICK_CAPTURE_WINDOW_LABEL).is_some() {
+        Ok(())
+    } else {
+        Err("PACKAGED_UI_QUICK_CAPTURE_WINDOW_UNAVAILABLE".to_owned())
+    }
+}
+
+#[tauri::command]
 fn get_packaged_topology_scale_identity(
     identity: tauri::State<'_, PackagedTopologyScaleIdentity>,
 ) -> PackagedTopologyScaleIdentityResponse {
@@ -905,6 +1453,14 @@ fn configure_packaged_ui_smoke_viewport(
     if !supported {
         return Err("PACKAGED_UI_VISUAL_VIEWPORT_UNSUPPORTED".to_owned());
     }
+    // The fixture measures WebView client dimensions. On macOS, native titlebar
+    // chrome can make a requested 1440x900 client viewport exceed the desktop
+    // work area and silently clamp its height. Only the explicit smoke process
+    // reaches this command, so remove chrome for deterministic viewport capture.
+    #[cfg(target_os = "macos")]
+    window
+        .set_decorations(false)
+        .map_err(|_| "PACKAGED_UI_VISUAL_DECORATIONS_FAILED".to_owned())?;
     window
         .set_size(LogicalSize::new(request.width, request.height))
         .map_err(|_| "PACKAGED_UI_VISUAL_VIEWPORT_FAILED".to_owned())
@@ -929,6 +1485,18 @@ async fn capture_packaged_ui_smoke_window(
     {
         return Err("PACKAGED_UI_VISUAL_ARTIFACT_KEY_INVALID".to_owned());
     }
+    #[cfg(target_os = "macos")]
+    {
+        window
+            .unminimize()
+            .map_err(|_| "PACKAGED_UI_VISUAL_WINDOW_RESTORE_FAILED".to_owned())?;
+        window
+            .show()
+            .map_err(|_| "PACKAGED_UI_VISUAL_WINDOW_SHOW_FAILED".to_owned())?;
+        window
+            .set_focus()
+            .map_err(|_| "PACKAGED_UI_VISUAL_WINDOW_FOCUS_FAILED".to_owned())?;
+    }
     let root = fixture
         .root
         .as_ref()
@@ -939,35 +1507,39 @@ async fn capture_packaged_ui_smoke_window(
     let path = root.join(format!("{}.png", request.artifact_key));
 
     #[cfg(target_os = "macos")]
-    {
-        use objc2_app_kit::NSWindow;
-        let window_number = unsafe {
-            let pointer = window
-                .ns_window()
-                .map_err(|_| "PACKAGED_UI_VISUAL_WINDOW_HANDLE_FAILED".to_owned())?;
-            (&*pointer.cast::<NSWindow>()).windowNumber()
-        };
-        let status = bounded_child_process::run_with_timeout(
-            Command::new("/usr/sbin/screencapture")
-                .args(["-x", "-l", &window_number.to_string()])
-                .arg(&path),
-            Duration::from_secs(5),
-        )
-        .map_err(|error| match error {
-            "CHILD_PROCESS_TIMEOUT" => "PACKAGED_UI_VISUAL_CAPTURE_TIMEOUT".to_owned(),
-            _ => "PACKAGED_UI_VISUAL_CAPTURE_FAILED".to_owned(),
-        })?;
-        if !status.success() {
-            return Err("PACKAGED_UI_VISUAL_CAPTURE_FAILED".to_owned());
-        }
-    }
+    let bytes = {
+        use objc2_app_kit::NSImage;
+        use objc2_foundation::NSError;
+        use objc2_web_kit::WKWebView;
+
+        let (sender, receiver) = std::sync::mpsc::channel();
+        window
+            .with_webview(move |platform_webview| {
+                let webview = unsafe {
+                    &*platform_webview.inner().cast::<WKWebView>()
+                };
+                let completion = block2::RcBlock::new(
+                    move |image: *mut NSImage, _error: *mut NSError| {
+                        let _ = sender.send(encode_packaged_webview_snapshot(image));
+                    },
+                );
+                unsafe {
+                    webview.takeSnapshotWithConfiguration_completionHandler(None, &completion);
+                }
+            })
+            .map_err(|_| "PACKAGED_UI_VISUAL_WEBVIEW_ACCESS_FAILED".to_owned())?;
+        receiver
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| "PACKAGED_UI_VISUAL_CAPTURE_TIMEOUT".to_owned())?
+            .map_err(str::to_owned)?
+    };
     #[cfg(not(target_os = "macos"))]
-    {
+    let bytes: Vec<u8> = {
         let _ = window;
         return Err("PACKAGED_UI_VISUAL_PLATFORM_UNSUPPORTED".to_owned());
-    }
+    };
 
-    let bytes = fs::read(&path).map_err(|_| "PACKAGED_UI_VISUAL_CAPTURE_READ_FAILED".to_owned())?;
+    fs::write(&path, &bytes).map_err(|_| "PACKAGED_UI_VISUAL_CAPTURE_WRITE_FAILED".to_owned())?;
     if bytes.is_empty() {
         return Err("PACKAGED_UI_VISUAL_CAPTURE_EMPTY".to_owned());
     }
@@ -983,6 +1555,35 @@ async fn capture_packaged_ui_smoke_window(
         sampled_pixel_count,
         non_background_pixel_count,
     })
+}
+
+#[cfg(target_os = "macos")]
+fn encode_packaged_webview_snapshot(
+    image: *mut objc2_app_kit::NSImage,
+) -> Result<Vec<u8>, &'static str> {
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
+    use objc2_foundation::NSDictionary;
+    use std::ptr::NonNull;
+
+    let image = NonNull::new(image).ok_or("PACKAGED_UI_VISUAL_SNAPSHOT_IMAGE_MISSING")?;
+    let tiff = unsafe { image.as_ref().TIFFRepresentation() }
+        .ok_or("PACKAGED_UI_VISUAL_SNAPSHOT_ENCODING_FAILED")?;
+    let bitmap = NSBitmapImageRep::imageRepWithData(&tiff)
+        .ok_or("PACKAGED_UI_VISUAL_SNAPSHOT_BITMAP_FAILED")?;
+    let properties = NSDictionary::new();
+    let png = unsafe {
+        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &properties)
+    }
+    .ok_or("PACKAGED_UI_VISUAL_SNAPSHOT_PNG_FAILED")?;
+    let byte_count = png.length() as usize;
+    if byte_count == 0 {
+        return Err("PACKAGED_UI_VISUAL_CAPTURE_EMPTY");
+    }
+    let mut bytes = vec![0_u8; byte_count];
+    let output = NonNull::new(bytes.as_mut_ptr().cast())
+        .ok_or("PACKAGED_UI_VISUAL_SNAPSHOT_BUFFER_FAILED")?;
+    unsafe { png.getBytes_length(output, byte_count as _) };
+    Ok(bytes)
 }
 
 fn sample_visual_capture(
@@ -1325,6 +1926,10 @@ fn complete_packaged_ui_smoke(
         report.document_attachment_workflow_verified
     );
     println!(
+        "quick_capture_inbox_workflow_verified={}",
+        report.quick_capture_inbox_workflow_verified
+    );
+    println!(
         "attachment_import_completed={}",
         report.attachment_import_completed
     );
@@ -1364,6 +1969,9 @@ fn complete_packaged_ui_smoke(
         "graph_safe_labels_verified={}",
         report.graph_safe_labels_verified
     );
+    if let Some(stage) = report.failure_stage {
+        println!("failure_stage={stage:?}");
+    }
     if !upgrade_readback_verified {
         println!("error_code=PHASE016_PACKAGED_UI_UPGRADE_READBACK_MISSING");
     } else if let Err(error) = validation {
@@ -1413,6 +2021,14 @@ fn complete_packaged_ui_smoke_restart(
         "canvas_text_restart_readback_verified={}",
         report.canvas_text_restart_readback_verified
     );
+    println!(
+        "quick_capture_document_restart_readback_verified={}",
+        report.quick_capture_document_restart_readback_verified
+    );
+    println!(
+        "inbox_empty_restart_readback_verified={}",
+        report.inbox_empty_restart_readback_verified
+    );
     println!("error_count={}", report.error_count);
     if let Err(error) = validation {
         println!(
@@ -1438,6 +2054,65 @@ fn run_tauri_app(
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            let quick_capture_capability = {
+                let plugin_registered = app
+                    .handle()
+                    .plugin(
+                        tauri_plugin_global_shortcut::Builder::new()
+                            .with_handler(|app, _, event| {
+                                if event.state == ShortcutState::Pressed {
+                                    request_quick_capture_window(app);
+                                }
+                            })
+                            .build(),
+                    )
+                    .is_ok();
+                let shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyN);
+                if plugin_registered && app.global_shortcut().register(shortcut).is_ok() {
+                    NativeQuickCaptureCapability::running()
+                } else {
+                    NativeQuickCaptureCapability::unavailable()
+                }
+            };
+            #[cfg(not(target_os = "macos"))]
+            let quick_capture_capability = NativeQuickCaptureCapability::unavailable();
+            let _ = quick_capture_capability.shortcut_state;
+            app.manage(quick_capture_capability);
+            #[cfg(target_os = "macos")]
+            if let Some(icon) = app.default_window_icon() {
+                let open = tauri::menu::MenuItem::with_id(
+                    app,
+                    "quick-capture-open",
+                    "빠른 입력",
+                    true,
+                    None::<&str>,
+                )
+                .ok();
+                let quit = tauri::menu::MenuItem::with_id(
+                    app,
+                    "quick-capture-quit",
+                    "종료",
+                    true,
+                    None::<&str>,
+                )
+                .ok();
+                if let (Some(open), Some(quit)) = (open, quit) {
+                    if let Ok(menu) = tauri::menu::Menu::with_items(app, &[&open, &quit]) {
+                        let _ = tauri::tray::TrayIconBuilder::with_id("quick-capture-status")
+                            .icon(icon.clone())
+                            .menu(&menu)
+                            .on_menu_event(|app, event: tauri::menu::MenuEvent| {
+                                match event.id().as_ref() {
+                                    "quick-capture-open" => request_quick_capture_window(app),
+                                    "quick-capture-quit" => app.exit(0),
+                                    _ => {}
+                                }
+                            })
+                            .build(app);
+                    }
+                }
+            }
             let app_data_dir = match packaged_ui_smoke_root.clone() {
                 Some(root) => root,
                 None => app.path().app_data_dir()?,
@@ -1450,12 +2125,21 @@ fn run_tauri_app(
             let asset_fixture = if packaged_ui_smoke_root.is_some() {
                 let fixture_path = app_data_dir
                     .join("smoke-fixtures")
-                    .join("sanitized-smoke-asset.txt");
+                    .join("sanitized-smoke-portrait.png");
                 let parent = fixture_path
                     .parent()
                     .ok_or_else(|| std::io::Error::other("invalid smoke fixture path"))?;
                 fs::create_dir_all(parent)?;
-                fs::write(&fixture_path, b"Sponzey Cabinet packaged asset fixture\n")?;
+                let portrait = image::RgbaImage::from_fn(64, 256, |x, y| {
+                    let stripe = (x / 8 + y / 16) % 2 == 0;
+                    let color = if stripe {
+                        image::Rgba([42, 51, 66, 255])
+                    } else {
+                        image::Rgba([172, 105, 72, 255])
+                    };
+                    color
+                });
+                portrait.save(&fixture_path)?;
                 PackagedUiSmokeAssetFixture::enabled(fixture_path)
             } else {
                 PackagedUiSmokeAssetFixture::disabled()
@@ -1502,7 +2186,7 @@ fn run_tauri_app(
                 )
                 .map_err(std::io::Error::other)?,
             );
-            let projection = DesktopProjectionRuntime::new(
+            let projection = DesktopProjectionRuntime::open_or_recover(
                 app_data_dir.clone(),
                 DEFAULT_DOCUMENT_BODY_MAX_BYTES,
                 DEFAULT_PROJECTION_BATCH_LIMIT,
@@ -1576,18 +2260,83 @@ fn run_tauri_app(
             let navigator = DesktopDocumentNavigatorRuntime::new(app_data_dir.clone(), 10_000)
                 .map_err(std::io::Error::other)?;
             app.manage(navigator);
-            app.manage(DesktopDocumentSearchRuntime::new(
-                app_data_dir.clone(),
-                DocumentBodyPolicy::new(DEFAULT_DOCUMENT_BODY_MAX_BYTES)
-                    .map_err(|_| std::io::Error::other("invalid document body policy"))?,
+            app.manage(
+                DesktopDocumentSearchRuntime::new(
+                    app_data_dir.clone(),
+                    DocumentBodyPolicy::new(DEFAULT_DOCUMENT_BODY_MAX_BYTES)
+                        .map_err(|_| std::io::Error::other("invalid document body policy"))?,
+                )
+                .map_err(std::io::Error::other)?,
+            );
+            let current_knowledge_ports = Arc::new(
+                PersonalLocalKnowledgePorts::open(
+                    &app_data_dir,
+                    DocumentBodyPolicy::new(DEFAULT_DOCUMENT_BODY_MAX_BYTES)
+                        .map_err(|_| std::io::Error::other("invalid document body policy"))?,
+                )
+                .map_err(|_| std::io::Error::other("current knowledge ports unavailable"))?,
+            );
+            app.manage(current_knowledge_ports.clone());
+            let local_rest_context = TrustedAccessContext::new(
+                UserId::new("desktop-local-user")
+                    .map_err(|_| std::io::Error::other("invalid local REST actor"))?,
+                WorkspaceId::new("workspace-1")
+                    .map_err(|_| std::io::Error::other("invalid local REST workspace"))?,
+                AccessAudience::new("cabinet-server")
+                    .map_err(|_| std::io::Error::other("invalid local REST audience"))?,
+                vec![ToolScope::Search, ToolScope::Read, ToolScope::Query],
+            )
+            .map_err(|_| std::io::Error::other("invalid local REST scopes"))?;
+            let local_rest_rate_limit = InMemoryKnowledgeAccessRateLimit::new(
+                KnowledgeAccessRateLimitPolicy::new(120, 60, 1)
+                    .map_err(|_| std::io::Error::other("invalid local REST rate policy"))?,
+                SystemLocalRestRateLimitClock,
+            );
+            app.manage(DesktopPersonalLocalRestWorker::spawn(
+                local_rest_context,
+                current_knowledge_ports.clone(),
+                PersonalLocalRestLifecycleEffects::new(
+                    OsLocalBearerGenerator::new(),
+                    MacosKeychainBearerCredentialStore::new(),
+                ),
+                local_rest_rate_limit,
+                DurableKnowledgeAccessAudit::new(app_data_dir.clone()),
             ));
-            app.manage(DesktopAssetSearchRuntime::new(app_data_dir.clone()));
+            app.manage(
+                DesktopV2KnowledgeSearchRuntime::with_ports(
+                    current_knowledge_ports.clone(),
+                    "workspace-1",
+                    "desktop-local-user",
+                )
+                .map_err(|_| {
+                    std::io::Error::other("invalid desktop v2 knowledge search configuration")
+                })?,
+            );
+            app.manage(
+                DesktopV2KnowledgeAccessRuntime::with_ports(
+                    current_knowledge_ports,
+                    "workspace-1",
+                    "desktop-local-user",
+                )
+                .map_err(|_| {
+                    std::io::Error::other("invalid desktop v2 knowledge access configuration")
+                })?,
+            );
+            app.manage(
+                DesktopAssetSearchRuntime::new(app_data_dir.clone())
+                    .map_err(std::io::Error::other)?,
+            );
             let authoring = DesktopDocumentAuthoringRuntime::new(
                 app_data_dir.clone(),
                 DEFAULT_DOCUMENT_BODY_MAX_BYTES,
             )
             .map_err(std::io::Error::other)?;
             app.manage(authoring);
+            app.manage(
+                DesktopQuickCaptureRuntime::new(app_data_dir.clone(), CAPTURE_NOTE_MAX_BODY_BYTES)
+                    .map_err(std::io::Error::other)?,
+            );
+            app.manage(DesktopInboxRuntime::new(app_data_dir.clone()));
             app.manage(
                 DesktopDocumentMutationRuntime::new(
                     app_data_dir.clone(),
@@ -1629,6 +2378,12 @@ fn run_tauri_app(
                     .map_err(|_| std::io::Error::other("PACKAGED_UI_SMOKE_WINDOW_FOCUS_FAILED"))?;
             }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .on_webview_event(|webview, event| {
             let tauri::WebviewEvent::DragDrop(event) = event else {
@@ -1675,8 +2430,23 @@ fn run_tauri_app(
             get_desktop_workspace_home,
             get_desktop_document_navigator,
             search_desktop_documents,
+            search_desktop_v2_knowledge,
+            read_desktop_v2_knowledge,
+            list_desktop_v2_knowledge_related,
+            enable_desktop_local_rest,
+            rotate_desktop_local_rest,
+            disable_desktop_local_rest,
+            desktop_local_rest_status,
             search_desktop_assets,
             execute_desktop_document_authoring,
+            execute_desktop_quick_capture,
+            load_desktop_quick_capture_draft,
+            save_desktop_quick_capture_draft,
+            discard_desktop_quick_capture_draft,
+            open_desktop_quick_capture_document,
+            take_desktop_quick_capture_document,
+            get_desktop_inbox,
+            complete_desktop_inbox_item,
             execute_desktop_document_mutation,
             execute_desktop_document_query,
             execute_desktop_document_diff,
@@ -1722,6 +2492,7 @@ fn run_tauri_app(
             start_desktop_restore_operation,
             get_desktop_restore_operation_status,
             get_packaged_ui_smoke_mode,
+            start_packaged_ui_quick_capture_smoke,
             get_packaged_topology_scale_identity,
             complete_packaged_topology_scale_smoke,
             get_packaged_topology_scale_memory,
@@ -1735,8 +2506,14 @@ fn run_tauri_app(
             complete_packaged_ui_smoke,
             complete_packaged_ui_smoke_restart
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Sponzey Cabinet desktop app");
+        .build(tauri::generate_context!())
+        .expect("error while building Sponzey Cabinet desktop app")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
+                let _ = app.global_shortcut().unregister_all();
+            }
+        });
 }
 
 const fn should_focus_packaged_smoke_window(mode: PackagedUiSmokeMode) -> bool {
@@ -1782,8 +2559,9 @@ mod tests {
     #[cfg(target_os = "macos")]
     use super::native_process_resident_bytes;
     use super::{
-        PackagedUiSmokeMode, PackagedUiSmokeStage, PackagedUiSmokeVisualSummary,
-        seed_packaged_upgrade_profile, should_focus_packaged_smoke_window,
+        PACKAGED_LOCAL_REST_SMOKE_MARKER, PackagedUiSmokeMode, PackagedUiSmokeStage,
+        PackagedUiSmokeVisualSummary, packaged_local_rest_response_contains_fixture,
+        response_is_complete, seed_packaged_upgrade_profile, should_focus_packaged_smoke_window,
         upgraded_profile_readback_verified, validate_packaged_ui_smoke_visual_summary,
     };
     use cabinet_adapters::local_document_store_migration::LocalDocumentStoreMigration;
@@ -1857,6 +2635,37 @@ mod tests {
         ));
         assert!(should_focus_packaged_smoke_window(
             PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::RestartVerification)
+        ));
+    }
+
+    #[test]
+    fn packaged_local_rest_response_reader_requires_the_declared_body_only() {
+        let complete = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}";
+        let incomplete = b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{";
+        assert!(response_is_complete(complete));
+        assert!(!response_is_complete(incomplete));
+    }
+
+    #[test]
+    fn packaged_local_rest_success_requires_complete_fixture_content() {
+        let body = r#"{"items":[{"snippet":"packaged-local-rest-needle"}]}"#;
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        assert!(packaged_local_rest_response_contains_fixture(
+            response.as_bytes(),
+            PACKAGED_LOCAL_REST_SMOKE_MARKER
+        ));
+        assert!(!packaged_local_rest_response_contains_fixture(
+            response.as_bytes(),
+            "missing-fixture-marker"
+        ));
+
+        let incomplete = &response[..response.len() - 1];
+        assert!(!packaged_local_rest_response_contains_fixture(
+            incomplete.as_bytes(),
+            PACKAGED_LOCAL_REST_SMOKE_MARKER
         ));
     }
 

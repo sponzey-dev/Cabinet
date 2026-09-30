@@ -199,6 +199,28 @@ fn rejects_conflicting_target_and_corrupt_or_symlinked_legacy_without_overwrite(
 }
 
 #[test]
+fn rejects_a_future_document_store_marker_without_mutating_authoritative_roots() {
+    let temp = TempRoot::new("future-marker");
+    let migration = migration(&temp);
+    assert_eq!(
+        migration.execute().unwrap(),
+        LocalDocumentStoreMigrationOutcome::NoLegacyData
+    );
+    fs::write(
+        temp.path.join(AUTHORITATIVE_DOCUMENT_MIGRATION_MARKER),
+        "schema=999\nstate=completed\n",
+    )
+    .unwrap();
+    let before = tree_snapshot(&temp.path);
+
+    let error = migration.execute().unwrap_err();
+
+    assert_eq!(error, LocalDocumentStoreMigrationError::CorruptedLegacy);
+    assert_eq!(error.code(), "document_store_migration.corrupted_legacy");
+    assert_eq!(tree_snapshot(&temp.path), before);
+}
+
+#[test]
 fn desktop_startup_runs_document_store_migration_before_authoritative_runtimes() {
     let source = include_str!("../src/main.rs");
     let migration = source.find("LocalDocumentStoreMigration::new").unwrap();

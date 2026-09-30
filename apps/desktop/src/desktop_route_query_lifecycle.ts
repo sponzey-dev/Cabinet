@@ -18,7 +18,7 @@ export type DesktopRouteQueryLifecycleEvent = Readonly<{
 }>;
 
 const routeKinds: readonly DesktopRouteKind[] = [
-  "Home", "Search", "Document", "Graph", "Canvas", "Assets", "Backup",
+  "Home", "Search", "Document", "Graph", "Canvas", "Assets", "Backup", "Settings",
 ];
 
 export function createDesktopRouteQueryLifecycle(

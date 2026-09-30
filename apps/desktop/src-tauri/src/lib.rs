@@ -3,9 +3,12 @@
 //! This crate is intentionally thin. Future Tauri commands should map request
 //! DTOs into platform boundary calls without embedding business rules.
 
+pub mod quick_capture_host;
+
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,6 +18,8 @@ use cabinet_adapters::composite_graph_projection::CompositeGraphProjectionStore;
 use cabinet_adapters::durable_asset_association_catalog::DurableAssetAssociationCatalog;
 use cabinet_adapters::durable_asset_import_operation_repository::DurableAssetImportOperationRepository;
 use cabinet_adapters::durable_asset_metadata_catalog::DurableAssetMetadataCatalog;
+use cabinet_adapters::durable_asset_search_projection_recovery_repository::DurableAssetSearchProjectionRecoveryRepository;
+use cabinet_adapters::durable_asset_search_projection_work_repository::DurableAssetSearchProjectionWorkRepository;
 use cabinet_adapters::durable_backup_package_store::{
     LocalBackupPackagePolicy, LocalBackupPackageStore,
 };
@@ -24,9 +29,9 @@ use cabinet_adapters::durable_document_link_catalog::DurableDocumentLinkCatalog;
 use cabinet_adapters::durable_last_canvas_selection::DurableLastCanvasSelection;
 use cabinet_adapters::durable_local_graph_projection::DurableLocalGraphProjectionStore;
 use cabinet_adapters::durable_local_link_index::DurableLocalLinkIndex;
-use cabinet_adapters::durable_local_search_index::DurableLocalSearchIndex;
 use cabinet_adapters::durable_projection_repair_repository::DurableProjectionRepairRepository;
 use cabinet_adapters::durable_projection_work_repository::DurableProjectionWorkRepository;
+use cabinet_adapters::durable_search_projection_generation_repository::DurableSearchProjectionGenerationRepository;
 use cabinet_adapters::global_graph_continuation_token::{
     GlobalGraphContinuationTokenCodec, GlobalGraphContinuationTokenError,
 };
@@ -36,10 +41,11 @@ use cabinet_adapters::local_asset_import_source::{
     LocalAssetImportSource, LocalAssetImportSourceConfig,
 };
 use cabinet_adapters::local_asset_preview_reader::LocalAssetPreviewReader;
-use cabinet_adapters::local_asset_search_index::LocalAssetSearchIndex;
 use cabinet_adapters::local_asset_staging_writer::LocalAssetStagingWriter;
 use cabinet_adapters::local_backup_restore_store::LocalBackupRestoreStore;
 use cabinet_adapters::local_backup_store::LocalBackupStore;
+use cabinet_adapters::local_capture_note_execution_runtime::LocalCaptureNoteExecutionRuntime;
+use cabinet_adapters::local_capture_note_store::LocalCaptureNoteStore;
 use cabinet_adapters::local_content_addressed_asset_publisher::LocalContentAddressedAssetPublisher;
 use cabinet_adapters::local_create_document_revision_runtime::{
     LOCAL_DOCUMENT_POINTER_ROOT, LOCAL_DOCUMENT_VERSION_ROOT, LocalCreateDocumentRevisionRuntime,
@@ -47,6 +53,8 @@ use cabinet_adapters::local_create_document_revision_runtime::{
 use cabinet_adapters::local_current_document_projection_catalog::LocalCurrentDocumentProjectionCatalog;
 use cabinet_adapters::local_current_document_revision_projection::LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT;
 use cabinet_adapters::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
+use cabinet_adapters::local_current_workspace_catalog::LocalCurrentWorkspaceCatalog;
+use cabinet_adapters::local_document_mutation_lock::LocalDocumentMutationLock;
 use cabinet_adapters::local_document_navigator_projection::LocalDocumentNavigatorProjectionStore;
 use cabinet_adapters::local_document_repository::LocalDocumentRepository;
 use cabinet_adapters::local_imported_asset_document_revision_linker::LocalImportedAssetDocumentRevisionLinker;
@@ -63,6 +71,7 @@ use cabinet_adapters::local_workspace_home_projection::LocalWorkspaceHomeProject
 use cabinet_adapters::local_workspace_home_query::LocalWorkspaceHomeQueryStore;
 use cabinet_adapters::local_workspace_reopener::LocalWorkspaceReopener;
 use cabinet_adapters::process_local_document_diff_operation_registry::ProcessLocalDocumentDiffOperationRegistry;
+use cabinet_domain::access_context::{AccessAudience, TrustedAccessContext};
 use cabinet_domain::asset::{AssetId, AssetImportHandle};
 use cabinet_domain::asset_import_operation::{
     AssetImportOperation, AssetImportOperationId, AssetImportState,
@@ -70,12 +79,17 @@ use cabinet_domain::asset_import_operation::{
 use cabinet_domain::attachment_snapshot_mutation::AttachmentSnapshotDelta;
 use cabinet_domain::backup::{BackupDataClass, BackupJobId, BackupJobState, RestoreState};
 use cabinet_domain::canvas::{CanvasGeometryPolicy, CanvasNodeTarget};
+use cabinet_domain::capture_note::{
+    CaptureFacts, CaptureInboxStatus, CaptureOrigin, CaptureTimestamp,
+};
 use cabinet_domain::document::{DocumentBodyPolicy, DocumentId, DocumentTitle};
 use cabinet_domain::document_diff_operation::DocumentDiffOperationState;
 use cabinet_domain::document_revision::DocumentOperationId;
 use cabinet_domain::graph::{GraphEdgeKind, GraphNode, GraphNodeKind, GraphProjectionStatus};
 use cabinet_domain::projection_repair::{ProjectionRepairEvent, ProjectionRepairOperationId};
 use cabinet_domain::projection_work::ProjectionChangeKind;
+use cabinet_domain::tool::ToolScope;
+use cabinet_domain::user::UserId;
 use cabinet_domain::version::VersionId;
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_platform::asset_search_command::{
@@ -90,11 +104,14 @@ use cabinet_platform::document_navigator_command::{
     DocumentNavigatorCommandRequest, DocumentNavigatorCommandResult, DocumentNavigatorCommandView,
     execute_document_navigator_command,
 };
+use cabinet_platform::fts5_asset_projection_runtime::run_fts5_asset_projection_worker;
+use cabinet_platform::fts5_search_index::Fts5SearchIndex;
 use cabinet_platform::local_desktop_runtime::{
     LocalDesktopCommandErrorCode, LocalDesktopCommandPayload, LocalDesktopRuntimeCommandRequest,
     LocalDesktopUsecaseInput, map_core_local_desktop_command_request,
     summarize_local_desktop_command_for_product_log,
 };
+use cabinet_platform::personal_local_knowledge_ports::PersonalLocalKnowledgePorts;
 use cabinet_platform::workspace_home_command::{
     WorkspaceHomeCommandFailure, WorkspaceHomeCommandLoadState, WorkspaceHomeCommandResult,
     execute_workspace_home_command,
@@ -105,23 +122,45 @@ use cabinet_ports::asset_import_source::AssetImportSource;
 use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
 use cabinet_ports::backup_restore::BackupRestoreStore;
 use cabinet_ports::canvas_graph_projection::CanvasGraphRelationProjectionError;
+use cabinet_ports::capture_note_draft::{CaptureNoteDraft, CaptureNoteDraftPort};
+use cabinet_ports::current_document_projection_catalog::CurrentDocumentProjectionCatalog;
 use cabinet_ports::current_document_version::{
     CurrentDocumentVersionPointerDeletionPort, CurrentDocumentVersionPointerPort,
 };
 use cabinet_ports::document_repository::DocumentRepository;
 use cabinet_ports::document_title_reader::DocumentTitleReader;
 use cabinet_ports::imported_asset_document_link::ImportedAssetDocumentLinkPort;
+use cabinet_ports::knowledge_search::{
+    KnowledgeResourceHandle, KnowledgeSearchCursor, KnowledgeSearchQuery, KnowledgeSourceKind,
+};
 use cabinet_ports::markdown_parser::MarkdownParser;
 use cabinet_ports::projection_repair::ProjectionRepairRepository;
 use cabinet_ports::projection_work::ProjectionWorkRepository;
+use cabinet_ports::projection_work_clock::{ProjectionWorkClock, ProjectionWorkClockError};
+use cabinet_ports::search_projection_generation::SearchProjectionGeneration;
+use cabinet_ports::search_projection_generation_repository::SearchProjectionGenerationRepository;
+use cabinet_ports::search_projection_recovery::{
+    SearchProjectionRecoveryRunner, SearchProjectionRecoveryRunnerError,
+};
 use cabinet_ports::version_store::{HistoryPage, VersionStore, VersionStoreError};
+use cabinet_ports::{
+    knowledge_access_audit::KnowledgeAccessAuditPort,
+    knowledge_access_rate_limit::KnowledgeAccessRateLimitPort,
+    local_bearer_credential::{
+        LocalBearerCredentialStore, LocalBearerGenerator, LocalBearerReveal,
+    },
+};
+use cabinet_server::{
+    personal_local_rest_executor::PersonalLocalRestKnowledgePorts,
+    personal_local_rest_lifecycle_composition::PersonalLocalRestLifecycleEffects,
+};
 use cabinet_usecases::asset_external_open::{
     AssetExternalOpenProductEvent, AssetExternalOpenProductLogger, OpenAssetExternallyError,
     OpenAssetExternallyInput, OpenAssetExternallyUsecase,
 };
 use cabinet_usecases::asset_import::{
     CancelAssetImportInput, CancelAssetImportUsecase, ImportAssetError, ImportAssetInput,
-    ImportAssetProductEvent, ImportAssetProductLogger, ImportAssetUsecase,
+    ImportAssetProductEvent, ImportAssetProductLogger, ImportAssetWithSearchProjectionUsecase,
     ListCatalogDocumentAssetsError, ListCatalogDocumentAssetsInput,
     ListCatalogDocumentAssetsUsecase, RecoverAssetImportsInput, RecoverAssetImportsUsecase,
 };
@@ -133,6 +172,7 @@ use cabinet_usecases::asset_lifecycle::{
 use cabinet_usecases::asset_preview::{
     AssetPreviewError, AssetPreviewResult, GetAssetPreviewInput, GetAssetPreviewUsecase,
 };
+use cabinet_usecases::asset_search_projection_worker::AssetSearchProjectionWorkerPolicy;
 use cabinet_usecases::authoritative_document_diff::{
     CompareAuthoritativeDocumentRevisionsError, CompareAuthoritativeDocumentRevisionsInput,
     CompareAuthoritativeDocumentRevisionsUsecase,
@@ -209,6 +249,12 @@ use cabinet_usecases::canvas_target_presentation::{
 use cabinet_usecases::canvas_viewport::{
     GetCanvasViewportError, GetCanvasViewportInput, GetCanvasViewportUsecase,
 };
+use cabinet_usecases::capture_note_execution::{
+    CAPTURE_NOTE_MAX_BODY_BYTES, CaptureNoteError, CaptureNoteInput, CaptureNoteUsecase,
+};
+use cabinet_usecases::complete_inbox_item::{
+    CompleteInboxItemError, CompleteInboxItemInput, CompleteInboxItemUsecase,
+};
 use cabinet_usecases::create_document_revision::{
     CreateDocumentRevisionError, CreateDocumentRevisionInput,
 };
@@ -237,6 +283,17 @@ use cabinet_usecases::graph::{
     GetLocalKnowledgeGraphError, GetLocalKnowledgeGraphInput, GetLocalKnowledgeGraphUsecase,
     LocalGraphDirection,
 };
+use cabinet_usecases::list_inbox::{ListInboxError, ListInboxInput, ListInboxUsecase};
+use cabinet_usecases::list_related_knowledge::{
+    ListRelatedKnowledgeInput, ListRelatedKnowledgeUsecase,
+};
+use cabinet_usecases::local_listener_lifecycle::{
+    BoundLocalEndpoint, LocalListenerLifecycleEffect, LocalListenerLifecycleError,
+    LocalListenerLifecycleEvent, LocalListenerLifecycleState, transition,
+};
+use cabinet_usecases::local_listener_lifecycle_executor::{
+    LocalListenerLifecycleEffectExecutor, execute_effect,
+};
 use cabinet_usecases::mutate_document_attachments::{
     MutateDocumentAttachmentsError, MutateDocumentAttachmentsInput,
     MutateDocumentAttachmentsOutcomeKind,
@@ -255,6 +312,9 @@ use cabinet_usecases::projection_repair_operation::{
 use cabinet_usecases::projection_work::EnqueueProjectionWorkUsecase;
 use cabinet_usecases::projection_worker::{
     ProjectionWorkerError, ProjectionWorkerPolicy, RunProjectionWorkerUsecase,
+};
+use cabinet_usecases::read_current_knowledge::{
+    ReadCurrentKnowledgeInput, ReadCurrentKnowledgeUsecase,
 };
 use cabinet_usecases::reconcile_current_projections::{
     ReconcileCurrentProjectionsInput, ReconcileCurrentProjectionsUsecase,
@@ -288,6 +348,12 @@ use cabinet_usecases::restore_target_asset_preflight::{
 use cabinet_usecases::search::{
     SearchDocumentsError, SearchDocumentsInput, SearchDocumentsUsecase,
 };
+use cabinet_usecases::search_knowledge::{
+    SearchKnowledgeError, SearchKnowledgeInput, SearchKnowledgeUsecase,
+};
+use cabinet_usecases::search_projection_recovery_bootstrap::{
+    BootstrapSearchProjectionRecoveryInput, BootstrapSearchProjectionRecoveryUsecase,
+};
 use cabinet_usecases::search_projection_writer::SearchProjectionWriter;
 use cabinet_usecases::update_document_revision::{
     UpdateDocumentRevisionError, UpdateDocumentRevisionInput,
@@ -295,6 +361,13 @@ use cabinet_usecases::update_document_revision::{
 use cabinet_usecases::versioned_projection_processor::VersionedMarkdownProjectionProcessor;
 use cabinet_usecases::workspace_home_update::UpdateWorkspaceHomeProjectionUsecase;
 use serde::{Deserialize, Serialize};
+
+const SELECTED_SEARCH_PROJECTION_FILE: &str = "search-projection.sqlite";
+
+fn open_selected_search_projection(root: &Path) -> Result<Fts5SearchIndex, &'static str> {
+    Fts5SearchIndex::open(&root.join(SELECTED_SEARCH_PROJECTION_FILE))
+        .map_err(|_| "SEARCH_INDEX_UNAVAILABLE")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -333,6 +406,13 @@ impl PackagedUiSmokeMode {
 
     pub const fn stage(self) -> Option<PackagedUiSmokeStage> {
         self.stage
+    }
+
+    pub const fn allows_quick_capture_smoke(self) -> bool {
+        matches!(
+            self.stage,
+            Some(PackagedUiSmokeStage::Initial | PackagedUiSmokeStage::UpgradeVerification)
+        )
     }
 
     pub const fn public_response(self) -> PackagedUiSmokeModeResponse {
@@ -562,6 +642,7 @@ pub struct PackagedUiSmokeReport {
     pub assets_ready: bool,
     pub document_version_workflow_verified: bool,
     pub document_attachment_workflow_verified: bool,
+    pub quick_capture_inbox_workflow_verified: bool,
     pub attachment_import_completed: bool,
     pub attachment_current_readback_verified: bool,
     pub attachment_document_readback_verified: bool,
@@ -580,6 +661,8 @@ pub struct PackagedUiSmokeReport {
 pub struct PackagedUiSmokeRestartReport {
     pub attachment_restart_readback_verified: bool,
     pub canvas_text_restart_readback_verified: bool,
+    pub quick_capture_document_restart_readback_verified: bool,
+    pub inbox_empty_restart_readback_verified: bool,
     pub error_count: u32,
     pub failure_stage: Option<PackagedUiSmokeRestartFailureStage>,
 }
@@ -588,6 +671,12 @@ pub struct PackagedUiSmokeRestartReport {
 #[serde(rename_all = "camelCase")]
 pub enum PackagedUiSmokeRestartFailureStage {
     Home,
+    QuickCaptureInboxEmpty,
+    QuickCaptureHomeRecent,
+    QuickCaptureDocument,
+    QuickCaptureDocumentSearch,
+    QuickCaptureDocumentResult,
+    QuickCaptureDocumentReadback,
     Document,
     AttachmentTab,
     AttachmentList,
@@ -605,6 +694,12 @@ impl PackagedUiSmokeRestartFailureStage {
     pub const fn error_code(self) -> &'static str {
         match self {
             Self::Home => "PHASE015_PACKAGED_UI_RESTART_HOME_FAILED",
+            Self::QuickCaptureInboxEmpty => "PHASE024_PACKAGED_UI_RESTART_INBOX_NOT_EMPTY",
+            Self::QuickCaptureHomeRecent => "PHASE027_PACKAGED_UI_RESTART_CAPTURE_HOME_RECENT_FAILED",
+            Self::QuickCaptureDocument => "PHASE024_PACKAGED_UI_RESTART_CAPTURE_DOCUMENT_READBACK_FAILED",
+            Self::QuickCaptureDocumentSearch => "PHASE024_PACKAGED_UI_RESTART_CAPTURE_DOCUMENT_SEARCH_FAILED",
+            Self::QuickCaptureDocumentResult => "PHASE024_PACKAGED_UI_RESTART_CAPTURE_DOCUMENT_RESULT_FAILED",
+            Self::QuickCaptureDocumentReadback => "PHASE024_PACKAGED_UI_RESTART_CAPTURE_DOCUMENT_READBACK_FAILED",
             Self::Document => "PHASE015_PACKAGED_UI_RESTART_DOCUMENT_FAILED",
             Self::AttachmentTab => "PHASE015_PACKAGED_UI_RESTART_ATTACHMENT_TAB_FAILED",
             Self::AttachmentList => "PHASE015_PACKAGED_UI_RESTART_ATTACHMENT_LIST_FAILED",
@@ -628,7 +723,16 @@ impl PackagedUiSmokeRestartFailureStage {
 #[serde(rename_all = "camelCase")]
 pub enum PackagedUiSmokeFailureStage {
     Home,
+    QuickCaptureInboxInitialEmpty,
+    QuickCaptureWindowOpen,
+    QuickCaptureHandoff,
+    QuickCaptureInboxPending,
+    QuickCaptureInboxComplete,
+    QuickCaptureInboxReadback,
     DocumentCreate,
+    DocumentCreateAction,
+    DocumentCreateFocus,
+    DocumentCreateReadback,
     DocumentEdit,
     DocumentSave,
     DocumentReopen,
@@ -650,6 +754,7 @@ pub enum PackagedUiSmokeFailureStage {
     DocumentRestoreReadback,
     DocumentAttachmentTab,
     DocumentAttachmentOpen,
+    DocumentAttachmentExternalOpen,
     DocumentAttachmentUnlinkRequest,
     DocumentAttachmentUnlinkCancel,
     GraphOpen,
@@ -676,6 +781,9 @@ pub enum PackagedUiSmokeFailureStage {
     CanvasOpen,
     CanvasCreate,
     CanvasNote,
+    CanvasNoteAction,
+    CanvasNoteRevision,
+    CanvasNoteReadback,
     CanvasTextEdit,
     CanvasPan,
     CanvasZoom,
@@ -701,6 +809,21 @@ pub enum PackagedUiSmokeFailureStage {
     AssetImportPresentation,
     AssetDetail,
     AssetPreview,
+    AssetPreviewViewport,
+    AssetPreviewImageLoad,
+    AssetPreviewGeometryInvalid,
+    AssetPreviewViewportWidthMismatch,
+    AssetPreviewViewportHeightMismatch,
+    AssetPreviewInspectorContentOverflow,
+    AssetPreviewNotVisible,
+    AssetPreviewFrameHorizontalOverflow,
+    AssetPreviewFrameVerticalOverflow,
+    AssetPreviewImageOverflow,
+    AssetPreviewActionOverflow,
+    AssetPreviewImageNotReady,
+    AssetPreviewImageFit,
+    AssetPreviewHeadingOverlap,
+    AssetPreviewRefreshActionMiss,
     AssetUnlink,
     AssetLibrary,
     AssetDetachedDetail,
@@ -733,7 +856,18 @@ impl PackagedUiSmokeFailureStage {
     pub const fn error_code(self) -> &'static str {
         match self {
             Self::Home => "PHASE012_PACKAGED_UI_HOME_FAILED",
+            Self::QuickCaptureInboxInitialEmpty => {
+                "PHASE024_PACKAGED_UI_QUICK_CAPTURE_INITIAL_INBOX_NOT_EMPTY"
+            }
+            Self::QuickCaptureWindowOpen => "PHASE024_PACKAGED_UI_QUICK_CAPTURE_WINDOW_OPEN_FAILED",
+            Self::QuickCaptureHandoff => "PHASE024_PACKAGED_UI_QUICK_CAPTURE_HANDOFF_FAILED",
+            Self::QuickCaptureInboxPending => "PHASE024_PACKAGED_UI_INBOX_PENDING_READBACK_FAILED",
+            Self::QuickCaptureInboxComplete => "PHASE024_PACKAGED_UI_INBOX_COMPLETE_FAILED",
+            Self::QuickCaptureInboxReadback => "PHASE024_PACKAGED_UI_INBOX_EMPTY_READBACK_FAILED",
             Self::DocumentCreate => "PHASE012_PACKAGED_UI_DOCUMENT_CREATE_FAILED",
+            Self::DocumentCreateAction => "PHASE012_PACKAGED_UI_DOCUMENT_CREATE_ACTION_FAILED",
+            Self::DocumentCreateFocus => "PHASE012_PACKAGED_UI_DOCUMENT_CREATE_FOCUS_FAILED",
+            Self::DocumentCreateReadback => "PHASE012_PACKAGED_UI_DOCUMENT_CREATE_READBACK_FAILED",
             Self::DocumentEdit => "PHASE012_PACKAGED_UI_DOCUMENT_EDIT_FAILED",
             Self::DocumentSave => "PHASE012_PACKAGED_UI_DOCUMENT_SAVE_FAILED",
             Self::DocumentReopen => "PHASE012_PACKAGED_UI_DOCUMENT_REOPEN_FAILED",
@@ -763,6 +897,9 @@ impl PackagedUiSmokeFailureStage {
             }
             Self::DocumentAttachmentTab => "PHASE012_PACKAGED_UI_DOCUMENT_ATTACHMENT_TAB_FAILED",
             Self::DocumentAttachmentOpen => "PHASE012_PACKAGED_UI_DOCUMENT_ATTACHMENT_OPEN_FAILED",
+            Self::DocumentAttachmentExternalOpen => {
+                "PHASE012_PACKAGED_UI_DOCUMENT_ATTACHMENT_EXTERNAL_OPEN_FAILED"
+            }
             Self::DocumentAttachmentUnlinkRequest => {
                 "PHASE012_PACKAGED_UI_DOCUMENT_ATTACHMENT_UNLINK_REQUEST_FAILED"
             }
@@ -805,6 +942,9 @@ impl PackagedUiSmokeFailureStage {
             Self::CanvasOpen => "PHASE012_PACKAGED_UI_CANVAS_OPEN_FAILED",
             Self::CanvasCreate => "PHASE012_PACKAGED_UI_CANVAS_CREATE_FAILED",
             Self::CanvasNote => "PHASE012_PACKAGED_UI_CANVAS_NOTE_FAILED",
+            Self::CanvasNoteAction => "PHASE024_PACKAGED_UI_CANVAS_NOTE_ACTION_FAILED",
+            Self::CanvasNoteRevision => "PHASE024_PACKAGED_UI_CANVAS_NOTE_REVISION_FAILED",
+            Self::CanvasNoteReadback => "PHASE024_PACKAGED_UI_CANVAS_NOTE_READBACK_FAILED",
             Self::CanvasTextEdit => "PHASE017_PACKAGED_UI_CANVAS_TEXT_EDIT_FAILED",
             Self::CanvasPan => "PHASE012_PACKAGED_UI_CANVAS_PAN_FAILED",
             Self::CanvasZoom => "PHASE012_PACKAGED_UI_CANVAS_ZOOM_FAILED",
@@ -832,6 +972,39 @@ impl PackagedUiSmokeFailureStage {
             }
             Self::AssetDetail => "PHASE012_PACKAGED_UI_ASSET_DETAIL_FAILED",
             Self::AssetPreview => "PHASE012_PACKAGED_UI_ASSET_PREVIEW_FAILED",
+            Self::AssetPreviewViewport => "PHASE018_PACKAGED_UI_ASSET_PREVIEW_VIEWPORT_FAILED",
+            Self::AssetPreviewImageLoad => "PHASE018_PACKAGED_UI_ASSET_PREVIEW_IMAGE_LOAD_FAILED",
+            Self::AssetPreviewGeometryInvalid => {
+                "PHASE018_PACKAGED_UI_ASSET_PREVIEW_GEOMETRY_INVALID"
+            }
+            Self::AssetPreviewViewportWidthMismatch => {
+                "PHASE018_PACKAGED_UI_ASSET_PREVIEW_VIEWPORT_WIDTH_MISMATCH"
+            }
+            Self::AssetPreviewViewportHeightMismatch => {
+                "PHASE018_PACKAGED_UI_ASSET_PREVIEW_VIEWPORT_HEIGHT_MISMATCH"
+            }
+            Self::AssetPreviewInspectorContentOverflow => {
+                "PHASE018_PACKAGED_UI_ASSET_PREVIEW_INSPECTOR_CONTENT_OVERFLOW"
+            }
+            Self::AssetPreviewNotVisible => "PHASE018_PACKAGED_UI_ASSET_PREVIEW_NOT_VISIBLE",
+            Self::AssetPreviewFrameHorizontalOverflow => {
+                "PHASE018_PACKAGED_UI_ASSET_PREVIEW_FRAME_HORIZONTAL_OVERFLOW"
+            }
+            Self::AssetPreviewFrameVerticalOverflow => {
+                "PHASE018_PACKAGED_UI_ASSET_PREVIEW_FRAME_VERTICAL_OVERFLOW"
+            }
+            Self::AssetPreviewImageOverflow => "PHASE018_PACKAGED_UI_ASSET_PREVIEW_IMAGE_OVERFLOW",
+            Self::AssetPreviewActionOverflow => {
+                "PHASE018_PACKAGED_UI_ASSET_PREVIEW_ACTION_OVERFLOW"
+            }
+            Self::AssetPreviewImageNotReady => "PHASE018_PACKAGED_UI_ASSET_PREVIEW_IMAGE_NOT_READY",
+            Self::AssetPreviewImageFit => "PHASE018_PACKAGED_UI_ASSET_PREVIEW_IMAGE_FIT_FAILED",
+            Self::AssetPreviewHeadingOverlap => {
+                "PHASE018_PACKAGED_UI_ASSET_PREVIEW_HEADING_OVERLAP"
+            }
+            Self::AssetPreviewRefreshActionMiss => {
+                "PHASE018_PACKAGED_UI_ASSET_PREVIEW_REFRESH_ACTION_MISS"
+            }
             Self::AssetUnlink => "PHASE012_PACKAGED_UI_ASSET_UNLINK_FAILED",
             Self::AssetLibrary => "PHASE012_PACKAGED_UI_ASSET_LIBRARY_FAILED",
             Self::AssetDetachedDetail => "PHASE012_PACKAGED_UI_ASSET_DETACHED_DETAIL_FAILED",
@@ -871,12 +1044,15 @@ pub enum PackagedUiSmokeErrorCode {
     ActionCoverageIncomplete,
     DocumentVersionWorkflowMissing,
     DocumentAttachmentWorkflowMissing,
+    QuickCaptureInboxWorkflowMissing,
     AttachmentImportEvidenceMissing,
     AttachmentCurrentReadbackMissing,
     AttachmentDocumentReadbackMissing,
     AttachmentRestartReadbackMissing,
     CanvasTextEditReadbackMissing,
     CanvasTextRestartReadbackMissing,
+    QuickCaptureDocumentRestartReadbackMissing,
+    InboxEmptyRestartReadbackMissing,
     GraphLinkFixtureEvidenceMissing,
     GraphLocalEdgeEvidenceMissing,
     GraphGlobalEdgeEvidenceMissing,
@@ -899,6 +1075,9 @@ impl PackagedUiSmokeErrorCode {
             Self::DocumentAttachmentWorkflowMissing => {
                 "PHASE012_PACKAGED_UI_DOCUMENT_ATTACHMENT_WORKFLOW_MISSING"
             }
+            Self::QuickCaptureInboxWorkflowMissing => {
+                "PHASE024_PACKAGED_UI_QUICK_CAPTURE_INBOX_WORKFLOW_MISSING"
+            }
             Self::AttachmentImportEvidenceMissing => {
                 "PHASE015_PACKAGED_UI_ATTACHMENT_IMPORT_EVIDENCE_MISSING"
             }
@@ -916,6 +1095,12 @@ impl PackagedUiSmokeErrorCode {
             }
             Self::CanvasTextRestartReadbackMissing => {
                 "PHASE017_PACKAGED_UI_CANVAS_TEXT_RESTART_READBACK_MISSING"
+            }
+            Self::QuickCaptureDocumentRestartReadbackMissing => {
+                "PHASE024_PACKAGED_UI_QUICK_CAPTURE_DOCUMENT_RESTART_READBACK_MISSING"
+            }
+            Self::InboxEmptyRestartReadbackMissing => {
+                "PHASE024_PACKAGED_UI_INBOX_EMPTY_RESTART_READBACK_MISSING"
             }
             Self::GraphLinkFixtureEvidenceMissing => {
                 "PHASE015_PACKAGED_UI_GRAPH_LINK_FIXTURE_EVIDENCE_MISSING"
@@ -958,6 +1143,9 @@ pub fn validate_packaged_ui_smoke_initial_report(
     }
     if !report.document_attachment_workflow_verified {
         return Err(PackagedUiSmokeErrorCode::DocumentAttachmentWorkflowMissing);
+    }
+    if !report.quick_capture_inbox_workflow_verified {
+        return Err(PackagedUiSmokeErrorCode::QuickCaptureInboxWorkflowMissing);
     }
     if !report.attachment_import_completed {
         return Err(PackagedUiSmokeErrorCode::AttachmentImportEvidenceMissing);
@@ -1009,6 +1197,12 @@ pub const fn validate_packaged_ui_smoke_restart_report(
     }
     if !report.canvas_text_restart_readback_verified {
         return Err(PackagedUiSmokeErrorCode::CanvasTextRestartReadbackMissing);
+    }
+    if !report.quick_capture_document_restart_readback_verified {
+        return Err(PackagedUiSmokeErrorCode::QuickCaptureDocumentRestartReadbackMissing);
+    }
+    if !report.inbox_empty_restart_readback_verified {
+        return Err(PackagedUiSmokeErrorCode::InboxEmptyRestartReadbackMissing);
     }
     if report.error_count != 0 {
         return Err(PackagedUiSmokeErrorCode::UiErrorReported);
@@ -2587,6 +2781,7 @@ const fn repair_state_name(
 
 pub struct DesktopProjectionRuntime {
     policy: ProjectionWorkerPolicy,
+    asset_policy: AssetSearchProjectionWorkerPolicy,
     state: Mutex<DesktopProjectionState>,
 }
 
@@ -2598,13 +2793,60 @@ struct DesktopProjectionState {
     current_documents: LocalCurrentDocumentProjectionCatalog,
     catalog: DurableDocumentLinkCatalog,
     associations: DurableAssetAssociationCatalog,
-    search: DurableLocalSearchIndex,
+    asset_work: DurableAssetSearchProjectionWorkRepository,
+    asset_metadata: DurableAssetMetadataCatalog,
+    search: Fts5SearchIndex,
     links: DurableLocalLinkIndex,
     graphs: DurableLocalGraphProjectionStore,
     parser: LocalMarkdownParser,
 }
 
 impl DesktopProjectionRuntime {
+    pub fn open_or_recover(
+        app_data_root: PathBuf,
+        max_body_bytes: usize,
+        batch_limit: usize,
+        max_attempts: u32,
+    ) -> Result<Self, &'static str> {
+        match Self::new(
+            app_data_root.clone(),
+            max_body_bytes,
+            batch_limit,
+            max_attempts,
+        ) {
+            Ok(runtime) => {
+                let generations =
+                    DurableSearchProjectionGenerationRepository::new(app_data_root.clone());
+                match generations
+                    .get()
+                    .map_err(|_| "PROJECTION_SEARCH_RECOVERY_REQUIRED")?
+                {
+                    None | Some(SearchProjectionGeneration::Active(_)) => Ok(runtime),
+                    Some(
+                        SearchProjectionGeneration::Degraded { .. }
+                        | SearchProjectionGeneration::RecoveryRequired { .. },
+                    ) => {
+                        recover_opened_projection(&runtime, app_data_root, batch_limit)?;
+                        Ok(runtime)
+                    }
+                    Some(_) => Err("PROJECTION_SEARCH_RECOVERY_REQUIRED"),
+                }
+            }
+            Err("PROJECTION_SEARCH_INDEX_UNAVAILABLE") => {
+                replace_corrupt_selected_search_projection(&app_data_root)?;
+                let runtime = Self::new(
+                    app_data_root.clone(),
+                    max_body_bytes,
+                    batch_limit,
+                    max_attempts,
+                )?;
+                recover_opened_projection(&runtime, app_data_root, batch_limit)?;
+                Ok(runtime)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn new(
         app_data_root: PathBuf,
         max_body_bytes: usize,
@@ -2614,6 +2856,8 @@ impl DesktopProjectionRuntime {
         let body_policy = DocumentBodyPolicy::new(max_body_bytes)
             .map_err(|_| "PROJECTION_INVALID_BODY_POLICY")?;
         let policy = ProjectionWorkerPolicy::new(batch_limit, max_attempts)
+            .map_err(|_| "PROJECTION_INVALID_WORKER_POLICY")?;
+        let asset_policy = AssetSearchProjectionWorkerPolicy::new(batch_limit, max_attempts)
             .map_err(|_| "PROJECTION_INVALID_WORKER_POLICY")?;
         let uses_authoritative_revision_store = app_data_root
             .join(LOCAL_DOCUMENT_VERSION_ROOT)
@@ -2636,6 +2880,7 @@ impl DesktopProjectionRuntime {
             .map_err(|_| "PROJECTION_REVISION_MIGRATION_FAILED")?;
         Ok(Self {
             policy,
+            asset_policy,
             state: Mutex::new(DesktopProjectionState {
                 work: DurableProjectionWorkRepository::new(app_data_root.clone()),
                 versions,
@@ -2644,12 +2889,16 @@ impl DesktopProjectionRuntime {
                     body_policy,
                 ),
                 pointer: LocalCurrentDocumentVersionPointer::new(app_data_root.join(pointer_root)),
-                current_documents: LocalCurrentDocumentProjectionCatalog::new(
+                current_documents: LocalCurrentDocumentProjectionCatalog::with_pointer_root(
                     app_data_root.clone(),
+                    pointer_root,
                 ),
                 catalog: DurableDocumentLinkCatalog::new(app_data_root.clone()),
                 associations: DurableAssetAssociationCatalog::new(app_data_root.clone()),
-                search: DurableLocalSearchIndex::new(app_data_root.clone(), body_policy),
+                asset_work: DurableAssetSearchProjectionWorkRepository::new(app_data_root.clone()),
+                asset_metadata: DurableAssetMetadataCatalog::new(app_data_root.clone()),
+                search: open_selected_search_projection(&app_data_root)
+                    .map_err(|_| "PROJECTION_SEARCH_INDEX_UNAVAILABLE")?,
                 links: DurableLocalLinkIndex::new(app_data_root.clone()),
                 graphs: DurableLocalGraphProjectionStore::new(app_data_root),
                 parser: LocalMarkdownParser::new(),
@@ -2669,6 +2918,8 @@ impl DesktopProjectionRuntime {
             current_documents: _,
             catalog,
             associations,
+            asset_work,
+            asset_metadata,
             search,
             links,
             graphs,
@@ -2686,16 +2937,35 @@ impl DesktopProjectionRuntime {
         let mut router = ProjectionKindWriterRouter::new(&mut search_writer, &mut relation_writer);
         let mut processor =
             VersionedMarkdownProjectionProcessor::new(versions, parser, &mut router);
-        match RunProjectionWorkerUsecase::new(self.policy).execute(work, &mut processor) {
+        let document_output =
+            match RunProjectionWorkerUsecase::new(self.policy).execute(work, &mut processor) {
+                Ok(output) => DesktopProjectionRunResponse::success(
+                    output.ready_count(),
+                    output.retry_scheduled_count(),
+                    output.failed_count(),
+                ),
+                Err(error) => DesktopProjectionRunResponse::failure(
+                    projection_worker_error_code(error),
+                    matches!(error, ProjectionWorkerError::RepositoryFailure),
+                ),
+            };
+        if !document_output.ok {
+            return document_output;
+        }
+        match run_fts5_asset_projection_worker(
+            self.asset_policy,
+            asset_work,
+            asset_metadata,
+            search,
+        ) {
             Ok(output) => DesktopProjectionRunResponse::success(
-                output.ready_count(),
-                output.retry_scheduled_count(),
-                output.failed_count(),
+                document_output.ready_count + output.ready_count(),
+                document_output.retry_scheduled_count + output.retry_scheduled_count(),
+                document_output.failed_count + output.failed_count(),
             ),
-            Err(error) => DesktopProjectionRunResponse::failure(
-                projection_worker_error_code(error),
-                matches!(error, ProjectionWorkerError::RepositoryFailure),
-            ),
+            Err(_) => {
+                DesktopProjectionRunResponse::failure("ASSET_SEARCH_PROJECTION_UNAVAILABLE", true)
+            }
         }
     }
 
@@ -2804,6 +3074,142 @@ impl DesktopProjectionRuntime {
                 DesktopProjectionReconcileResponse::failure(error.code(), error.retryable())
             }
         }
+    }
+}
+
+fn recover_opened_projection(
+    runtime: &DesktopProjectionRuntime,
+    app_data_root: PathBuf,
+    batch_limit: usize,
+) -> Result<(), &'static str> {
+    let mut generations = DurableSearchProjectionGenerationRepository::new(app_data_root.clone());
+    let catalog = LocalCurrentWorkspaceCatalog::new(app_data_root.clone());
+    let mut runner =
+        DesktopSearchProjectionRecoveryRunner::new(runtime, app_data_root, batch_limit)
+            .map_err(|_| "PROJECTION_SEARCH_RECOVERY_REQUIRED")?;
+    BootstrapSearchProjectionRecoveryUsecase::new()
+        .execute(
+            BootstrapSearchProjectionRecoveryInput::new(batch_limit),
+            &catalog,
+            &mut generations,
+            &mut runner,
+        )
+        .map(|_| ())
+        .map_err(|_| "PROJECTION_SEARCH_RECOVERY_REQUIRED")
+}
+
+fn replace_corrupt_selected_search_projection(root: &Path) -> Result<(), &'static str> {
+    let path = root.join(SELECTED_SEARCH_PROJECTION_FILE);
+    let metadata =
+        fs::symlink_metadata(&path).map_err(|_| "PROJECTION_SEARCH_RECOVERY_REQUIRED")?;
+    if metadata.file_type().is_symlink() || !metadata.is_file() {
+        return Err("PROJECTION_SEARCH_RECOVERY_REQUIRED");
+    }
+    let backup = root.join(format!(
+        "{SELECTED_SEARCH_PROJECTION_FILE}.corrupt-{}",
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| "PROJECTION_SEARCH_RECOVERY_REQUIRED")?
+            .as_nanos()
+    ));
+    fs::rename(path, backup).map_err(|_| "PROJECTION_SEARCH_RECOVERY_REQUIRED")
+}
+
+pub struct DesktopSearchProjectionRecoveryRunner<'a> {
+    runtime: &'a DesktopProjectionRuntime,
+    current_documents: LocalCurrentDocumentProjectionCatalog,
+    document_limit: usize,
+    reconciled: Vec<(WorkspaceId, Vec<DocumentId>)>,
+}
+
+impl<'a> DesktopSearchProjectionRecoveryRunner<'a> {
+    pub fn new(
+        runtime: &'a DesktopProjectionRuntime,
+        app_data_root: PathBuf,
+        document_limit: usize,
+    ) -> Result<Self, SearchProjectionRecoveryRunnerError> {
+        if document_limit == 0 {
+            return Err(SearchProjectionRecoveryRunnerError::CorruptedState);
+        }
+        Ok(Self {
+            runtime,
+            current_documents: LocalCurrentDocumentProjectionCatalog::with_pointer_root(
+                app_data_root.clone(),
+                recovery_pointer_root(&app_data_root)?,
+            ),
+            document_limit,
+            reconciled: Vec::new(),
+        })
+    }
+}
+
+fn recovery_pointer_root(
+    app_data_root: &Path,
+) -> Result<&'static str, SearchProjectionRecoveryRunnerError> {
+    if app_data_root
+        .join(LOCAL_DOCUMENT_VERSION_ROOT)
+        .try_exists()
+        .map_err(|_| SearchProjectionRecoveryRunnerError::Unavailable)?
+    {
+        Ok(LOCAL_DOCUMENT_POINTER_ROOT)
+    } else {
+        Ok("authoring-current-version")
+    }
+}
+
+impl SearchProjectionRecoveryRunner for DesktopSearchProjectionRecoveryRunner<'_> {
+    fn reconcile_workspace(
+        &mut self,
+        workspace: &WorkspaceId,
+    ) -> Result<(), SearchProjectionRecoveryRunnerError> {
+        let identities = self
+            .current_documents
+            .list_current_projection_identities(workspace, self.document_limit)
+            .map_err(|_| SearchProjectionRecoveryRunnerError::CorruptedState)?;
+        let result = self
+            .runtime
+            .reconcile_current(workspace.as_str(), self.document_limit);
+        if !result.ok {
+            return Err(if result.retryable {
+                SearchProjectionRecoveryRunnerError::Unavailable
+            } else {
+                SearchProjectionRecoveryRunnerError::CorruptedState
+            });
+        }
+        self.reconciled.push((
+            workspace.clone(),
+            identities
+                .into_iter()
+                .map(|identity| identity.document_id().clone())
+                .collect(),
+        ));
+        Ok(())
+    }
+
+    fn verify_rebuilt_projection(&mut self) -> Result<(), SearchProjectionRecoveryRunnerError> {
+        let run = self.runtime.run_once();
+        if !run.ok || run.retry_scheduled_count != 0 || run.failed_count != 0 {
+            return Err(if run.retryable {
+                SearchProjectionRecoveryRunnerError::Unavailable
+            } else {
+                SearchProjectionRecoveryRunnerError::CorruptedState
+            });
+        }
+        for (workspace, documents) in &self.reconciled {
+            for document in documents {
+                let freshness = self
+                    .runtime
+                    .get_freshness(workspace.as_str(), document.as_str());
+                if !freshness.ok || freshness.state.as_deref() != Some("ready") {
+                    return Err(if freshness.retryable {
+                        SearchProjectionRecoveryRunnerError::Unavailable
+                    } else {
+                        SearchProjectionRecoveryRunnerError::CorruptedState
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -2949,6 +3355,7 @@ const fn projection_worker_error_code(error: ProjectionWorkerError) -> &'static 
 }
 
 pub struct DesktopDocumentMutationRuntime {
+    mutation_lock: LocalDocumentMutationLock,
     state: Mutex<DesktopDocumentMutationState>,
 }
 
@@ -2965,7 +3372,9 @@ impl DesktopDocumentMutationRuntime {
     pub fn new(app_data_root: PathBuf, max_body_bytes: usize) -> Result<Self, &'static str> {
         let body_policy = DocumentBodyPolicy::new(max_body_bytes)
             .map_err(|_| "DOCUMENT_REVISION_INVALID_BODY_POLICY")?;
+        let mutation_lock = LocalDocumentMutationLock::new(app_data_root.clone());
         Ok(Self {
+            mutation_lock,
             state: Mutex::new(DesktopDocumentMutationState {
                 create: LocalCreateDocumentRevisionRuntime::new(app_data_root.clone(), body_policy),
                 update: LocalUpdateDocumentRevisionRuntime::new(app_data_root.clone(), body_policy),
@@ -2989,6 +3398,43 @@ impl DesktopDocumentMutationRuntime {
         &self,
         request: DesktopDocumentMutationRequestDto,
     ) -> DesktopDocumentAuthoringCommandResponse {
+        let identity = match &request {
+            DesktopDocumentMutationRequestDto::Create {
+                workspace_id,
+                document_id,
+                ..
+            }
+            | DesktopDocumentMutationRequestDto::Update {
+                workspace_id,
+                document_id,
+                ..
+            }
+            | DesktopDocumentMutationRequestDto::Delete {
+                workspace_id,
+                document_id,
+                ..
+            } => Some((workspace_id.as_str(), document_id.as_str())),
+        };
+        let mutation_guard = identity.and_then(|(workspace_id, document_id)| {
+            let workspace = WorkspaceId::new(workspace_id).ok()?;
+            let document = DocumentId::new(document_id).ok()?;
+            Some((workspace, document))
+        });
+        let mutation_guard = match mutation_guard {
+            Some((workspace, document)) => {
+                match self.mutation_lock.acquire(&workspace, &document) {
+                    Ok(guard) => Some(guard),
+                    Err(_) => {
+                        return DesktopDocumentAuthoringCommandResponse::revision_failure(
+                            "DOCUMENT_REVISION_STORAGE_UNAVAILABLE",
+                            true,
+                            false,
+                        );
+                    }
+                }
+            }
+            None => None,
+        };
         let Ok(mut state) = self.state.lock() else {
             return DesktopDocumentAuthoringCommandResponse::runtime_unavailable();
         };
@@ -3000,40 +3446,47 @@ impl DesktopDocumentMutationRuntime {
                 body,
                 author,
                 summary,
-            } => match state.create.execute(CreateDocumentRevisionInput::new(
-                &operation_id,
-                &workspace_id,
-                &document_id,
-                &body,
-                &author,
-                &summary,
-            )) {
-                Ok(output) => {
-                    if state
-                        .events
-                        .publish_authoritative_created(
-                            &workspace_id,
-                            &document_id,
-                            output.version_id().as_str(),
+            } => {
+                let input = CreateDocumentRevisionInput::new(
+                    &operation_id,
+                    &workspace_id,
+                    &document_id,
+                    &body,
+                    &author,
+                    &summary,
+                );
+                let result = match mutation_guard.as_ref() {
+                    Some(guard) => state.create.execute_with_guard(input, guard),
+                    None => state.create.execute(input),
+                };
+                match result {
+                    Ok(output) => {
+                        if state
+                            .events
+                            .publish_authoritative_created(
+                                &workspace_id,
+                                &document_id,
+                                output.version_id().as_str(),
+                            )
+                            .is_err()
+                        {
+                            return DesktopDocumentAuthoringCommandResponse::revision_failure(
+                                "DOCUMENT_REVISION_RECOVERY_REQUIRED",
+                                true,
+                                true,
+                            );
+                        }
+                        DesktopDocumentAuthoringCommandResponse::success_data(
+                            DesktopDocumentAuthoringDataDto::without_content(
+                                "created",
+                                document_id,
+                                output.version_id().as_str().to_string(),
+                            ),
                         )
-                        .is_err()
-                    {
-                        return DesktopDocumentAuthoringCommandResponse::revision_failure(
-                            "DOCUMENT_REVISION_RECOVERY_REQUIRED",
-                            true,
-                            true,
-                        );
                     }
-                    DesktopDocumentAuthoringCommandResponse::success_data(
-                        DesktopDocumentAuthoringDataDto::without_content(
-                            "created",
-                            document_id,
-                            output.version_id().as_str().to_string(),
-                        ),
-                    )
+                    Err(error) => map_create_revision_error(error),
                 }
-                Err(error) => map_create_revision_error(error),
-            },
+            }
             DesktopDocumentMutationRequestDto::Update {
                 operation_id,
                 workspace_id,
@@ -3042,41 +3495,48 @@ impl DesktopDocumentMutationRuntime {
                 body,
                 author,
                 summary,
-            } => match state.update.execute(UpdateDocumentRevisionInput::new(
-                &operation_id,
-                &workspace_id,
-                &document_id,
-                &expected_current_version_id,
-                &body,
-                &author,
-                &summary,
-            )) {
-                Ok(output) => {
-                    if state
-                        .events
-                        .publish_authoritative_updated(
-                            &workspace_id,
-                            &document_id,
-                            output.version_id().as_str(),
+            } => {
+                let input = UpdateDocumentRevisionInput::new(
+                    &operation_id,
+                    &workspace_id,
+                    &document_id,
+                    &expected_current_version_id,
+                    &body,
+                    &author,
+                    &summary,
+                );
+                let result = match mutation_guard.as_ref() {
+                    Some(guard) => state.update.execute_with_guard(input, guard),
+                    None => state.update.execute(input),
+                };
+                match result {
+                    Ok(output) => {
+                        if state
+                            .events
+                            .publish_authoritative_updated(
+                                &workspace_id,
+                                &document_id,
+                                output.version_id().as_str(),
+                            )
+                            .is_err()
+                        {
+                            return DesktopDocumentAuthoringCommandResponse::revision_failure(
+                                "DOCUMENT_REVISION_RECOVERY_REQUIRED",
+                                true,
+                                true,
+                            );
+                        }
+                        DesktopDocumentAuthoringCommandResponse::success_data(
+                            DesktopDocumentAuthoringDataDto::without_content(
+                                "updated",
+                                document_id,
+                                output.version_id().as_str().to_string(),
+                            ),
                         )
-                        .is_err()
-                    {
-                        return DesktopDocumentAuthoringCommandResponse::revision_failure(
-                            "DOCUMENT_REVISION_RECOVERY_REQUIRED",
-                            true,
-                            true,
-                        );
                     }
-                    DesktopDocumentAuthoringCommandResponse::success_data(
-                        DesktopDocumentAuthoringDataDto::without_content(
-                            "updated",
-                            document_id,
-                            output.version_id().as_str().to_string(),
-                        ),
-                    )
+                    Err(error) => map_update_revision_error(error),
                 }
-                Err(error) => map_update_revision_error(error),
-            },
+            }
             DesktopDocumentMutationRequestDto::Delete {
                 workspace_id,
                 document_id,
@@ -4622,9 +5082,577 @@ fn map_restore_document_revision_error(
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopQuickCaptureSourceDto {
+    GlobalShortcut,
+    StatusBar,
+}
+
+impl DesktopQuickCaptureSourceDto {
+    const fn into_domain(self) -> CaptureOrigin {
+        match self {
+            Self::GlobalShortcut => CaptureOrigin::GlobalShortcut,
+            Self::StatusBar => CaptureOrigin::StatusBar,
+        }
+    }
+}
+
+/// Boundary request for an explicit user submission from the quick-capture window.
+/// The text is accepted only here and is never included in a response or product log payload.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopQuickCaptureRequestDto {
+    text: String,
+    source: DesktopQuickCaptureSourceDto,
+}
+
+impl DesktopQuickCaptureRequestDto {
+    pub fn new(text: &str, source: DesktopQuickCaptureSourceDto) -> Self {
+        Self {
+            text: text.to_string(),
+            source,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopQuickCaptureResponse {
+    pub ok: bool,
+    pub error_code: Option<String>,
+    pub retryable: bool,
+}
+
+/// Private quick-capture-window recovery payload. This is never registered as a public/MCP DTO
+/// and is only returned to the capability-scoped capture WebView to restore its own draft.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopQuickCaptureDraftPrivateResponse {
+    pub present: bool,
+    pub text: Option<String>,
+    pub retryable: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopQuickCaptureOpenPrivateResponse {
+    pub document_id: Option<String>,
+}
+
+impl DesktopQuickCaptureResponse {
+    const fn completed() -> Self {
+        Self {
+            ok: true,
+            error_code: None,
+            retryable: false,
+        }
+    }
+
+    fn failed(error_code: &'static str, retryable: bool) -> Self {
+        Self {
+            ok: false,
+            error_code: Some(error_code.to_string()),
+            retryable,
+        }
+    }
+}
+
+pub struct DesktopQuickCaptureRuntime {
+    state: Mutex<DesktopQuickCaptureState>,
+}
+
+struct DesktopQuickCaptureState {
+    journal: LocalCaptureNoteStore,
+    lifecycle: LocalCaptureNoteStore,
+    metadata: LocalCaptureNoteStore,
+    draft: LocalCaptureNoteStore,
+    execution: LocalCaptureNoteExecutionRuntime,
+    next_sequence: u64,
+    last_completed_document: Option<DocumentId>,
+}
+
+impl DesktopQuickCaptureRuntime {
+    pub fn new(app_data_root: PathBuf, max_body_bytes: usize) -> Result<Self, &'static str> {
+        if max_body_bytes != CAPTURE_NOTE_MAX_BODY_BYTES {
+            return Err("QUICK_CAPTURE_INVALID_BODY_POLICY");
+        }
+        let body_policy = DocumentBodyPolicy::new(max_body_bytes)
+            .map_err(|_| "QUICK_CAPTURE_INVALID_BODY_POLICY")?;
+        let store = LocalCaptureNoteStore::new(app_data_root.clone());
+        Ok(Self {
+            state: Mutex::new(DesktopQuickCaptureState {
+                journal: store.clone(),
+                lifecycle: store.clone(),
+                metadata: store,
+                draft: LocalCaptureNoteStore::new(app_data_root.clone()),
+                execution: LocalCaptureNoteExecutionRuntime::new(app_data_root, body_policy),
+                next_sequence: 0,
+                last_completed_document: None,
+            }),
+        })
+    }
+
+    pub fn execute(&self, request: DesktopQuickCaptureRequestDto) -> DesktopQuickCaptureResponse {
+        if request.text.trim().is_empty() || request.text.len() > CAPTURE_NOTE_MAX_BODY_BYTES {
+            return DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_INVALID_INPUT", false);
+        }
+        let Ok(mut state) = self.state.lock() else {
+            return DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_RUNTIME_UNAVAILABLE", true);
+        };
+        let captured_at = match current_capture_timestamp() {
+            Some(value) => value,
+            None => {
+                return DesktopQuickCaptureResponse::failed(
+                    "QUICK_CAPTURE_RUNTIME_UNAVAILABLE",
+                    true,
+                );
+            }
+        };
+        let body = match cabinet_domain::document::DocumentBody::new(
+            &request.text,
+            DocumentBodyPolicy::new(CAPTURE_NOTE_MAX_BODY_BYTES)
+                .expect("constant capture body policy"),
+        ) {
+            Ok(body) => body,
+            Err(_) => {
+                return DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_INVALID_INPUT", false);
+            }
+        };
+        let facts = match state
+            .draft
+            .load_draft(&WorkspaceId::new("workspace-1").expect("constant workspace"))
+        {
+            Ok(Some(draft))
+                if draft.body() == &body
+                    && draft.facts().origin() == request.source.into_domain() =>
+            {
+                draft.facts().clone()
+            }
+            Ok(_) => {
+                state.next_sequence = state.next_sequence.saturating_add(1);
+                let identity = format!("quick-capture-{captured_at}-{}", state.next_sequence);
+                match (
+                    DocumentOperationId::new(&format!("operation-{identity}")),
+                    DocumentId::new(&format!("document-{identity}")),
+                    CaptureTimestamp::new(captured_at),
+                ) {
+                    (Ok(operation_id), Ok(document_id), Ok(captured_at)) => CaptureFacts::new(
+                        operation_id,
+                        document_id,
+                        captured_at,
+                        request.source.into_domain(),
+                    ),
+                    _ => {
+                        return DesktopQuickCaptureResponse::failed(
+                            "QUICK_CAPTURE_RUNTIME_UNAVAILABLE",
+                            true,
+                        );
+                    }
+                }
+            }
+            Err(_) => {
+                return DesktopQuickCaptureResponse::failed(
+                    "QUICK_CAPTURE_STORAGE_UNAVAILABLE",
+                    true,
+                );
+            }
+        };
+        let workspace = WorkspaceId::new("workspace-1").expect("constant workspace");
+        if state
+            .draft
+            .save_draft(&workspace, CaptureNoteDraft::new(facts.clone(), body))
+            .is_err()
+        {
+            return DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_STORAGE_UNAVAILABLE", true);
+        }
+        let DesktopQuickCaptureState {
+            journal,
+            lifecycle,
+            metadata,
+            draft,
+            execution,
+            last_completed_document,
+            ..
+        } = &mut *state;
+        match CaptureNoteUsecase::new().execute(
+            CaptureNoteInput::new("workspace-1", facts.clone(), &request.text),
+            journal,
+            lifecycle,
+            metadata,
+            execution,
+        ) {
+            Ok(_) if draft.discard_draft(&workspace).is_ok() => {
+                *last_completed_document = Some(facts.document_id().clone());
+                DesktopQuickCaptureResponse::completed()
+            }
+            Ok(_) => DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_RECOVERY_REQUIRED", true),
+            Err(error) => map_quick_capture_error(error),
+        }
+    }
+
+    pub fn load_private_draft(&self) -> DesktopQuickCaptureDraftPrivateResponse {
+        let Ok(state) = self.state.lock() else {
+            return DesktopQuickCaptureDraftPrivateResponse {
+                present: false,
+                text: None,
+                retryable: true,
+            };
+        };
+        match state
+            .draft
+            .load_draft(&WorkspaceId::new("workspace-1").expect("constant workspace"))
+        {
+            Ok(Some(draft)) => DesktopQuickCaptureDraftPrivateResponse {
+                present: true,
+                text: Some(draft.body().as_str().to_string()),
+                retryable: false,
+            },
+            Ok(None) => DesktopQuickCaptureDraftPrivateResponse {
+                present: false,
+                text: None,
+                retryable: false,
+            },
+            Err(_) => DesktopQuickCaptureDraftPrivateResponse {
+                present: false,
+                text: None,
+                retryable: true,
+            },
+        }
+    }
+
+    pub fn save_private_draft(
+        &self,
+        request: DesktopQuickCaptureRequestDto,
+    ) -> DesktopQuickCaptureResponse {
+        if request.text.trim().is_empty() || request.text.len() > CAPTURE_NOTE_MAX_BODY_BYTES {
+            return DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_INVALID_INPUT", false);
+        }
+        let Ok(mut state) = self.state.lock() else {
+            return DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_RUNTIME_UNAVAILABLE", true);
+        };
+        let workspace = WorkspaceId::new("workspace-1").expect("constant workspace");
+        let body = match cabinet_domain::document::DocumentBody::new(
+            &request.text,
+            DocumentBodyPolicy::new(CAPTURE_NOTE_MAX_BODY_BYTES)
+                .expect("constant capture body policy"),
+        ) {
+            Ok(body) => body,
+            Err(_) => {
+                return DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_INVALID_INPUT", false);
+            }
+        };
+        let facts = match state.draft.load_draft(&workspace) {
+            Ok(Some(draft))
+                if draft.body() == &body
+                    && draft.facts().origin() == request.source.into_domain() =>
+            {
+                draft.facts().clone()
+            }
+            Ok(_) => {
+                let Some(captured_at) = current_capture_timestamp() else {
+                    return DesktopQuickCaptureResponse::failed(
+                        "QUICK_CAPTURE_RUNTIME_UNAVAILABLE",
+                        true,
+                    );
+                };
+                state.next_sequence = state.next_sequence.saturating_add(1);
+                let identity = format!("quick-capture-{captured_at}-{}", state.next_sequence);
+                match (
+                    DocumentOperationId::new(&format!("operation-{identity}")),
+                    DocumentId::new(&format!("document-{identity}")),
+                    CaptureTimestamp::new(captured_at),
+                ) {
+                    (Ok(operation_id), Ok(document_id), Ok(captured_at)) => CaptureFacts::new(
+                        operation_id,
+                        document_id,
+                        captured_at,
+                        request.source.into_domain(),
+                    ),
+                    _ => {
+                        return DesktopQuickCaptureResponse::failed(
+                            "QUICK_CAPTURE_RUNTIME_UNAVAILABLE",
+                            true,
+                        );
+                    }
+                }
+            }
+            Err(_) => {
+                return DesktopQuickCaptureResponse::failed(
+                    "QUICK_CAPTURE_STORAGE_UNAVAILABLE",
+                    true,
+                );
+            }
+        };
+        match state
+            .draft
+            .save_draft(&workspace, CaptureNoteDraft::new(facts, body))
+        {
+            Ok(()) => DesktopQuickCaptureResponse::completed(),
+            Err(_) => {
+                DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_STORAGE_UNAVAILABLE", true)
+            }
+        }
+    }
+
+    pub fn discard_draft(&self) -> DesktopQuickCaptureResponse {
+        let Ok(mut state) = self.state.lock() else {
+            return DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_RUNTIME_UNAVAILABLE", true);
+        };
+        match state
+            .draft
+            .discard_draft(&WorkspaceId::new("workspace-1").expect("constant workspace"))
+        {
+            Ok(()) => DesktopQuickCaptureResponse::completed(),
+            Err(_) => {
+                DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_STORAGE_UNAVAILABLE", true)
+            }
+        }
+    }
+
+    pub fn has_completed_document_to_open(&self) -> bool {
+        self.state
+            .lock()
+            .ok()
+            .and_then(|state| state.last_completed_document.as_ref().map(|_| ()))
+            .is_some()
+    }
+
+    pub fn take_private_completed_document(&self) -> DesktopQuickCaptureOpenPrivateResponse {
+        let document_id = self
+            .state
+            .lock()
+            .ok()
+            .and_then(|mut state| state.last_completed_document.take())
+            .map(|document| document.as_str().to_string());
+        DesktopQuickCaptureOpenPrivateResponse { document_id }
+    }
+}
+
+fn current_capture_timestamp() -> Option<i64> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_millis()
+        .try_into()
+        .ok()
+}
+
+fn map_quick_capture_error(error: CaptureNoteError) -> DesktopQuickCaptureResponse {
+    match error {
+        CaptureNoteError::InvalidInput => {
+            DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_INVALID_INPUT", false)
+        }
+        CaptureNoteError::OperationConflict => {
+            DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_OPERATION_CONFLICT", false)
+        }
+        CaptureNoteError::JournalUnavailable => {
+            DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_STORAGE_UNAVAILABLE", true)
+        }
+        CaptureNoteError::RecoveryRequired => {
+            DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_RECOVERY_REQUIRED", true)
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopInboxQueryRequestDto {
+    cursor: Option<String>,
+    status: Option<String>,
+    limit: usize,
+}
+
+impl DesktopInboxQueryRequestDto {
+    pub fn new(cursor: Option<&str>, status: Option<&str>, limit: usize) -> Self {
+        Self {
+            cursor: cursor.map(str::to_string),
+            status: status.map(str::to_string),
+            limit,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopInboxQueryResponse {
+    pub ok: bool,
+    pub items: Vec<DesktopInboxItemDto>,
+    pub next_cursor: Option<String>,
+    pub error_code: Option<String>,
+    pub retryable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopInboxItemDto {
+    pub completion_token: String,
+    pub captured_at: i64,
+    pub status: String,
+}
+
+pub struct DesktopInboxRuntime {
+    state: Mutex<DesktopInboxState>,
+}
+struct DesktopInboxState {
+    metadata: LocalCaptureNoteStore,
+    pointers: LocalCurrentDocumentVersionPointer,
+    tokens: HashMap<String, (DocumentId, u64)>,
+    next_token: u64,
+}
+
+impl DesktopInboxRuntime {
+    pub fn new(app_data_root: PathBuf) -> Self {
+        Self {
+            state: Mutex::new(DesktopInboxState {
+                metadata: LocalCaptureNoteStore::new(app_data_root.clone()),
+                pointers: LocalCurrentDocumentVersionPointer::new(
+                    app_data_root.join(LOCAL_DOCUMENT_POINTER_ROOT),
+                ),
+                tokens: HashMap::new(),
+                next_token: 0,
+            }),
+        }
+    }
+
+    pub fn execute(&self, request: DesktopInboxQueryRequestDto) -> DesktopInboxQueryResponse {
+        let status = match request.status.as_deref() {
+            None => None,
+            Some("pending") => Some(CaptureInboxStatus::Pending),
+            Some("processed") => Some(CaptureInboxStatus::Processed),
+            Some(_) => return inbox_failure("INBOX_INVALID_INPUT", false),
+        };
+        let Ok(mut state) = self.state.lock() else {
+            return inbox_failure("INBOX_UNAVAILABLE", true);
+        };
+        match ListInboxUsecase::new().execute(
+            ListInboxInput::new(
+                "workspace-1",
+                request.cursor.as_deref(),
+                status,
+                request.limit,
+            ),
+            &state.metadata,
+            &state.pointers,
+        ) {
+            Ok(output) => DesktopInboxQueryResponse {
+                ok: true,
+                items: output
+                    .items()
+                    .iter()
+                    .map(|item| {
+                        state.next_token += 1;
+                        let token = format!("inbox-{}", state.next_token);
+                        state.tokens.insert(
+                            token.clone(),
+                            (item.document_id().clone(), item.revision().as_u64()),
+                        );
+                        DesktopInboxItemDto {
+                            completion_token: token,
+                            captured_at: item.captured_at().as_unix_millis(),
+                            status: match item.status() {
+                                CaptureInboxStatus::Pending => "pending".to_string(),
+                                CaptureInboxStatus::Processed => "processed".to_string(),
+                            },
+                        }
+                    })
+                    .collect(),
+                next_cursor: output.next_cursor().map(str::to_string),
+                error_code: None,
+                retryable: false,
+            },
+            Err(error) => match error {
+                ListInboxError::InvalidInput => inbox_failure("INBOX_INVALID_INPUT", false),
+                ListInboxError::IndexUnavailable | ListInboxError::CurrentCatalogUnavailable => {
+                    inbox_failure("INBOX_UNAVAILABLE", true)
+                }
+            },
+        }
+    }
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopInboxCompletionRequestDto {
+    completion_token: String,
+}
+impl DesktopInboxCompletionRequestDto {
+    pub fn new(completion_token: &str) -> Self {
+        Self {
+            completion_token: completion_token.to_string(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopInboxCompletionResponse {
+    pub ok: bool,
+    pub error_code: Option<String>,
+    pub retryable: bool,
+}
+impl DesktopInboxRuntime {
+    pub fn complete(
+        &self,
+        request: DesktopInboxCompletionRequestDto,
+    ) -> DesktopInboxCompletionResponse {
+        let Ok(mut state) = self.state.lock() else {
+            return inbox_completion_failure("INBOX_UNAVAILABLE", true);
+        };
+        let Some((document, revision)) = state.tokens.get(&request.completion_token).cloned()
+        else {
+            return inbox_completion_failure("INBOX_COMPLETION_TOKEN_INVALID", false);
+        };
+        match CompleteInboxItemUsecase::new().execute(
+            CompleteInboxItemInput::new("workspace-1", document.as_str(), revision),
+            &mut state.metadata,
+        ) {
+            Ok(output) => {
+                state.tokens.insert(
+                    request.completion_token,
+                    (document, output.revision().as_u64()),
+                );
+                DesktopInboxCompletionResponse {
+                    ok: true,
+                    error_code: None,
+                    retryable: false,
+                }
+            }
+            Err(CompleteInboxItemError::StaleRevision) => {
+                inbox_completion_failure("INBOX_STALE", false)
+            }
+            Err(CompleteInboxItemError::MetadataUnavailable) => {
+                inbox_completion_failure("INBOX_UNAVAILABLE", true)
+            }
+            Err(_) => inbox_completion_failure("INBOX_COMPLETION_UNAVAILABLE", false),
+        }
+    }
+}
+fn inbox_completion_failure(code: &'static str, retryable: bool) -> DesktopInboxCompletionResponse {
+    DesktopInboxCompletionResponse {
+        ok: false,
+        error_code: Some(code.to_string()),
+        retryable,
+    }
+}
+
+fn inbox_failure(error_code: &'static str, retryable: bool) -> DesktopInboxQueryResponse {
+    DesktopInboxQueryResponse {
+        ok: false,
+        items: Vec::new(),
+        next_cursor: None,
+        error_code: Some(error_code.to_string()),
+        retryable,
+    }
+}
+
 pub struct DesktopDocumentAuthoringRuntime {
     executor: DocumentAuthoringCommandExecutor,
+    mutation_lock: LocalDocumentMutationLock,
     state: Mutex<DesktopDocumentAuthoringState>,
+    #[cfg(test)]
+    after_authoritative_handoff: Mutex<Option<fn()>>,
+    #[cfg(test)]
+    after_restore_terminal: Mutex<Option<fn()>>,
 }
 
 struct DesktopDocumentAuthoringState {
@@ -4661,6 +5689,15 @@ impl DesktopDocumentAuthoringRuntime {
             LocalRestoreProjectionRecoveryRuntime::new(app_data_root.clone(), body_policy)
                 .recover(1000)
                 .map_err(|_| "DOCUMENT_RESTORE_STARTUP_RECOVERY_FAILED")?;
+        for candidate in recovered.repaired_previous() {
+            authoritative_events
+                .publish_authoritative_updated(
+                    candidate.workspace_id().as_str(),
+                    candidate.document_id().as_str(),
+                    candidate.version_id().as_str(),
+                )
+                .map_err(|_| "DOCUMENT_RESTORE_STARTUP_RECOVERY_FAILED")?;
+        }
         for candidate in recovered.recovered() {
             authoritative_events
                 .publish_authoritative_updated(
@@ -4672,6 +5709,11 @@ impl DesktopDocumentAuthoringRuntime {
         }
         Ok(Self {
             executor: DocumentAuthoringCommandExecutor::new(body_policy),
+            mutation_lock: LocalDocumentMutationLock::new(app_data_root.clone()),
+            #[cfg(test)]
+            after_authoritative_handoff: Mutex::new(None),
+            #[cfg(test)]
+            after_restore_terminal: Mutex::new(None),
             state: Mutex::new(DesktopDocumentAuthoringState {
                 documents: LocalDocumentRepository::with_body_policy(
                     app_data_root.join("authoring-current"),
@@ -4709,6 +5751,48 @@ impl DesktopDocumentAuthoringRuntime {
         &self,
         request: DesktopDocumentAuthoringRequestDto,
     ) -> DesktopDocumentAuthoringCommandResponse {
+        let direct_mutation_identity = match &request {
+            DesktopDocumentAuthoringRequestDto::Create {
+                workspace_id,
+                document_id,
+                ..
+            }
+            | DesktopDocumentAuthoringRequestDto::Update {
+                workspace_id,
+                document_id,
+                ..
+            }
+            | DesktopDocumentAuthoringRequestDto::Rename {
+                workspace_id,
+                document_id,
+                ..
+            }
+            | DesktopDocumentAuthoringRequestDto::Restore {
+                workspace_id,
+                document_id,
+                ..
+            } => Some((workspace_id.as_str(), document_id.as_str())),
+            _ => None,
+        };
+        let mutation_guard = direct_mutation_identity.and_then(|(workspace_id, document_id)| {
+            let workspace = WorkspaceId::new(workspace_id).ok()?;
+            let document = DocumentId::new(document_id).ok()?;
+            Some((workspace, document))
+        });
+        let mutation_guard = match mutation_guard {
+            Some((workspace, document)) => {
+                match self.mutation_lock.acquire(&workspace, &document) {
+                    Ok(guard) => Some(guard),
+                    Err(_) => {
+                        return DesktopDocumentAuthoringCommandResponse::restore_failure(
+                            "DOCUMENT_AUTHORING_STORAGE_UNAVAILABLE",
+                            true,
+                        );
+                    }
+                }
+            }
+            None => None,
+        };
         let Ok(mut state) = self.state.lock() else {
             return DesktopDocumentAuthoringCommandResponse::runtime_unavailable();
         };
@@ -4988,8 +6072,8 @@ impl DesktopDocumentAuthoringRuntime {
                 expected_current_version_id,
                 author,
                 summary,
-            } => match restore.execute_with_logger(
-                RestoreDocumentRevisionInput::new(
+            } => {
+                let input = RestoreDocumentRevisionInput::new(
                     &operation_id,
                     &workspace_id,
                     &document_id,
@@ -4997,36 +6081,62 @@ impl DesktopDocumentAuthoringRuntime {
                     &expected_current_version_id,
                     &author,
                     &summary,
-                ),
-                product_log,
-            ) {
-                Ok(output) => {
-                    if authoritative_events
-                        .publish_authoritative_updated(
-                            &workspace_id,
-                            &document_id,
-                            output.version_id().as_str(),
+                );
+                let result = match mutation_guard.as_ref() {
+                    Some(guard) => restore.execute_with_logger_and_handoff_with_guard(
+                        input,
+                        product_log,
+                        guard,
+                        |workspace_id, document_id, version_id| {
+                            let handoff = authoritative_events
+                                .publish_authoritative_updated(
+                                    workspace_id.as_str(),
+                                    document_id.as_str(),
+                                    version_id.as_str(),
+                                )
+                                .map_err(|_| ());
+                            #[cfg(test)]
+                            if handoff.is_ok() {
+                                self.run_after_authoritative_handoff_test_hook();
+                            }
+                            handoff
+                        },
+                    ),
+                    None => restore.execute_with_logger_and_handoff(
+                        input,
+                        product_log,
+                        |workspace_id, document_id, version_id| {
+                            let handoff = authoritative_events
+                                .publish_authoritative_updated(
+                                    workspace_id.as_str(),
+                                    document_id.as_str(),
+                                    version_id.as_str(),
+                                )
+                                .map_err(|_| ());
+                            #[cfg(test)]
+                            if handoff.is_ok() {
+                                self.run_after_authoritative_handoff_test_hook();
+                            }
+                            handoff
+                        },
+                    ),
+                };
+                match result {
+                    Ok(output) => {
+                        #[cfg(test)]
+                        self.run_after_restore_terminal_test_hook();
+                        product_log.write_restore_product(RestoreProductEvent::Completed);
+                        DesktopDocumentAuthoringCommandResponse::success_data(
+                            DesktopDocumentAuthoringDataDto::restored(
+                                &document_id,
+                                output.version_id().as_str(),
+                                output.revision_number().value(),
+                            ),
                         )
-                        .is_err()
-                    {
-                        product_log.write_restore_product(RestoreProductEvent::RecoveryRequired);
-                        return DesktopDocumentAuthoringCommandResponse::revision_failure(
-                            "DOCUMENT_RESTORE_RECOVERY_REQUIRED",
-                            true,
-                            true,
-                        );
                     }
-                    product_log.write_restore_product(RestoreProductEvent::Completed);
-                    DesktopDocumentAuthoringCommandResponse::success_data(
-                        DesktopDocumentAuthoringDataDto::restored(
-                            &document_id,
-                            output.version_id().as_str(),
-                            output.revision_number().value(),
-                        ),
-                    )
+                    Err(error) => map_restore_document_revision_error(error),
                 }
-                Err(error) => map_restore_document_revision_error(error),
-            },
+            }
         }
     }
 
@@ -5042,6 +6152,26 @@ impl DesktopDocumentAuthoringRuntime {
             .lock()
             .map(|state| state.product_log.restore_event_names.clone())
             .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn run_after_authoritative_handoff_test_hook(&self) {
+        let Ok(mut hook) = self.after_authoritative_handoff.lock() else {
+            return;
+        };
+        if let Some(hook) = hook.take() {
+            hook();
+        }
+    }
+
+    #[cfg(test)]
+    fn run_after_restore_terminal_test_hook(&self) {
+        let Ok(mut hook) = self.after_restore_terminal.lock() else {
+            return;
+        };
+        if let Some(hook) = hook.take() {
+            hook();
+        }
     }
 }
 
@@ -5539,6 +6669,19 @@ struct DesktopDocumentChangeSink {
     last_error_code: Option<&'static str>,
 }
 
+struct DesktopProjectionWorkClock;
+
+impl ProjectionWorkClock for DesktopProjectionWorkClock {
+    fn now_epoch_ms(&self) -> Result<u64, ProjectionWorkClockError> {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| ProjectionWorkClockError::InvalidTime)?
+            .as_millis()
+            .try_into()
+            .map_err(|_| ProjectionWorkClockError::InvalidTime)
+    }
+}
+
 impl DesktopDocumentChangeSink {
     #[cfg(test)]
     fn new(app_data_root: PathBuf) -> Self {
@@ -5654,7 +6797,7 @@ impl DocumentChangeEventPublisher for DesktopDocumentChangeSink {
             .err()
             .map(|error| error.code());
         let projection_error = EnqueueProjectionWorkUsecase::new()
-            .execute(event, &mut self.repository)
+            .execute(event, &DesktopProjectionWorkClock, &mut self.repository)
             .err()
             .map(|error| error.code());
         self.last_error_code = home_error
@@ -6012,8 +7155,12 @@ impl DesktopAssetImportSelectionRuntime {
         };
         let mut metadata = DurableAssetMetadataCatalog::new(self.app_data_root.clone());
         let mut operations = DurableAssetImportOperationRepository::new(self.app_data_root.clone());
+        let mut projection_work =
+            DurableAssetSearchProjectionWorkRepository::new(self.app_data_root.clone());
+        let mut projection_recovery =
+            DurableAssetSearchProjectionRecoveryRepository::new(self.app_data_root.clone());
         let mut logger = DesktopAssetImportProductLogSink::default();
-        match ImportAssetUsecase::new().execute(
+        match ImportAssetWithSearchProjectionUsecase::new().execute(
             input,
             &documents,
             &*source,
@@ -6023,6 +7170,8 @@ impl DesktopAssetImportSelectionRuntime {
             linker,
             &mut operations,
             &mut logger,
+            &mut projection_work,
+            &mut projection_recovery,
         ) {
             Ok(output) => match request_asset_graph_reindex(
                 &self.app_data_root,
@@ -6031,12 +7180,12 @@ impl DesktopAssetImportSelectionRuntime {
                 ProjectionChangeKind::AssetAttached,
             ) {
                 Ok(()) => DesktopAssetImportResponse::completed(
-                    output.operation_id().as_str(),
-                    output.asset_id().as_str(),
+                    output.output().operation_id().as_str(),
+                    output.output().asset_id().as_str(),
                 ),
                 Err(error) => DesktopAssetImportResponse::completed_with_projection_warning(
-                    output.operation_id().as_str(),
-                    output.asset_id().as_str(),
+                    output.output().operation_id().as_str(),
+                    output.output().asset_id().as_str(),
                     error,
                 ),
             },
@@ -6525,16 +7674,15 @@ pub struct DesktopDocumentNavigatorItemDto {
     pub favorite: bool,
 }
 
-#[derive(Debug, Clone)]
 pub struct DesktopDocumentSearchRuntime {
-    search_index: DurableLocalSearchIndex,
+    search_index: Mutex<Fts5SearchIndex>,
 }
 
 impl DesktopDocumentSearchRuntime {
-    pub fn new(root: PathBuf, body_policy: DocumentBodyPolicy) -> Self {
-        Self {
-            search_index: DurableLocalSearchIndex::new(root, body_policy),
-        }
+    pub fn new(root: PathBuf, _body_policy: DocumentBodyPolicy) -> Result<Self, &'static str> {
+        Ok(Self {
+            search_index: Mutex::new(open_selected_search_projection(&root)?),
+        })
     }
 
     pub fn execute(
@@ -6543,9 +7691,14 @@ impl DesktopDocumentSearchRuntime {
     ) -> DesktopDocumentSearchCommandResponse {
         let workspace_id = request.workspace_id.clone();
         let text = request.text.clone();
+        let Ok(search_index) = self.search_index.lock() else {
+            return DesktopDocumentSearchCommandResponse::failure(
+                SearchDocumentsError::StorageUnavailable,
+            );
+        };
         match SearchDocumentsUsecase::new().execute(
             SearchDocumentsInput::new(&workspace_id, &text, request.limit),
-            &self.search_index,
+            &*search_index,
         ) {
             Ok(output) => {
                 DesktopDocumentSearchCommandResponse::success(workspace_id, text, output.page())
@@ -6639,59 +7792,733 @@ pub struct DesktopDocumentSearchResultDto {
     pub score: u32,
 }
 
-#[derive(Debug, Clone)]
+/// Additive local desktop boundary for the v2 public-safe knowledge search contract.
+/// Its context is runtime-owned, so an invoke payload cannot grant itself authority.
+pub struct DesktopV2KnowledgeSearchRuntime {
+    ports: Arc<PersonalLocalKnowledgePorts>,
+    context: TrustedAccessContext,
+}
+
+impl DesktopV2KnowledgeSearchRuntime {
+    pub fn new(
+        root: PathBuf,
+        body_policy: DocumentBodyPolicy,
+        workspace_id: &str,
+        actor_id: &str,
+    ) -> Result<Self, DesktopV2KnowledgeSearchConfigurationError> {
+        let ports = Arc::new(
+            PersonalLocalKnowledgePorts::open(&root, body_policy).map_err(|_| {
+                DesktopV2KnowledgeSearchConfigurationError::SearchProjectionUnavailable
+            })?,
+        );
+        Self::with_ports(ports, workspace_id, actor_id)
+    }
+
+    /// Builds the desktop search boundary from the process-owned current-knowledge ports.
+    pub fn with_ports(
+        ports: Arc<PersonalLocalKnowledgePorts>,
+        workspace_id: &str,
+        actor_id: &str,
+    ) -> Result<Self, DesktopV2KnowledgeSearchConfigurationError> {
+        let workspace = WorkspaceId::new(workspace_id)
+            .map_err(|_| DesktopV2KnowledgeSearchConfigurationError::InvalidWorkspace)?;
+        let context = TrustedAccessContext::new(
+            UserId::new(actor_id)
+                .map_err(|_| DesktopV2KnowledgeSearchConfigurationError::InvalidActor)?,
+            workspace,
+            AccessAudience::new("desktop")
+                .map_err(|_| DesktopV2KnowledgeSearchConfigurationError::InvalidAudience)?,
+            vec![ToolScope::Search],
+        )
+        .map_err(|_| DesktopV2KnowledgeSearchConfigurationError::MissingSearchScope)?;
+        Ok(Self { ports, context })
+    }
+
+    pub fn execute(
+        &self,
+        request: DesktopV2KnowledgeSearchRequestDto,
+    ) -> DesktopV2KnowledgeSearchCommandResponse {
+        let Ok(query) = request.into_query() else {
+            return DesktopV2KnowledgeSearchCommandResponse::failure("invalid_request", false);
+        };
+        match SearchKnowledgeUsecase::new().execute(
+            SearchKnowledgeInput::new(self.context.clone(), query),
+            &*self.ports,
+        ) {
+            Ok(output) => DesktopV2KnowledgeSearchCommandResponse::success(output.page()),
+            Err(error) => DesktopV2KnowledgeSearchCommandResponse::failure(
+                desktop_v2_knowledge_search_error(error),
+                matches!(
+                    error,
+                    SearchKnowledgeError::IndexStale | SearchKnowledgeError::StorageUnavailable
+                ),
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopV2KnowledgeSearchConfigurationError {
+    InvalidWorkspace,
+    InvalidActor,
+    InvalidAudience,
+    MissingSearchScope,
+    SearchProjectionUnavailable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopV2KnowledgeSearchRequestDto {
+    pub query: String,
+    pub sources: Vec<String>,
+    pub limit: usize,
+    pub cursor: Option<String>,
+}
+
+impl DesktopV2KnowledgeSearchRequestDto {
+    fn into_query(self) -> Result<KnowledgeSearchQuery, ()> {
+        let sources = self
+            .sources
+            .iter()
+            .map(|source| KnowledgeSourceKind::from_key(source).map_err(|_| ()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let cursor = self
+            .cursor
+            .as_deref()
+            .map(KnowledgeSearchCursor::new)
+            .transpose()
+            .map_err(|_| ())?;
+        KnowledgeSearchQuery::new(&self.query, sources, self.limit, cursor).map_err(|_| ())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopV2KnowledgeSearchCommandResponse {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<DesktopV2KnowledgeSearchPageDto>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<&'static str>,
+    pub retryable: bool,
+}
+
+impl DesktopV2KnowledgeSearchCommandResponse {
+    fn success(page: &cabinet_ports::knowledge_search::KnowledgeSearchPage) -> Self {
+        Self {
+            ok: true,
+            data: Some(DesktopV2KnowledgeSearchPageDto {
+                items: page
+                    .results()
+                    .iter()
+                    .map(|result| DesktopV2KnowledgeSearchItemDto {
+                        resource: result.resource().as_str().to_string(),
+                        title: result.title().as_str().to_string(),
+                        snippet: result.snippet().as_str().to_string(),
+                        citation: result.citation().as_str().to_string(),
+                        source: match result.source_kind() {
+                            KnowledgeSourceKind::Document => "document",
+                            KnowledgeSourceKind::AssetMetadata => "asset_metadata",
+                        }
+                        .to_string(),
+                        source_revision: result.source_revision().as_str().to_string(),
+                    })
+                    .collect(),
+                source_revision: page.source_revision().as_str().to_string(),
+                next_cursor: page.next_cursor().map(|cursor| cursor.as_str().to_string()),
+            }),
+            error: None,
+            retryable: false,
+        }
+    }
+    fn failure(error: &'static str, retryable: bool) -> Self {
+        Self {
+            ok: false,
+            data: None,
+            error: Some(error),
+            retryable,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopV2KnowledgeSearchPageDto {
+    pub items: Vec<DesktopV2KnowledgeSearchItemDto>,
+    pub source_revision: String,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopV2KnowledgeSearchItemDto {
+    pub resource: String,
+    pub title: String,
+    pub snippet: String,
+    pub citation: String,
+    pub source: String,
+    pub source_revision: String,
+}
+
+fn desktop_v2_knowledge_search_error(error: SearchKnowledgeError) -> &'static str {
+    match error {
+        SearchKnowledgeError::AccessDenied => "access_denied",
+        SearchKnowledgeError::IndexStale => "index_stale",
+        SearchKnowledgeError::StorageUnavailable => "storage_unavailable",
+        SearchKnowledgeError::CorruptedProjection => "corrupted_projection",
+    }
+}
+
+/// Additive desktop runtime for safe current-read and related knowledge operations.
+pub struct DesktopV2KnowledgeAccessRuntime {
+    context: TrustedAccessContext,
+    ports: Arc<PersonalLocalKnowledgePorts>,
+}
+
+impl DesktopV2KnowledgeAccessRuntime {
+    pub fn new(
+        root: PathBuf,
+        policy: DocumentBodyPolicy,
+        workspace_id: &str,
+        actor_id: &str,
+    ) -> Result<Self, DesktopV2KnowledgeSearchConfigurationError> {
+        let ports = Arc::new(
+            PersonalLocalKnowledgePorts::open(&root, policy).map_err(|_| {
+                DesktopV2KnowledgeSearchConfigurationError::SearchProjectionUnavailable
+            })?,
+        );
+        Self::with_ports(ports, workspace_id, actor_id)
+    }
+
+    /// Builds the desktop read boundary from the process-owned current-knowledge ports.
+    pub fn with_ports(
+        ports: Arc<PersonalLocalKnowledgePorts>,
+        workspace_id: &str,
+        actor_id: &str,
+    ) -> Result<Self, DesktopV2KnowledgeSearchConfigurationError> {
+        let workspace = WorkspaceId::new(workspace_id)
+            .map_err(|_| DesktopV2KnowledgeSearchConfigurationError::InvalidWorkspace)?;
+        let context = TrustedAccessContext::new(
+            UserId::new(actor_id)
+                .map_err(|_| DesktopV2KnowledgeSearchConfigurationError::InvalidActor)?,
+            workspace,
+            AccessAudience::new("desktop")
+                .map_err(|_| DesktopV2KnowledgeSearchConfigurationError::InvalidAudience)?,
+            vec![ToolScope::Read],
+        )
+        .map_err(|_| DesktopV2KnowledgeSearchConfigurationError::MissingSearchScope)?;
+        Ok(Self { context, ports })
+    }
+    pub fn read_current(
+        &self,
+        request: DesktopV2KnowledgeReadRequestDto,
+    ) -> DesktopV2KnowledgeAccessResponse {
+        let Ok(resource) = KnowledgeResourceHandle::new(&request.resource) else {
+            return DesktopV2KnowledgeAccessResponse::failure("invalid_request", false);
+        };
+        match ReadCurrentKnowledgeUsecase::new().execute(
+            ReadCurrentKnowledgeInput::new(self.context.clone(), resource),
+            &*self.ports,
+        ) {
+            Ok(output) => DesktopV2KnowledgeAccessResponse::current(output.document()),
+            Err(error) => DesktopV2KnowledgeAccessResponse::failure(
+                knowledge_access_error(error.code()),
+                false,
+            ),
+        }
+    }
+    pub fn list_related(
+        &self,
+        request: DesktopV2KnowledgeRelatedRequestDto,
+    ) -> DesktopV2KnowledgeAccessResponse {
+        let Ok(resource) = KnowledgeResourceHandle::new(&request.resource) else {
+            return DesktopV2KnowledgeAccessResponse::failure("invalid_request", false);
+        };
+        let Ok(request) =
+            cabinet_ports::knowledge_related::KnowledgeRelatedRequest::new(resource, request.limit)
+        else {
+            return DesktopV2KnowledgeAccessResponse::failure("invalid_request", false);
+        };
+        match ListRelatedKnowledgeUsecase::new().execute(
+            ListRelatedKnowledgeInput::new(self.context.clone(), request),
+            &*self.ports,
+        ) {
+            Ok(output) => DesktopV2KnowledgeAccessResponse::related(output.page()),
+            Err(error) => DesktopV2KnowledgeAccessResponse::failure(
+                knowledge_access_error(error.code()),
+                false,
+            ),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopV2KnowledgeReadRequestDto {
+    pub resource: String,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopV2KnowledgeRelatedRequestDto {
+    pub resource: String,
+    pub limit: usize,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopV2KnowledgeAccessResponse {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<&'static str>,
+    pub retryable: bool,
+}
+impl DesktopV2KnowledgeAccessResponse {
+    fn current(document: &cabinet_ports::knowledge_read::KnowledgeCurrentDocument) -> Self {
+        Self {
+            ok: true,
+            data: Some(
+                serde_json::json!({"resource": document.resource().as_str(), "title": document.title().as_str(), "markdown": document.markdown().as_str(), "sourceRevision": document.source_revision().as_str()}),
+            ),
+            error: None,
+            retryable: false,
+        }
+    }
+    fn related(page: &cabinet_ports::knowledge_related::KnowledgeRelatedPage) -> Self {
+        Self {
+            ok: true,
+            data: Some(
+                serde_json::json!({"items": page.items().iter().map(|item| serde_json::json!({"resource": item.resource().as_str(), "title": item.title().as_str(), "relationKind": match item.kind() { cabinet_ports::knowledge_related::KnowledgeRelationKind::OutgoingLink => "outgoing_link", cabinet_ports::knowledge_related::KnowledgeRelationKind::IncomingLink => "incoming_link" }})).collect::<Vec<_>>(), "sourceRevision": page.source_revision().as_str()}),
+            ),
+            error: None,
+            retryable: false,
+        }
+    }
+    fn failure(error: &'static str, retryable: bool) -> Self {
+        Self {
+            ok: false,
+            data: None,
+            error: Some(error),
+            retryable,
+        }
+    }
+}
+
+/// User-intent command for the desktop-owned personal-local REST listener lifecycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopLocalRestLifecycleCommand {
+    Enable,
+    Rotate,
+    Disable,
+    RetryStop,
+}
+
+/// Content-free desktop status for the personal-local REST listener.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopLocalRestLifecycleStatus {
+    state: &'static str,
+    endpoint: Option<String>,
+    error: Option<&'static str>,
+}
+
+impl DesktopLocalRestLifecycleStatus {
+    pub fn running(endpoint: &str) -> Self {
+        Self {
+            state: "running",
+            endpoint: Some(endpoint.to_string()),
+            error: None,
+        }
+    }
+
+    pub const fn disabled() -> Self {
+        Self {
+            state: "disabled",
+            endpoint: None,
+            error: None,
+        }
+    }
+
+    pub const fn failed(error: &'static str) -> Self {
+        Self {
+            state: "failed",
+            endpoint: None,
+            error: Some(error),
+        }
+    }
+
+    pub const fn state(&self) -> &'static str {
+        self.state
+    }
+
+    pub fn endpoint(&self) -> Option<&str> {
+        self.endpoint.as_deref()
+    }
+
+    pub const fn error(&self) -> Option<&'static str> {
+        self.error
+    }
+}
+
+struct DesktopLocalRestLifecycleState {
+    lifecycle: LocalListenerLifecycleState,
+    endpoint: Option<BoundLocalEndpoint>,
+    error: Option<LocalListenerLifecycleError>,
+}
+
+/// Desktop composition runtime that drives the shared pure lifecycle through injected I/O effects.
+///
+/// It never serves requests or handles token presentation: those remain separate outer boundaries.
+pub struct DesktopLocalRestLifecycleRuntime<E> {
+    effects: E,
+    state: Mutex<DesktopLocalRestLifecycleState>,
+}
+
+impl<E> DesktopLocalRestLifecycleRuntime<E>
+where
+    E: LocalListenerLifecycleEffectExecutor,
+{
+    pub fn new(effects: E) -> Self {
+        Self {
+            effects,
+            state: Mutex::new(DesktopLocalRestLifecycleState {
+                lifecycle: LocalListenerLifecycleState::Disabled,
+                endpoint: None,
+                error: None,
+            }),
+        }
+    }
+
+    pub fn execute(
+        &self,
+        command: DesktopLocalRestLifecycleCommand,
+    ) -> DesktopLocalRestLifecycleStatus {
+        let mut event = match command {
+            DesktopLocalRestLifecycleCommand::Enable => {
+                LocalListenerLifecycleEvent::EnableRequested
+            }
+            DesktopLocalRestLifecycleCommand::Rotate => {
+                LocalListenerLifecycleEvent::RotateRequested
+            }
+            DesktopLocalRestLifecycleCommand::Disable => {
+                LocalListenerLifecycleEvent::DisableRequested
+            }
+            DesktopLocalRestLifecycleCommand::RetryStop => {
+                LocalListenerLifecycleEvent::RetryStopRequested
+            }
+        };
+
+        for _ in 0..4 {
+            let effect = match self.apply_event(event) {
+                Some(effect) => effect,
+                None => return self.status(),
+            };
+            event = execute_effect(effect, &self.effects);
+        }
+        DesktopLocalRestLifecycleStatus::failed("lifecycle_unavailable")
+    }
+
+    pub fn status(&self) -> DesktopLocalRestLifecycleStatus {
+        let Ok(state) = self.state.lock() else {
+            return DesktopLocalRestLifecycleStatus::failed("lifecycle_unavailable");
+        };
+        status_from(&state)
+    }
+
+    fn apply_event(
+        &self,
+        event: LocalListenerLifecycleEvent,
+    ) -> Option<LocalListenerLifecycleEffect> {
+        let Ok(mut state) = self.state.lock() else {
+            return None;
+        };
+        let transition = transition(state.lifecycle, event);
+        state.lifecycle = transition.next_state();
+        state.error = transition.error();
+        if let Some(endpoint) = transition.bound_endpoint() {
+            state.endpoint = Some(endpoint.clone());
+        } else if matches!(
+            state.lifecycle,
+            LocalListenerLifecycleState::Disabled
+                | LocalListenerLifecycleState::Failed
+                | LocalListenerLifecycleState::RecoveryRequired
+        ) {
+            state.endpoint = None;
+        }
+        transition.effect()
+    }
+
+    fn when_running<T>(&self, action: impl FnOnce(&E) -> T) -> Option<T> {
+        let state = self.state.lock().ok()?;
+        (state.lifecycle == LocalListenerLifecycleState::Running).then(|| action(&self.effects))
+    }
+}
+
+enum DesktopPersonalLocalRestWorkerRequest {
+    Execute(
+        DesktopLocalRestLifecycleCommand,
+        mpsc::Sender<DesktopLocalRestLifecycleCommandResult>,
+    ),
+    Status(mpsc::Sender<DesktopLocalRestLifecycleStatus>),
+    Shutdown,
+}
+
+/// Explicit lifecycle command result. A bearer is present only after enable or rotate and can be
+/// consumed only by the outer copy/reveal boundary.
+pub struct DesktopLocalRestLifecycleCommandResult {
+    status: DesktopLocalRestLifecycleStatus,
+    reveal: Option<LocalBearerReveal>,
+}
+
+impl DesktopLocalRestLifecycleCommandResult {
+    fn new(status: DesktopLocalRestLifecycleStatus, reveal: Option<LocalBearerReveal>) -> Self {
+        Self { status, reveal }
+    }
+
+    pub fn status(&self) -> &DesktopLocalRestLifecycleStatus {
+        &self.status
+    }
+
+    pub fn reveal(&self) -> Option<&LocalBearerReveal> {
+        self.reveal.as_ref()
+    }
+
+    pub fn take_reveal(&mut self) -> Option<LocalBearerReveal> {
+        self.reveal.take()
+    }
+}
+
+/// Owns the personal-local REST resources on one worker thread and accepts only lifecycle commands.
+///
+/// The loop checks commands at a bounded idle interval; it does not expose the listener, bearer,
+/// audit or current-knowledge ports to callers.
+pub struct DesktopPersonalLocalRestWorker {
+    sender: mpsc::Sender<DesktopPersonalLocalRestWorkerRequest>,
+    join: Mutex<Option<thread::JoinHandle<()>>>,
+}
+
+impl DesktopPersonalLocalRestWorker {
+    const COMMAND_WAIT: Duration = Duration::from_secs(1);
+    const IDLE_BACKOFF: Duration = Duration::from_millis(5);
+
+    pub fn spawn<G, C, R, A>(
+        context: TrustedAccessContext,
+        ports: Arc<PersonalLocalKnowledgePorts>,
+        effects: PersonalLocalRestLifecycleEffects<G, C>,
+        rate_limit: R,
+        mut audit: A,
+    ) -> Self
+    where
+        G: LocalBearerGenerator + Send + 'static,
+        C: LocalBearerCredentialStore + Send + 'static,
+        R: KnowledgeAccessRateLimitPort + Send + 'static,
+        A: KnowledgeAccessAuditPort + Send + 'static,
+    {
+        let (sender, receiver) = mpsc::channel();
+        let join = thread::spawn(move || {
+            let lifecycle = DesktopLocalRestLifecycleRuntime::new(effects);
+            loop {
+                match receiver.recv_timeout(Self::IDLE_BACKOFF) {
+                    Ok(DesktopPersonalLocalRestWorkerRequest::Execute(command, reply)) => {
+                        let status = lifecycle.execute(command);
+                        let reveal = matches!(
+                            command,
+                            DesktopLocalRestLifecycleCommand::Enable
+                                | DesktopLocalRestLifecycleCommand::Rotate
+                        )
+                        .then(|| lifecycle.effects.take_generated_credential())
+                        .flatten();
+                        let _ =
+                            reply.send(DesktopLocalRestLifecycleCommandResult::new(status, reveal));
+                    }
+                    Ok(DesktopPersonalLocalRestWorkerRequest::Status(reply)) => {
+                        let _ = reply.send(lifecycle.status());
+                    }
+                    Ok(DesktopPersonalLocalRestWorkerRequest::Shutdown) => {
+                        let _ = lifecycle.execute(DesktopLocalRestLifecycleCommand::Disable);
+                        break;
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        let _ = lifecycle.execute(DesktopLocalRestLifecycleCommand::Disable);
+                        break;
+                    }
+                }
+
+                let _ = lifecycle.when_running(|effects| {
+                    effects.try_serve_one(
+                        context.clone(),
+                        &rate_limit,
+                        &mut audit,
+                        PersonalLocalRestKnowledgePorts::from_desktop_current_knowledge(&ports),
+                    )
+                });
+            }
+        });
+        Self {
+            sender,
+            join: Mutex::new(Some(join)),
+        }
+    }
+
+    pub fn execute(
+        &self,
+        command: DesktopLocalRestLifecycleCommand,
+    ) -> DesktopLocalRestLifecycleStatus {
+        let (sender, receiver) = mpsc::channel();
+        if self
+            .sender
+            .send(DesktopPersonalLocalRestWorkerRequest::Execute(
+                command, sender,
+            ))
+            .is_err()
+        {
+            return DesktopLocalRestLifecycleStatus::failed("lifecycle_unavailable");
+        }
+        receiver
+            .recv_timeout(Self::COMMAND_WAIT)
+            .map(|result| result.status)
+            .unwrap_or_else(|_| DesktopLocalRestLifecycleStatus::failed("lifecycle_unavailable"))
+    }
+
+    pub fn execute_with_reveal(
+        &self,
+        command: DesktopLocalRestLifecycleCommand,
+    ) -> DesktopLocalRestLifecycleCommandResult {
+        let (sender, receiver) = mpsc::channel();
+        if self
+            .sender
+            .send(DesktopPersonalLocalRestWorkerRequest::Execute(
+                command, sender,
+            ))
+            .is_err()
+        {
+            return DesktopLocalRestLifecycleCommandResult::new(
+                DesktopLocalRestLifecycleStatus::failed("lifecycle_unavailable"),
+                None,
+            );
+        }
+        receiver
+            .recv_timeout(Self::COMMAND_WAIT)
+            .unwrap_or_else(|_| {
+                DesktopLocalRestLifecycleCommandResult::new(
+                    DesktopLocalRestLifecycleStatus::failed("lifecycle_unavailable"),
+                    None,
+                )
+            })
+    }
+
+    pub fn status(&self) -> DesktopLocalRestLifecycleStatus {
+        let (sender, receiver) = mpsc::channel();
+        if self
+            .sender
+            .send(DesktopPersonalLocalRestWorkerRequest::Status(sender))
+            .is_err()
+        {
+            return DesktopLocalRestLifecycleStatus::failed("lifecycle_unavailable");
+        }
+        receiver
+            .recv_timeout(Self::COMMAND_WAIT)
+            .unwrap_or_else(|_| DesktopLocalRestLifecycleStatus::failed("lifecycle_unavailable"))
+    }
+}
+
+impl Drop for DesktopPersonalLocalRestWorker {
+    fn drop(&mut self) {
+        let _ = self
+            .sender
+            .send(DesktopPersonalLocalRestWorkerRequest::Shutdown);
+        if let Ok(mut join) = self.join.lock() {
+            if let Some(join) = join.take() {
+                let _ = join.join();
+            }
+        }
+    }
+}
+
+fn status_from(state: &DesktopLocalRestLifecycleState) -> DesktopLocalRestLifecycleStatus {
+    match state.lifecycle {
+        LocalListenerLifecycleState::Disabled => DesktopLocalRestLifecycleStatus::disabled(),
+        LocalListenerLifecycleState::Running => state
+            .endpoint
+            .as_ref()
+            .map(|endpoint| DesktopLocalRestLifecycleStatus::running(endpoint.as_str()))
+            .unwrap_or_else(|| DesktopLocalRestLifecycleStatus::failed("lifecycle_unavailable")),
+        LocalListenerLifecycleState::Failed => {
+            DesktopLocalRestLifecycleStatus::failed(lifecycle_error_code(state.error))
+        }
+        LocalListenerLifecycleState::RecoveryRequired => DesktopLocalRestLifecycleStatus {
+            state: "recovery_required",
+            endpoint: None,
+            error: Some(lifecycle_error_code(state.error)),
+        },
+        LocalListenerLifecycleState::PreparingCredential
+        | LocalListenerLifecycleState::Starting
+        | LocalListenerLifecycleState::RollingBackStart
+        | LocalListenerLifecycleState::RotatingCredential
+        | LocalListenerLifecycleState::Stopping => DesktopLocalRestLifecycleStatus {
+            state: "transitioning",
+            endpoint: None,
+            error: state.error.map(|error| lifecycle_error_code(Some(error))),
+        },
+    }
+}
+
+fn lifecycle_error_code(error: Option<LocalListenerLifecycleError>) -> &'static str {
+    match error {
+        Some(LocalListenerLifecycleError::CredentialPreparationFailed) => {
+            "credential_preparation_failed"
+        }
+        Some(LocalListenerLifecycleError::BindFailed) => "bind_failed",
+        Some(LocalListenerLifecycleError::StartRollbackFailed) => "start_rollback_failed",
+        Some(LocalListenerLifecycleError::RotationFailed) => "rotation_failed",
+        Some(LocalListenerLifecycleError::ShutdownFailed) => "shutdown_failed",
+        Some(LocalListenerLifecycleError::InvalidTransition) => "invalid_transition",
+        None => "lifecycle_unavailable",
+    }
+}
+
+fn knowledge_access_error(code: &'static str) -> &'static str {
+    match code {
+        "read_current_knowledge.not_found" | "list_related_knowledge.not_found" => "not_found",
+        "read_current_knowledge.index_stale" | "list_related_knowledge.index_stale" => {
+            "index_stale"
+        }
+        "read_current_knowledge.storage_unavailable"
+        | "list_related_knowledge.storage_unavailable" => "storage_unavailable",
+        "read_current_knowledge.access_denied" | "list_related_knowledge.access_denied" => {
+            "access_denied"
+        }
+        _ => "corrupted_projection",
+    }
+}
+
 pub struct DesktopAssetSearchRuntime {
-    metadata: DurableAssetMetadataCatalog,
+    search_index: Mutex<Fts5SearchIndex>,
 }
 
 impl DesktopAssetSearchRuntime {
-    pub fn new(root: PathBuf) -> Self {
-        Self {
-            metadata: DurableAssetMetadataCatalog::new(root),
-        }
+    pub fn new(root: PathBuf) -> Result<Self, &'static str> {
+        Ok(Self {
+            search_index: Mutex::new(open_selected_search_projection(&root)?),
+        })
     }
 
     pub fn execute(&self, request: DesktopAssetSearchRequestDto) -> DesktopAssetSearchResponse {
         let workspace_id = request.workspace_id.clone();
-        let workspace = match WorkspaceId::new(&workspace_id) {
-            Ok(value) => value,
-            Err(_) => {
-                return DesktopAssetSearchResponse::failure(AssetSearchCommandFailure {
-                    error_code: "ASSET_SEARCH_INVALID_INPUT",
-                    retryable: false,
-                    product_log_event_name: None,
-                });
-            }
+        let Ok(search_index) = self.search_index.lock() else {
+            return DesktopAssetSearchResponse::failure(AssetSearchCommandFailure {
+                error_code: "ASSET_SEARCH_STORAGE_UNAVAILABLE",
+                retryable: true,
+                product_log_event_name: None,
+            });
         };
-        let mut cursor = None;
-        let mut index = LocalAssetSearchIndex::default();
-        loop {
-            let page = match self.metadata.list(&workspace, cursor.as_deref(), 100) {
-                Ok(page) => page,
-                Err(_) => {
-                    return DesktopAssetSearchResponse::failure(AssetSearchCommandFailure {
-                        error_code: "ASSET_SEARCH_STORAGE_UNAVAILABLE",
-                        retryable: true,
-                        product_log_event_name: None,
-                    });
-                }
-            };
-            for record in page.records() {
-                index.upsert_asset(&workspace, record.clone());
-            }
-            cursor = page.next_cursor().map(str::to_string);
-            if cursor.is_none() {
-                break;
-            }
-        }
-
         match execute_asset_search_command(
             AssetSearchCommandRequest {
                 workspace_id,
                 text: request.text,
                 limit: request.limit as u16,
             },
-            &index,
+            &*search_index,
         ) {
             Ok(output) => DesktopAssetSearchResponse::success(output),
             Err(error) => DesktopAssetSearchResponse::failure(error),
@@ -6792,6 +8619,7 @@ const fn navigator_view_name(view: DocumentNavigatorCommandView) -> &'static str
 
 pub struct DesktopDocumentAttachmentMutationRuntime {
     app_data_root: PathBuf,
+    mutation_lock: LocalDocumentMutationLock,
     runtime: Mutex<LocalMutateDocumentAttachmentsRuntime>,
     metadata: DurableAssetMetadataCatalog,
 }
@@ -6816,6 +8644,7 @@ impl DesktopDocumentAttachmentMutationRuntime {
         }
         Ok(Self {
             app_data_root: app_data_root.clone(),
+            mutation_lock: LocalDocumentMutationLock::new(app_data_root.clone()),
             runtime: Mutex::new(runtime),
             metadata: DurableAssetMetadataCatalog::new(app_data_root),
         })
@@ -6894,6 +8723,24 @@ impl DesktopDocumentAttachmentMutationRuntime {
                 document_id,
             ),
         };
+        let workspace = match WorkspaceId::new(&workspace_id) {
+            Ok(value) => value,
+            Err(_) => return DesktopDocumentAttachmentMutationResponse::invalid_input(),
+        };
+        let document = match DocumentId::new(&document_id) {
+            Ok(value) => value,
+            Err(_) => return DesktopDocumentAttachmentMutationResponse::invalid_input(),
+        };
+        let mutation_guard = match self.mutation_lock.acquire(&workspace, &document) {
+            Ok(guard) => guard,
+            Err(_) => {
+                return DesktopDocumentAttachmentMutationResponse::failure(
+                    "DOCUMENT_ATTACHMENT_STORAGE_UNAVAILABLE",
+                    true,
+                    false,
+                );
+            }
+        };
         let mut runtime = match self.runtime.lock() {
             Ok(value) => value,
             Err(_) => {
@@ -6904,7 +8751,7 @@ impl DesktopDocumentAttachmentMutationRuntime {
                 );
             }
         };
-        match runtime.execute(input) {
+        match runtime.execute_with_guard(input, &mutation_guard) {
             Ok(output) => {
                 let delta = output.delta();
                 let change_kind = match delta {
@@ -9711,6 +11558,7 @@ const fn backup_data_class_name(data_class: BackupDataClass) -> &'static str {
         BackupDataClass::AssetMetadata => "asset_metadata",
         BackupDataClass::AssetObjects => "asset_objects",
         BackupDataClass::AssetAssociations => "asset_associations",
+        BackupDataClass::CaptureInboxMetadata => "capture_inbox_metadata",
         BackupDataClass::GraphRebuildMetadata => "graph_rebuild_metadata",
         BackupDataClass::SearchRebuildMetadata => "search_rebuild_metadata",
     }
@@ -10266,13 +12114,23 @@ pub fn create_desktop_package_smoke_report() -> DesktopPackageSmokeReport {
 
 #[cfg(test)]
 mod tests {
+    use std::process::Command;
+
     use super::*;
+    use cabinet_adapters::local_create_document_revision_runtime::LOCAL_DOCUMENT_JOURNAL_ROOT;
+    use cabinet_adapters::local_document_operation_journal::LocalDocumentOperationJournal;
     use cabinet_domain::asset_import_operation::AssetImportEvent;
     use cabinet_domain::document::{DocumentBody, DocumentMetadata, DocumentPath, DocumentTitle};
     use cabinet_domain::version::CurrentDocumentSnapshot;
     use cabinet_ports::document_repository::{CurrentDocumentRecord, DocumentRepository};
+    use cabinet_ports::document_revision_commit::{
+        DocumentOperationJournalPort, DocumentOperationJournalState,
+    };
     use cabinet_ports::graph_projection::GraphProjectionStore;
     use cabinet_ports::link_target_resolver::{DocumentLinkTargetResolver, LinkTargetResolution};
+    use cabinet_ports::workspace_home::{
+        WorkspaceHomeProjectionLimits, WorkspaceHomeProjectionPort,
+    };
 
     #[test]
     fn asset_import_projection_warning_requires_recovery_without_exposing_details() {
@@ -10344,6 +12202,371 @@ mod tests {
 
         assert!(!completed.repair_required);
         assert!(!failed.repair_required);
+    }
+
+    #[test]
+    fn desktop_restore_handoff_crash_recovers_previous_and_reuses_same_version() {
+        const CHILD_ROOT: &str = "CABINET_DESKTOP_RESTORE_HANDOFF_CHILD_ROOT";
+        const CHILD_TARGET: &str = "CABINET_DESKTOP_RESTORE_HANDOFF_CHILD_TARGET";
+        const CHILD_PREVIOUS: &str = "CABINET_DESKTOP_RESTORE_HANDOFF_CHILD_PREVIOUS";
+        const OPERATION_ID: &str = "desktop-restore-handoff-crash";
+
+        if let Some(root) = std::env::var_os(CHILD_ROOT) {
+            let target_version = std::env::var(CHILD_TARGET).expect("child target version");
+            let previous_version = std::env::var(CHILD_PREVIOUS).expect("child previous version");
+            let runtime = DesktopDocumentAuthoringRuntime::new(PathBuf::from(root), 4096)
+                .expect("desktop authoring runtime");
+            *runtime
+                .after_authoritative_handoff
+                .lock()
+                .expect("handoff test hook") = Some(exit_after_authoritative_handoff);
+            let _ = runtime.execute(DesktopDocumentAuthoringRequestDto::Restore {
+                operation_id: OPERATION_ID.to_string(),
+                workspace_id: "workspace-1".to_string(),
+                document_id: "doc-1".to_string(),
+                target_version_id: target_version,
+                expected_current_version_id: previous_version,
+                author: "local-user".to_string(),
+                summary: "Restore".to_string(),
+            });
+            panic!("child must exit after the actual desktop event sink succeeds");
+        }
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "cabinet-desktop-restore-handoff-crash-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("fixture root");
+        let workspace = WorkspaceId::new("workspace-1").expect("workspace");
+        let document = DocumentId::new("doc-1").expect("document");
+        let mutation = DesktopDocumentMutationRuntime::new(root.clone(), 4096)
+            .expect("document mutation runtime");
+        let target_version = mutation
+            .execute(DesktopDocumentMutationRequestDto::Create {
+                operation_id: "desktop-handoff-create".to_string(),
+                workspace_id: workspace.as_str().to_string(),
+                document_id: document.as_str().to_string(),
+                body: "# Target title\ntarget body".to_string(),
+                author: "local-user".to_string(),
+                summary: "Create".to_string(),
+            })
+            .data
+            .expect("target document")
+            .current_version_id;
+        let target_version = VersionId::new(&target_version).expect("target version");
+        let previous_version = mutation
+            .execute(DesktopDocumentMutationRequestDto::Update {
+                operation_id: "desktop-handoff-update".to_string(),
+                workspace_id: workspace.as_str().to_string(),
+                document_id: document.as_str().to_string(),
+                expected_current_version_id: target_version.as_str().to_string(),
+                body: "# Previous title\nprevious body".to_string(),
+                author: "local-user".to_string(),
+                summary: "Update".to_string(),
+            })
+            .data
+            .expect("previous current")
+            .current_version_id;
+        let previous_version = VersionId::new(&previous_version).expect("previous version");
+        drop(mutation);
+
+        let child = Command::new(std::env::current_exe().expect("current test executable"))
+            .arg("--exact")
+            .arg("tests::desktop_restore_handoff_crash_recovers_previous_and_reuses_same_version")
+            .arg("--nocapture")
+            .env(CHILD_ROOT, &root)
+            .env(CHILD_TARGET, target_version.as_str())
+            .env(CHILD_PREVIOUS, previous_version.as_str())
+            .output()
+            .expect("launch desktop handoff crash child");
+        assert_eq!(child.status.code(), Some(77));
+
+        let pointer =
+            LocalCurrentDocumentVersionPointer::new(root.join(LOCAL_DOCUMENT_POINTER_ROOT));
+        let documents = LocalDocumentRepository::with_body_policy(
+            root.join(LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT),
+            DocumentBodyPolicy::new(4096).expect("body policy"),
+        );
+        let current_after_crash = pointer
+            .load_current_version(&workspace, &document)
+            .expect("candidate pointer")
+            .expect("candidate exists before startup recovery");
+        assert_ne!(current_after_crash, previous_version);
+        assert_eq!(
+            documents
+                .get_current_by_id(&workspace, &document)
+                .expect("candidate current readback")
+                .expect("candidate document")
+                .body()
+                .as_str(),
+            "# Target title\ntarget body"
+        );
+        let home = LocalWorkspaceHomeProjectionStore::new(root.clone())
+            .load_workspace_home(
+                &workspace,
+                WorkspaceHomeProjectionLimits::new(100, 100, 100, 100, 100).expect("home limits"),
+            )
+            .expect("desktop sink home projection");
+        assert_eq!(home.recent_documents()[0].title(), "Target title");
+
+        let journal = LocalDocumentOperationJournal::new(root.join(LOCAL_DOCUMENT_JOURNAL_ROOT));
+        let operation_id = DocumentOperationId::new(OPERATION_ID).expect("operation id");
+        let interrupted = journal
+            .load_operation(&operation_id)
+            .expect("interrupted journal")
+            .expect("restore operation");
+        assert_eq!(
+            interrupted.state(),
+            DocumentOperationJournalState::RecoveryRequired
+        );
+        assert_eq!(
+            interrupted
+                .result()
+                .expect("candidate outcome")
+                .version_id(),
+            &current_after_crash
+        );
+
+        let restarted = DesktopDocumentAuthoringRuntime::new(root.clone(), 4096)
+            .expect("startup repairs the handoff-interrupted restore");
+        assert_eq!(
+            pointer
+                .load_current_version(&workspace, &document)
+                .expect("previous pointer")
+                .as_ref(),
+            Some(&previous_version)
+        );
+        assert_eq!(
+            documents
+                .get_current_by_id(&workspace, &document)
+                .expect("previous current readback")
+                .expect("previous document")
+                .body()
+                .as_str(),
+            "# Previous title\nprevious body"
+        );
+        let repaired_home = LocalWorkspaceHomeProjectionStore::new(root.clone())
+            .load_workspace_home(
+                &workspace,
+                WorkspaceHomeProjectionLimits::new(100, 100, 100, 100, 100).expect("home limits"),
+            )
+            .expect("startup replays previous-current handoff");
+        assert_eq!(
+            repaired_home.recent_documents()[0].title(),
+            "Previous title"
+        );
+        assert_eq!(
+            journal
+                .load_operation(&operation_id)
+                .expect("nonterminal journal")
+                .expect("restore operation")
+                .state(),
+            DocumentOperationJournalState::RecoveryRequired
+        );
+
+        let retry = restarted.execute(DesktopDocumentAuthoringRequestDto::Restore {
+            operation_id: OPERATION_ID.to_string(),
+            workspace_id: workspace.as_str().to_string(),
+            document_id: document.as_str().to_string(),
+            target_version_id: target_version.as_str().to_string(),
+            expected_current_version_id: previous_version.as_str().to_string(),
+            author: "local-user".to_string(),
+            summary: "Restore".to_string(),
+        });
+        assert!(retry.ok, "same restore operation must resume after restart");
+        assert_eq!(
+            pointer
+                .load_current_version(&workspace, &document)
+                .expect("retried pointer")
+                .as_ref(),
+            Some(&current_after_crash)
+        );
+        let committed = journal
+            .load_operation(&operation_id)
+            .expect("committed journal")
+            .expect("restore operation");
+        assert_eq!(committed.state(), DocumentOperationJournalState::Committed);
+        assert_eq!(
+            committed
+                .result()
+                .expect("committed candidate")
+                .version_id(),
+            &current_after_crash
+        );
+        let history = GetDocumentHistoryUsecase::new()
+            .execute(
+                GetDocumentHistoryInput::new(workspace.as_str(), document.as_str(), None, 20),
+                &LocalVersionStore::with_body_policy(
+                    root.join(LOCAL_DOCUMENT_VERSION_ROOT),
+                    DocumentBodyPolicy::new(4096).expect("body policy"),
+                ),
+            )
+            .expect("authoritative history");
+        assert_eq!(history.page().entries().len(), 3);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn exit_after_authoritative_handoff() {
+        std::process::exit(77);
+    }
+
+    #[test]
+    fn desktop_restore_terminal_crash_keeps_committed_version_after_restart() {
+        const CHILD_ROOT: &str = "CABINET_DESKTOP_RESTORE_TERMINAL_CHILD_ROOT";
+        const CHILD_TARGET: &str = "CABINET_DESKTOP_RESTORE_TERMINAL_CHILD_TARGET";
+        const CHILD_PREVIOUS: &str = "CABINET_DESKTOP_RESTORE_TERMINAL_CHILD_PREVIOUS";
+        const OPERATION_ID: &str = "desktop-restore-terminal-crash";
+
+        if let Some(root) = std::env::var_os(CHILD_ROOT) {
+            let target_version = std::env::var(CHILD_TARGET).expect("child target version");
+            let previous_version = std::env::var(CHILD_PREVIOUS).expect("child previous version");
+            let runtime = DesktopDocumentAuthoringRuntime::new(PathBuf::from(root), 4096)
+                .expect("desktop authoring runtime");
+            *runtime
+                .after_restore_terminal
+                .lock()
+                .expect("terminal test hook") = Some(exit_after_restore_terminal);
+            let _ = runtime.execute(DesktopDocumentAuthoringRequestDto::Restore {
+                operation_id: OPERATION_ID.to_string(),
+                workspace_id: "workspace-1".to_string(),
+                document_id: "doc-1".to_string(),
+                target_version_id: target_version,
+                expected_current_version_id: previous_version,
+                author: "local-user".to_string(),
+                summary: "Restore".to_string(),
+            });
+            panic!("child must exit after terminal journal completion");
+        }
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system time")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "cabinet-desktop-restore-terminal-crash-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&root).expect("fixture root");
+        let workspace = WorkspaceId::new("workspace-1").expect("workspace");
+        let document = DocumentId::new("doc-1").expect("document");
+        let mutation = DesktopDocumentMutationRuntime::new(root.clone(), 4096)
+            .expect("document mutation runtime");
+        let target_version = mutation
+            .execute(DesktopDocumentMutationRequestDto::Create {
+                operation_id: "desktop-terminal-create".to_string(),
+                workspace_id: workspace.as_str().to_string(),
+                document_id: document.as_str().to_string(),
+                body: "# Target title\ntarget body".to_string(),
+                author: "local-user".to_string(),
+                summary: "Create".to_string(),
+            })
+            .data
+            .expect("target document")
+            .current_version_id;
+        let previous_version = mutation
+            .execute(DesktopDocumentMutationRequestDto::Update {
+                operation_id: "desktop-terminal-update".to_string(),
+                workspace_id: workspace.as_str().to_string(),
+                document_id: document.as_str().to_string(),
+                expected_current_version_id: target_version.clone(),
+                body: "# Previous title\nprevious body".to_string(),
+                author: "local-user".to_string(),
+                summary: "Update".to_string(),
+            })
+            .data
+            .expect("previous current")
+            .current_version_id;
+        drop(mutation);
+
+        let child = Command::new(std::env::current_exe().expect("current test executable"))
+            .arg("--exact")
+            .arg("tests::desktop_restore_terminal_crash_keeps_committed_version_after_restart")
+            .arg("--nocapture")
+            .env(CHILD_ROOT, &root)
+            .env(CHILD_TARGET, &target_version)
+            .env(CHILD_PREVIOUS, &previous_version)
+            .output()
+            .expect("launch desktop terminal crash child");
+        assert_eq!(child.status.code(), Some(78));
+
+        let pointer =
+            LocalCurrentDocumentVersionPointer::new(root.join(LOCAL_DOCUMENT_POINTER_ROOT));
+        let journal = LocalDocumentOperationJournal::new(root.join(LOCAL_DOCUMENT_JOURNAL_ROOT));
+        let operation_id = DocumentOperationId::new(OPERATION_ID).expect("operation id");
+        let committed = journal
+            .load_operation(&operation_id)
+            .expect("terminal journal")
+            .expect("restore operation");
+        assert_eq!(committed.state(), DocumentOperationJournalState::Committed);
+        let committed_version = committed
+            .result()
+            .expect("committed outcome")
+            .version_id()
+            .clone();
+        assert_eq!(
+            pointer
+                .load_current_version(&workspace, &document)
+                .expect("committed pointer")
+                .as_ref(),
+            Some(&committed_version)
+        );
+
+        let restarted = DesktopDocumentAuthoringRuntime::new(root.clone(), 4096)
+            .expect("startup preserves the terminal restore");
+        let documents = LocalDocumentRepository::with_body_policy(
+            root.join(LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT),
+            DocumentBodyPolicy::new(4096).expect("body policy"),
+        );
+        assert_eq!(
+            documents
+                .get_current_by_id(&workspace, &document)
+                .expect("committed current readback")
+                .expect("committed document")
+                .body()
+                .as_str(),
+            "# Target title\ntarget body"
+        );
+        let home = LocalWorkspaceHomeProjectionStore::new(root.clone())
+            .load_workspace_home(
+                &workspace,
+                WorkspaceHomeProjectionLimits::new(100, 100, 100, 100, 100).expect("home limits"),
+            )
+            .expect("replayed committed handoff");
+        assert_eq!(home.recent_documents()[0].title(), "Target title");
+
+        let retry = restarted.execute(DesktopDocumentAuthoringRequestDto::Restore {
+            operation_id: OPERATION_ID.to_string(),
+            workspace_id: workspace.as_str().to_string(),
+            document_id: document.as_str().to_string(),
+            target_version_id: target_version,
+            expected_current_version_id: previous_version,
+            author: "local-user".to_string(),
+            summary: "Restore".to_string(),
+        });
+        assert!(retry.ok, "same committed restore operation must replay");
+        assert_eq!(
+            retry.data.expect("replayed restore").current_version_id,
+            committed_version.as_str()
+        );
+        let history = GetDocumentHistoryUsecase::new()
+            .execute(
+                GetDocumentHistoryInput::new(workspace.as_str(), document.as_str(), None, 20),
+                &LocalVersionStore::with_body_policy(
+                    root.join(LOCAL_DOCUMENT_VERSION_ROOT),
+                    DocumentBodyPolicy::new(4096).expect("body policy"),
+                ),
+            )
+            .expect("authoritative history");
+        assert_eq!(history.page().entries().len(), 3);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    fn exit_after_restore_terminal() {
+        std::process::exit(78);
     }
 
     #[test]

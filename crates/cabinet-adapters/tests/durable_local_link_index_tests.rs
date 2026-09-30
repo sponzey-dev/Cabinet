@@ -89,6 +89,38 @@ fn durable_link_index_delete_is_idempotent_and_survives_restart() {
 }
 
 #[test]
+fn durable_link_index_updates_an_opaque_relation_revision_and_fails_closed_when_manifest_is_missing()
+ {
+    let temp = Temp::new("revision");
+    let workspace = WorkspaceId::new("workspace-1").unwrap();
+    let mut store = DurableLocalLinkIndex::new(temp.path.clone());
+    store
+        .replace_document_links(&workspace, record(true))
+        .unwrap();
+    let first = store.current_relation_revision(&workspace).unwrap();
+    store
+        .replace_document_links(&workspace, record(false))
+        .unwrap();
+    let second = store.current_relation_revision(&workspace).unwrap();
+    assert_ne!(first, second);
+    assert!(second.as_str().starts_with("source-revision:v1:"));
+    let manifest = fs::read_dir(temp.path.join("link-revisions"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let raw = fs::read_to_string(&manifest).unwrap();
+    assert!(!raw.contains("doc-1"));
+    assert!(!raw.contains("private"));
+    fs::remove_file(manifest).unwrap();
+    assert_eq!(
+        store.current_relation_revision(&workspace).unwrap_err(),
+        LinkIndexError::CorruptedProjection
+    );
+}
+
+#[test]
 fn durable_link_index_rejects_corrupt_and_unknown_schema_without_raw_content() {
     let temp = Temp::new("corrupt");
     let workspace = WorkspaceId::new("workspace-1").unwrap();

@@ -1,4 +1,4 @@
-use cabinet_domain::asset::{AssetFileName, AssetId, AssetMediaType};
+use cabinet_domain::asset::{AssetCatalogRecord, AssetFileName, AssetId, AssetMediaType};
 use cabinet_domain::workspace::WorkspaceId;
 
 pub const MAX_ASSET_SEARCH_LIMIT: usize = 100;
@@ -104,6 +104,22 @@ pub trait AssetSearchIndex {
         workspace_id: &WorkspaceId,
         query: AssetSearchQuery,
     ) -> Result<AssetSearchPage, AssetSearchError>;
+}
+
+/// Write-side projection boundary for rebuildable asset search records.
+/// Callers supply canonical current metadata; implementations must not read a catalog themselves.
+pub trait AssetSearchProjectionWriter {
+    fn upsert_asset_projection(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        record: AssetCatalogRecord,
+    ) -> Result<(), AssetSearchError>;
+
+    fn delete_asset_projection(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        asset_id: &AssetId,
+    ) -> Result<(), AssetSearchError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

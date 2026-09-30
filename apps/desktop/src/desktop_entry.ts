@@ -150,6 +150,13 @@ import {
 } from "./react_exploration_surfaces.ts";
 import { createTauriDesktopTransport } from "./tauri_desktop_transport.ts";
 import { getGlobalTauriInvoke } from "./tauri_home_transport.ts";
+import { applyLocalRestCopyStatus, createLocalRestSettingsState, clearLocalRestToken } from "./local_rest_settings_controller.ts";
+import { executeLocalRestSettingsAction, type LocalRestSettingsAction } from "./desktop_local_rest_settings_runtime.ts";
+import { createDesktopLocalRestSettingsElement, ReactLocalRestSettingsNavigation } from "./react_local_rest_settings_page.ts";
+import { createBrowserLocalRestClipboardWriter } from "./browser_local_rest_clipboard_writer.ts";
+import { copyLocalRestClientValue, type LocalRestClientCopyValue } from "./local_rest_client_copy.ts";
+import { QuickCaptureSurface } from "./quick_capture_surface.ts";
+import { InboxSurface } from "./inbox_surface.ts";
 import { createTauriProjectionTransport } from "./tauri_projection_transport.ts";
 import { synchronizeCurrentDocumentProjections } from "./desktop_projection_synchronizer.ts";
 import {
@@ -203,7 +210,7 @@ import {
   presentDesktopDocumentDiffOperation,
   type DesktopDocumentDiffPresentationTarget,
 } from "./document_diff_operation_presenter.ts";
-import { runPackagedUiSmoke } from "./packaged_ui_smoke.ts";
+import { runPackagedQuickCaptureWindowSmoke, runPackagedUiSmoke } from "./packaged_ui_smoke.ts";
 import { isMacDocumentSaveShortcut } from "./desktop_authoring_shortcut.ts";
 import { isMacWorkspaceSearchShortcut } from "./desktop_shell_shortcut.ts";
 import {
@@ -309,6 +316,7 @@ const homeQuery = Object.freeze({
   unfinishedItems: 20,
 });
 const bootstrapInvoke = getGlobalTauriInvoke();
+const localRestClipboardWriter = createBrowserLocalRestClipboardWriter(globalThis.navigator?.clipboard);
 const desktopClient = bootstrapInvoke
   ? createLocalDesktopCommandClient(createTauriDesktopTransport(bootstrapInvoke))
   : undefined;
@@ -371,6 +379,9 @@ function DesktopApp(): React.ReactElement {
     }),
   );
   const routeStateRef = useRef(routeState);
+  const [localRestSettings, setLocalRestSettings] = useState(createLocalRestSettingsState);
+  const localRestSettingsRef = useRef(localRestSettings);
+  const localRestSettingsRequestRef = useRef(0);
   const routeQueryLifecycleRef = useRef(createDesktopRouteQueryLifecycle("Home"));
   const inlineImageRegistrationRef = useRef(new Set<string>());
   const generation = useRef(0);
@@ -546,6 +557,50 @@ function DesktopApp(): React.ReactElement {
     canvasSnapshotRef.current = snapshot;
     setCanvasSnapshot(snapshot);
   }, []);
+
+  const runLocalRestSettingsAction = useCallback((action: LocalRestSettingsAction) => {
+    const request = ++localRestSettingsRequestRef.current;
+    if (!bootstrapInvoke) {
+      const failed = { state: "failed", error: "connection_unavailable" } as const;
+      localRestSettingsRef.current = failed;
+      setLocalRestSettings(failed);
+      return;
+    }
+    void executeLocalRestSettingsAction(localRestSettingsRef.current, bootstrapInvoke, action).then((next) => {
+      if (request !== localRestSettingsRequestRef.current) return;
+      localRestSettingsRef.current = next;
+      setLocalRestSettings(next);
+    });
+  }, []);
+
+  const clearVisibleLocalRestToken = useCallback(() => {
+    const cleared = clearLocalRestToken(localRestSettingsRef.current);
+    localRestSettingsRef.current = cleared;
+    setLocalRestSettings(cleared);
+  }, []);
+
+  const copyVisibleLocalRestClientValue = useCallback((value: LocalRestClientCopyValue) => {
+    const request = ++localRestSettingsRequestRef.current;
+    void copyLocalRestClientValue(localRestSettingsRef.current, value, localRestClipboardWriter).then((copyStatus) => {
+      if (request !== localRestSettingsRequestRef.current) return;
+      const next = applyLocalRestCopyStatus(localRestSettingsRef.current, copyStatus);
+      localRestSettingsRef.current = next;
+      setLocalRestSettings(next);
+    });
+  }, []);
+
+  useEffect(() => {
+    localRestSettingsRef.current = localRestSettings;
+  }, [localRestSettings]);
+
+  useEffect(() => {
+    if (surface === "Settings") {
+      runLocalRestSettingsAction("status");
+      return;
+    }
+    localRestSettingsRequestRef.current += 1;
+    clearVisibleLocalRestToken();
+  }, [surface, runLocalRestSettingsAction, clearVisibleLocalRestToken]);
 
   const commitCanvasCatalogSnapshot = useCallback((snapshot: DesktopCanvasCatalogSnapshot) => {
     if (snapshot.generation < canvasCatalogSnapshotRef.current.generation) return;
@@ -1554,6 +1609,13 @@ function DesktopApp(): React.ReactElement {
     );
   }, [commitCanvasCatalogSnapshot, requestDesktopRoute]);
 
+  const openLocalRestSettings = useCallback(() => {
+    requestDesktopRoute(
+      { kind: "Settings" },
+      { workspaceId: "workspace-1", originRoute: visibleRoute(routeStateRef.current).kind },
+    );
+  }, [requestDesktopRoute]);
+
   const chooseCanvas = useCallback(async (canvasId: string) => {
     if (!canvasCatalogClient) return;
     const entry = canvasCatalogSnapshotRef.current.entries.find(
@@ -1851,6 +1913,22 @@ function DesktopApp(): React.ReactElement {
         }
       });
   }, [beginAuthoringDiffGeneration, requestDesktopRoute, routeState, searchReturnContext]);
+
+  useEffect(() => {
+    const listen = getGlobalTauriEventListen();
+    const invoke = getGlobalTauriInvoke();
+    if (!listen || !invoke) return undefined;
+    let unsubscribe: (() => void) | undefined;
+    void listen("cabinet-quick-capture-open", () => {
+      void invoke("take_desktop_quick_capture_document")
+        .then((value) => value as { documentId?: unknown })
+        .then((value) => {
+          if (typeof value.documentId === "string") openDocument(value.documentId);
+        })
+        .catch(() => undefined);
+    }).then((release) => { unsubscribe = release; }).catch(() => undefined);
+    return () => { unsubscribe?.(); };
+  }, [openDocument]);
 
   const openSearchAsset = useCallback((assetId: string) => {
     const selected = transitionGlobalSearchOverlay(globalSearchOverlayRef.current, {
@@ -2899,10 +2977,15 @@ function DesktopApp(): React.ReactElement {
     onCreateDocumentGroup: createDocumentTreeGroup,
     onDeleteDocumentGroup: deleteDocumentTreeGroup,
     onMoveDocumentToGroup: moveDocumentToTreeGroup,
+    sidebarAfterDocumentTree: React.createElement(React.Fragment, null,
+      React.createElement(InboxSurface, { invoke: getGlobalTauriInvoke() }),
+      React.createElement(ReactLocalRestSettingsNavigation, { onOpen: openLocalRestSettings }),
+    ),
   };
 
   if (surface === "Home") {
     return createDesktopWorkspaceHomeElement(homeModel, {
+      inbox: React.createElement(InboxSurface, { invoke: getGlobalTauriInvoke() }),
         ...sidebarDocumentTree,
         onRetry: loadHome,
         onCreateDocument: createNewDocument,
@@ -2960,6 +3043,27 @@ function DesktopApp(): React.ReactElement {
     onOpenDocument: openDocument,
     onOpenAsset: (assetId: string) => requestDesktopRoute({ kind: "Assets", assetId }, { workspaceId: "workspace-1", assetId, originRoute: activeRoute.kind }),
   };
+  if (surface === "Settings") {
+    return createDesktopLocalRestSettingsElement({
+      ...sidebarDocumentTree,
+      state: localRestSettings,
+      routeActions: {
+        Home: explorationCallbacks.onHome,
+        Search: explorationCallbacks.onSearch,
+        Document: explorationCallbacks.onDocument,
+        Graph: explorationCallbacks.onGraph,
+        Canvas: explorationCallbacks.onCanvas,
+        Assets: explorationCallbacks.onAssets,
+        Backup: explorationCallbacks.onBackup,
+      },
+      onEnable: () => runLocalRestSettingsAction("enable"),
+      onRotate: () => runLocalRestSettingsAction("rotate"),
+      onDisable: () => runLocalRestSettingsAction("disable"),
+      onClearToken: clearVisibleLocalRestToken,
+      onCopyEndpoint: () => copyVisibleLocalRestClientValue("endpoint"),
+      onCopyToken: () => copyVisibleLocalRestClientValue("token"),
+    });
+  }
   if (surface === "DocumentEmpty") {
     return createDesktopDocumentEmptyStateElement({
       onCreateDocument: createNewDocument,
@@ -3353,7 +3457,7 @@ function currentSelection(state: DesktopRouteControllerState): DesktopSelectionC
   return state.status === "Stable" ? state.selection : state.currentSelection;
 }
 
-function surfaceForRoute(route: DesktopRoute): "Home" | "Navigator" | "Authoring" | "DocumentEmpty" | "Graph" | "Canvas" | "Assets" | "Backup" {
+function surfaceForRoute(route: DesktopRoute): "Home" | "Navigator" | "Authoring" | "DocumentEmpty" | "Graph" | "Canvas" | "Assets" | "Backup" | "Settings" {
   switch (route.kind) {
     case "Home": return "Home";
     case "Search": return "Navigator";
@@ -3362,6 +3466,7 @@ function surfaceForRoute(route: DesktopRoute): "Home" | "Navigator" | "Authoring
     case "Canvas": return "Canvas";
     case "Assets": return "Assets";
     case "Backup": return "Backup";
+    case "Settings": return "Settings";
   }
 }
 
@@ -3384,10 +3489,19 @@ function failedAuthoringSnapshot(errorCode: string): DesktopDocumentAuthoringSna
 
 const rootElement = document.querySelector("#app");
 if (rootElement) {
-  createRoot(rootElement).render(React.createElement(DesktopApp));
+  const quickCaptureWindow = isQuickCaptureWindow();
+  createRoot(rootElement).render(quickCaptureWindow
+    ? React.createElement(QuickCaptureSurface, { invoke: getGlobalTauriInvoke() })
+    : React.createElement(DesktopApp));
   if (bootstrapInvoke) {
     globalThis.setTimeout(() => {
-      void runPackagedUiSmoke({ invoke: bootstrapInvoke, document });
+      const options = { invoke: bootstrapInvoke, document };
+      if (quickCaptureWindow) void runPackagedQuickCaptureWindowSmoke(options);
+      else void runPackagedUiSmoke(options);
     }, 0);
   }
+}
+
+function isQuickCaptureWindow(): boolean {
+  return new URLSearchParams(globalThis.location.search).get("quick-capture") === "1";
 }

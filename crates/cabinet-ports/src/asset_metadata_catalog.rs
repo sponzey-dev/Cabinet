@@ -7,6 +7,19 @@ pub enum AssetMetadataPutOutcome {
     AlreadyPresent,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetMetadataRemoveOutcome {
+    Removed,
+    NotPresent,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetMetadataArchiveOutcome {
+    Archived,
+    AlreadyArchived,
+    NotPresent,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssetMetadataPage {
     records: Vec<AssetCatalogRecord>,
@@ -38,6 +51,22 @@ pub trait AssetMetadataCatalog {
         workspace: &WorkspaceId,
         asset_id: &AssetId,
     ) -> Result<Option<AssetCatalogRecord>, AssetMetadataCatalogError>;
+    /// Additive explicit deletion boundary. Existing read-only catalog adapters fail closed.
+    fn remove(
+        &mut self,
+        _: &WorkspaceId,
+        _: &AssetId,
+    ) -> Result<AssetMetadataRemoveOutcome, AssetMetadataCatalogError> {
+        Err(AssetMetadataCatalogError::Conflict)
+    }
+    /// Additive explicit lifecycle boundary. Existing catalog adapters fail closed.
+    fn archive(
+        &mut self,
+        _: &WorkspaceId,
+        _: &AssetId,
+    ) -> Result<AssetMetadataArchiveOutcome, AssetMetadataCatalogError> {
+        Err(AssetMetadataCatalogError::Conflict)
+    }
     fn list(
         &self,
         workspace: &WorkspaceId,

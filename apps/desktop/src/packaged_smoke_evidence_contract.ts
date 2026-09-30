@@ -6,6 +6,7 @@ const RESTART_STATUS_KEY = "phase015_packaged_ui_smoke_restart"
 const INITIAL_WORKFLOW_KEYS = [
   "document_version_workflow_verified",
   "document_attachment_workflow_verified",
+  "quick_capture_inbox_workflow_verified",
   "attachment_import_completed",
   "attachment_current_readback_verified",
   "attachment_document_readback_verified",
@@ -40,6 +41,7 @@ export type InitialPackagedSmokeResult = Readonly<{
   accessibilityVisibleControlCount: number
   accessibilityNamedControlCount: number
   accessibilityTextZoomPercent: number
+  quickCaptureInboxWorkflowVerified: true
 }>
 
 export type RestartPackagedSmokeResult = Readonly<{
@@ -48,6 +50,8 @@ export type RestartPackagedSmokeResult = Readonly<{
   errorCount: number
   attachmentRestartReadbackVerified: true
   canvasTextRestartReadbackVerified: true
+  quickCaptureDocumentRestartReadbackVerified: true
+  inboxEmptyRestartReadbackVerified: true
 }>
 
 export type PackagedSmokeEvidence = Readonly<{
@@ -67,6 +71,9 @@ export type PackagedSmokeEvidence = Readonly<{
   accessibilityTextZoomPercent: number
   attachmentRestartReadbackVerified: true
   canvasTextRestartReadbackVerified: true
+  quickCaptureInboxWorkflowVerified: true
+  quickCaptureDocumentRestartReadbackVerified: true
+  inboxEmptyRestartReadbackVerified: true
 }>
 
 const fail = (code: string): never => {
@@ -172,6 +179,7 @@ export const parseInitialPackagedSmokeOutput = (
   const accessibilityVisibleControlCount = parseInteger(fields, "accessibility_visible_control_count")
   const accessibilityNamedControlCount = parseInteger(fields, "accessibility_named_control_count")
   const accessibilityTextZoomPercent = parseInteger(fields, "accessibility_text_zoom_percent")
+  const quickCaptureInboxWorkflowVerified = parseBoolean(fields, "quick_capture_inbox_workflow_verified")
   const accessibilityKeyboardErrorCount = parseInteger(fields, "accessibility_keyboard_error_count")
   const accessibilityFocusErrorCount = parseInteger(fields, "accessibility_focus_error_count")
   const accessibilityInternalExposureCount = parseInteger(fields, "accessibility_internal_exposure_count")
@@ -213,6 +221,7 @@ export const parseInitialPackagedSmokeOutput = (
     accessibilityVisibleControlCount,
     accessibilityNamedControlCount,
     accessibilityTextZoomPercent,
+    quickCaptureInboxWorkflowVerified,
   })
 }
 
@@ -225,6 +234,8 @@ export const parseRestartPackagedSmokeOutput = (
     RESTART_STATUS_KEY,
     "attachment_restart_readback_verified",
     "canvas_text_restart_readback_verified",
+    "quick_capture_document_restart_readback_verified",
+    "inbox_empty_restart_readback_verified",
     "error_count",
   ]))
   if (required(fields, RESTART_STATUS_KEY) !== "passed") {
@@ -238,6 +249,12 @@ export const parseRestartPackagedSmokeOutput = (
   if (!parseBoolean(fields, "canvas_text_restart_readback_verified")) {
     fail("PACKAGED_SMOKE_RESTART_READBACK_MISSING")
   }
+  if (!parseBoolean(fields, "quick_capture_document_restart_readback_verified")) {
+    fail("PACKAGED_SMOKE_RESTART_READBACK_MISSING")
+  }
+  if (!parseBoolean(fields, "inbox_empty_restart_readback_verified")) {
+    fail("PACKAGED_SMOKE_RESTART_READBACK_MISSING")
+  }
 
   return Object.freeze({
     stage: "RestartPassed",
@@ -245,6 +262,8 @@ export const parseRestartPackagedSmokeOutput = (
     errorCount,
     attachmentRestartReadbackVerified: true,
     canvasTextRestartReadbackVerified: true,
+    quickCaptureDocumentRestartReadbackVerified: true,
+    inboxEmptyRestartReadbackVerified: true,
   })
 }
 
@@ -290,5 +309,8 @@ export const createPackagedSmokeEvidence = (input: Readonly<{
     accessibilityTextZoomPercent: input.initial.accessibilityTextZoomPercent,
     attachmentRestartReadbackVerified: input.restart.attachmentRestartReadbackVerified,
     canvasTextRestartReadbackVerified: input.restart.canvasTextRestartReadbackVerified,
+    quickCaptureInboxWorkflowVerified: input.initial.quickCaptureInboxWorkflowVerified,
+    quickCaptureDocumentRestartReadbackVerified: input.restart.quickCaptureDocumentRestartReadbackVerified,
+    inboxEmptyRestartReadbackVerified: input.restart.inboxEmptyRestartReadbackVerified,
   })
 }

@@ -274,10 +274,8 @@ mod tests {
 
         assert_eq!(composition.framework(), ServerFramework::AxumTokio);
         assert_eq!(composition.routes().routes().len(), 46);
-        assert!(
-            composition
-                .routes()
-                .contains(HttpMethod::Get, "/api/health")
-        );
+        assert!(composition
+            .routes()
+            .contains(HttpMethod::Get, "/api/health"));
     }
 }

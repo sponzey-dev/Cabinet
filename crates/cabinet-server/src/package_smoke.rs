@@ -1,8 +1,8 @@
 use cabinet_core::server_config::{ObjectStorageBackend, ServerConfig};
 
-use crate::adapter::{HttpMethod, ServerRequest, handle_request};
+use crate::adapter::{handle_request, HttpMethod, ServerRequest};
 use crate::composition::build_server_composition;
-use crate::health::{NoopServerHealthProductLogger, build_local_dev_health_target};
+use crate::health::{build_local_dev_health_target, NoopServerHealthProductLogger};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelfHostServerPackageSmokeInput {

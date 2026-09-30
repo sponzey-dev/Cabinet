@@ -37,6 +37,68 @@ pub struct LocalCommittedRestoreCandidate {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalRecoverableRestoreCandidate {
+    operation_id: DocumentOperationId,
+    workspace_id: WorkspaceId,
+    document_id: DocumentId,
+    previous_version_id: VersionId,
+    version_id: VersionId,
+    revision_number: DocumentRevisionNumber,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalClaimedRestoreCandidate {
+    operation_id: DocumentOperationId,
+    workspace_id: WorkspaceId,
+    document_id: DocumentId,
+    previous_version_id: VersionId,
+}
+
+impl LocalClaimedRestoreCandidate {
+    pub const fn operation_id(&self) -> &DocumentOperationId {
+        &self.operation_id
+    }
+
+    pub const fn workspace_id(&self) -> &WorkspaceId {
+        &self.workspace_id
+    }
+
+    pub const fn document_id(&self) -> &DocumentId {
+        &self.document_id
+    }
+
+    pub const fn previous_version_id(&self) -> &VersionId {
+        &self.previous_version_id
+    }
+}
+
+impl LocalRecoverableRestoreCandidate {
+    pub const fn operation_id(&self) -> &DocumentOperationId {
+        &self.operation_id
+    }
+
+    pub const fn workspace_id(&self) -> &WorkspaceId {
+        &self.workspace_id
+    }
+
+    pub const fn document_id(&self) -> &DocumentId {
+        &self.document_id
+    }
+
+    pub const fn previous_version_id(&self) -> &VersionId {
+        &self.previous_version_id
+    }
+
+    pub const fn version_id(&self) -> &VersionId {
+        &self.version_id
+    }
+
+    pub const fn revision_number(&self) -> DocumentRevisionNumber {
+        self.revision_number
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalCommittedAttachmentMutationCandidate {
     workspace_id: WorkspaceId,
     document_id: DocumentId,
@@ -88,10 +150,132 @@ impl LocalDocumentOperationJournal {
         Self { root }
     }
 
+    /// Persists a restore's published version as nonterminal before current projections begin.
+    pub fn record_restore_recovery_required(
+        &mut self,
+        operation_id: &DocumentOperationId,
+        result: DocumentRevisionCommitResult,
+    ) -> Result<(), DocumentOperationJournalError> {
+        let _lock = self.acquire_lock(operation_id)?;
+        let record = self
+            .read_record(operation_id)?
+            .ok_or(DocumentOperationJournalError::NotClaimed)?;
+        if record.identity().kind() != DocumentMutationKind::Restore {
+            return Err(DocumentOperationJournalError::IdentityConflict);
+        }
+        self.write_record(&record.record_recovery_required(result)?)
+    }
+
+    /// Marks a published restore revision as nonterminal when a later current projection fails.
+    pub fn mark_restore_recovery_required(
+        &mut self,
+        operation_id: &DocumentOperationId,
+    ) -> Result<(), DocumentOperationJournalError> {
+        let _lock = self.acquire_lock(operation_id)?;
+        let record = self
+            .read_record(operation_id)?
+            .ok_or(DocumentOperationJournalError::NotClaimed)?;
+        if record.identity().kind() != DocumentMutationKind::Restore {
+            return Err(DocumentOperationJournalError::IdentityConflict);
+        }
+        self.write_record(&record.require_recovery()?)
+    }
+
+    /// Restores terminal success only after the same restore operation has fully converged.
+    pub fn finish_restore_recovery(
+        &mut self,
+        operation_id: &DocumentOperationId,
+    ) -> Result<(), DocumentOperationJournalError> {
+        let _lock = self.acquire_lock(operation_id)?;
+        let record = self
+            .read_record(operation_id)?
+            .ok_or(DocumentOperationJournalError::NotClaimed)?;
+        if record.identity().kind() != DocumentMutationKind::Restore {
+            return Err(DocumentOperationJournalError::IdentityConflict);
+        }
+        self.write_record(&record.finish_recovery()?)
+    }
+
     pub fn list_committed_restore_candidates(
         &self,
         limit: usize,
     ) -> Result<Vec<LocalCommittedRestoreCandidate>, LocalRestoreCandidateScanError> {
+        self.scan_restore_records(limit, DocumentOperationJournalState::Committed)?
+            .into_iter()
+            .map(|record| {
+                let result = record
+                    .result()
+                    .ok_or(LocalRestoreCandidateScanError::CorruptedJournal)?;
+                Ok(LocalCommittedRestoreCandidate {
+                    workspace_id: record.identity().workspace_id().clone(),
+                    document_id: record.identity().document_id().clone(),
+                    version_id: result.version_id().clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// Lists only nonterminal restores whose exact previous/candidate identities survived restart.
+    pub fn list_recoverable_restore_candidates(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<LocalRecoverableRestoreCandidate>, LocalRestoreCandidateScanError> {
+        self.scan_restore_records(limit, DocumentOperationJournalState::RecoveryRequired)?
+            .into_iter()
+            .map(|record| {
+                let identity = record.identity();
+                let DocumentExpectedCurrentVersion::MustMatch(previous_version_id) =
+                    identity.expected_current()
+                else {
+                    return Err(LocalRestoreCandidateScanError::CorruptedJournal);
+                };
+                let result = record
+                    .result()
+                    .ok_or(LocalRestoreCandidateScanError::CorruptedJournal)?;
+                Ok(LocalRecoverableRestoreCandidate {
+                    operation_id: identity.operation_id().clone(),
+                    workspace_id: identity.workspace_id().clone(),
+                    document_id: identity.document_id().clone(),
+                    previous_version_id: previous_version_id.clone(),
+                    version_id: result.version_id().clone(),
+                    revision_number: result.revision_number(),
+                })
+            })
+            .collect()
+    }
+
+    /// Lists claimed restores without inventing a version result before publication is verified.
+    pub fn list_claimed_restore_candidates(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<LocalClaimedRestoreCandidate>, LocalRestoreCandidateScanError> {
+        self.scan_restore_records(limit, DocumentOperationJournalState::Claimed)?
+            .into_iter()
+            .map(|record| {
+                let identity = record.identity();
+                let DocumentExpectedCurrentVersion::MustMatch(previous_version_id) =
+                    identity.expected_current()
+                else {
+                    return Err(LocalRestoreCandidateScanError::CorruptedJournal);
+                };
+                if record.result().is_some() {
+                    return Err(LocalRestoreCandidateScanError::CorruptedJournal);
+                }
+                Ok(LocalClaimedRestoreCandidate {
+                    operation_id: identity.operation_id().clone(),
+                    workspace_id: identity.workspace_id().clone(),
+                    document_id: identity.document_id().clone(),
+                    previous_version_id: previous_version_id.clone(),
+                })
+            })
+            .collect()
+    }
+
+    fn scan_restore_records(
+        &self,
+        limit: usize,
+        state: DocumentOperationJournalState,
+    ) -> Result<Vec<DocumentOperationJournalRecord>, LocalRestoreCandidateScanError> {
         if !(1..=1000).contains(&limit) {
             return Err(LocalRestoreCandidateScanError::InvalidLimit);
         }
@@ -120,19 +304,11 @@ impl LocalDocumentOperationJournal {
             let record = file
                 .into_domain(&operation_id)
                 .map_err(|_| LocalRestoreCandidateScanError::CorruptedJournal)?;
-            if record.state() != DocumentOperationJournalState::Committed
-                || record.identity().kind() != DocumentMutationKind::Restore
+            if record.state() != state || record.identity().kind() != DocumentMutationKind::Restore
             {
                 continue;
             }
-            let result = record
-                .result()
-                .ok_or(LocalRestoreCandidateScanError::CorruptedJournal)?;
-            candidates.push(LocalCommittedRestoreCandidate {
-                workspace_id: record.identity().workspace_id().clone(),
-                document_id: record.identity().document_id().clone(),
-                version_id: result.version_id().clone(),
-            });
+            candidates.push(record);
             if candidates.len() == limit {
                 break;
             }
@@ -370,6 +546,7 @@ impl JournalRecordFile {
             state: match record.state() {
                 DocumentOperationJournalState::Claimed => "claimed",
                 DocumentOperationJournalState::Committed => "committed",
+                DocumentOperationJournalState::RecoveryRequired => "recovery_required",
                 DocumentOperationJournalState::Failed => "failed",
             }
             .to_string(),
@@ -446,6 +623,18 @@ impl JournalRecordFile {
                     DocumentRevisionNumber::new(revision_number)
                         .map_err(|_| DocumentOperationJournalError::CorruptedJournal)?,
                 ))
+            }
+            ("recovery_required", Some(version_id), Some(revision_number), None)
+                if kind == DocumentMutationKind::Restore =>
+            {
+                record
+                    .complete(DocumentRevisionCommitResult::new(
+                        VersionId::new(&version_id)
+                            .map_err(|_| DocumentOperationJournalError::CorruptedJournal)?,
+                        DocumentRevisionNumber::new(revision_number)
+                            .map_err(|_| DocumentOperationJournalError::CorruptedJournal)?,
+                    ))?
+                    .require_recovery()
             }
             ("failed", None, None, Some(failure)) => record.fail(parse_failure(&failure)?),
             _ => Err(DocumentOperationJournalError::CorruptedJournal),

@@ -114,6 +114,13 @@ impl LocalBackupRestoreStore {
                     .join("assets/associations")
                     .join(&workspace),
             ),
+            TargetSlot::replacement(
+                class_name(BackupDataClass::CaptureInboxMetadata),
+                self.app_data_root
+                    .join("capture-note")
+                    .join("inbox")
+                    .join(&workspace),
+            ),
             TargetSlot::remove_only(
                 "graph_projection",
                 self.app_data_root
@@ -222,6 +229,10 @@ impl BackupRestoreStore for LocalBackupRestoreStore {
                 let _ = fs::remove_dir_all(root.join("staged"));
                 return Err(BackupRestoreStoreError::PackageInvalid);
             }
+            fs::create_dir_all(
+                staged_payload.join(class_name(BackupDataClass::CaptureInboxMetadata)),
+            )
+            .map_err(|_| BackupRestoreStoreError::StorageUnavailable)?;
             return Ok(snapshot);
         }
         if preparing.exists() {
@@ -260,6 +271,8 @@ impl BackupRestoreStore for LocalBackupRestoreStore {
             let _ = fs::remove_dir_all(&preparing);
             return Err(BackupRestoreStoreError::PackageInvalid);
         }
+        fs::create_dir_all(staged_payload.join(class_name(BackupDataClass::CaptureInboxMetadata)))
+            .map_err(|_| BackupRestoreStoreError::StorageUnavailable)?;
         let snapshot = BackupRestoreOperationSnapshot::new(
             workspace_id.clone(),
             package_id.clone(),

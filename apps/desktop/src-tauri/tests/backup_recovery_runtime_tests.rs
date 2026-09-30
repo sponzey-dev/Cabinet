@@ -30,9 +30,11 @@ fn native_runtime_creates_and_previews_ui_safe_complete_manifest() {
     assert_eq!(created.state, "Ready");
     let manifest = created.manifest.expect("manifest");
     assert!(manifest.created_at_epoch_ms.is_some_and(|value| value > 0));
-    assert_eq!(manifest.entries.len(), 8);
+    assert_eq!(manifest.entries.len(), 9);
     assert_eq!(manifest.entries[0].data_class, "current_documents");
-    assert_eq!(manifest.entries[6].data_class, "graph_rebuild_metadata");
+    assert_eq!(manifest.entries[6].data_class, "capture_inbox_metadata");
+    assert_eq!(manifest.entries[7].data_class, "graph_rebuild_metadata");
+    assert_eq!(manifest.entries[8].data_class, "search_rebuild_metadata");
     assert!(preview.ok);
     assert_eq!(preview.state, "AwaitingConfirmation");
     assert_eq!(preview.confirmation_ready, Some(true));

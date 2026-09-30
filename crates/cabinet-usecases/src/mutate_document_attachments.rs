@@ -344,6 +344,9 @@ impl MutateDocumentAttachmentsUsecase {
                 CommitDocumentRevisionOutcomeKind::Replayed => {
                     MutateDocumentAttachmentsOutcomeKind::Replayed
                 }
+                CommitDocumentRevisionOutcomeKind::Resuming => {
+                    return Err(MutateDocumentAttachmentsError::RecoveryRequired);
+                }
             },
             delta: transitioned.delta(),
             version_id: committed.result().version_id().clone(),
@@ -416,7 +419,8 @@ fn replay_existing(
         return Err(MutateDocumentAttachmentsError::OperationConflict);
     }
     match existing.state() {
-        DocumentOperationJournalState::Claimed => {
+        DocumentOperationJournalState::Claimed
+        | DocumentOperationJournalState::RecoveryRequired => {
             Err(MutateDocumentAttachmentsError::RecoveryRequired)
         }
         DocumentOperationJournalState::Committed => {

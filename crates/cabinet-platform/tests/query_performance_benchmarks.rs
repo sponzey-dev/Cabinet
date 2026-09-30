@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use cabinet_adapters::local_document_asset_repository::LocalDocumentAssetRepository;
 use cabinet_adapters::local_document_repository::LocalDocumentRepository;
@@ -106,10 +106,12 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
     let permission_checker = AllowAllPermissionDecision;
     let assets = ListDocumentAssetsUsecase::new();
     let mut samples = Vec::new();
+    let mut precise_samples = Vec::with_capacity(SAMPLE_COUNT * 7);
 
     for _ in 0..SAMPLE_COUNT {
         push_sample(
             &mut samples,
+            &mut precise_samples,
             PerformanceTarget::CurrentDocumentLookup,
             || {
                 current
@@ -120,21 +122,27 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
                     .expect("current lookup");
             },
         );
-        push_sample(&mut samples, PerformanceTarget::HistoryListLookup, || {
-            history
-                .execute(
-                    GetDocumentHistoryInput::new(
-                        "workspace-1",
-                        target_document_id.as_str(),
-                        None,
-                        10,
-                    ),
-                    &version_store,
-                )
-                .expect("history lookup");
-        });
         push_sample(
             &mut samples,
+            &mut precise_samples,
+            PerformanceTarget::HistoryListLookup,
+            || {
+                history
+                    .execute(
+                        GetDocumentHistoryInput::new(
+                            "workspace-1",
+                            target_document_id.as_str(),
+                            None,
+                            10,
+                        ),
+                        &version_store,
+                    )
+                    .expect("history lookup");
+            },
+        );
+        push_sample(
+            &mut samples,
+            &mut precise_samples,
             PerformanceTarget::SpecificVersionLookup,
             || {
                 version
@@ -149,28 +157,39 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
                     .expect("version lookup");
             },
         );
-        push_sample(&mut samples, PerformanceTarget::SearchLookup, || {
-            search
-                .execute(
-                    SearchDocumentsInput::new("workspace-1", "alpha", 10),
-                    &search_index,
-                )
-                .expect("search lookup");
-        });
-        push_sample(&mut samples, PerformanceTarget::LinkBacklinkLookup, || {
-            graph
-                .execute(
-                    GraphLiteProjectionInput::new(
-                        "workspace-1",
-                        target_document_id.as_str(),
-                        known_document_ids.clone(),
-                    ),
-                    &link_index,
-                )
-                .expect("graph lookup");
-        });
         push_sample(
             &mut samples,
+            &mut precise_samples,
+            PerformanceTarget::SearchLookup,
+            || {
+                search
+                    .execute(
+                        SearchDocumentsInput::new("workspace-1", "alpha", 10),
+                        &search_index,
+                    )
+                    .expect("search lookup");
+            },
+        );
+        push_sample(
+            &mut samples,
+            &mut precise_samples,
+            PerformanceTarget::LinkBacklinkLookup,
+            || {
+                graph
+                    .execute(
+                        GraphLiteProjectionInput::new(
+                            "workspace-1",
+                            target_document_id.as_str(),
+                            known_document_ids.clone(),
+                        ),
+                        &link_index,
+                    )
+                    .expect("graph lookup");
+            },
+        );
+        push_sample(
+            &mut samples,
+            &mut precise_samples,
             PerformanceTarget::PermissionAwareGraphLookup,
             || {
                 permission_aware_graph
@@ -186,15 +205,20 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
                     .expect("permission-aware graph lookup");
             },
         );
-        push_sample(&mut samples, PerformanceTarget::AssetMetadataLookup, || {
-            assets
-                .execute(
-                    ListDocumentAssetsInput::new("workspace-1", target_document_id.as_str()),
-                    &document_repository,
-                    &document_assets,
-                )
-                .expect("asset metadata lookup");
-        });
+        push_sample(
+            &mut samples,
+            &mut precise_samples,
+            PerformanceTarget::AssetMetadataLookup,
+            || {
+                assets
+                    .execute(
+                        ListDocumentAssetsInput::new("workspace-1", target_document_id.as_str()),
+                        &document_repository,
+                        &document_assets,
+                    )
+                    .expect("asset metadata lookup");
+            },
+        );
     }
 
     let report = PerformanceReport::new(
@@ -215,6 +239,19 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
             report.passes_ms_goal(target, P95_GOAL_MS),
             "{target:?} p95={:?}ms exceeded {P95_GOAL_MS}ms",
             report.p95_ms(target)
+        );
+        let p95_nanos = p95_nanos(&precise_samples, target);
+        let budget_nanos = Duration::from_millis(P95_GOAL_MS).as_nanos();
+        assert!(
+            p95_nanos <= budget_nanos,
+            "{target:?} precise p95={p95_nanos}ns exceeded {P95_GOAL_MS}ms"
+        );
+        println!(
+            "query_benchmark fixture={} documents={} warmup=0 samples={} target={target:?} p95_ms={:.3} budget_ms={P95_GOAL_MS}",
+            report.fixture().name(),
+            report.fixture().document_count(),
+            SAMPLE_COUNT,
+            p95_nanos as f64 / 1_000_000.0,
         );
     }
 
@@ -240,15 +277,25 @@ impl PermissionDecisionPort for AllowAllPermissionDecision {
 
 fn push_sample(
     samples: &mut Vec<PerformanceSample>,
+    precise_samples: &mut Vec<(PerformanceTarget, u128)>,
     target: PerformanceTarget,
     operation: impl FnOnce(),
 ) {
     let started = Instant::now();
     operation();
-    samples.push(PerformanceSample::new(
-        target,
-        started.elapsed().as_millis() as u64,
-    ));
+    let elapsed = started.elapsed();
+    samples.push(PerformanceSample::new(target, elapsed.as_millis() as u64));
+    precise_samples.push((target, elapsed.as_nanos()));
+}
+
+fn p95_nanos(samples: &[(PerformanceTarget, u128)], target: PerformanceTarget) -> u128 {
+    let mut elapsed = samples
+        .iter()
+        .filter(|(sample_target, _)| *sample_target == target)
+        .map(|(_, elapsed_nanos)| *elapsed_nanos)
+        .collect::<Vec<_>>();
+    elapsed.sort_unstable();
+    elapsed[(elapsed.len() * 95).div_ceil(100) - 1]
 }
 
 fn seed_current_document(

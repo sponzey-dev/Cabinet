@@ -1,7 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
 
+use cabinet_adapters::durable_projection_work_repository::DurableProjectionWorkRepository;
 use cabinet_adapters::local_asset_store::LocalAssetStore;
+use cabinet_adapters::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
 use cabinet_adapters::local_document_asset_repository::LocalDocumentAssetRepository;
 use cabinet_adapters::local_document_repository::LocalDocumentRepository;
 use cabinet_adapters::local_first_run::LocalFirstRunStore;
@@ -11,7 +13,6 @@ use cabinet_adapters::local_migration::LocalMigrationStore;
 use cabinet_adapters::local_phase002_migration_fixture::{
     LocalPhase002FixtureFailure, LocalPhase002MigrationFixtureStore,
 };
-use cabinet_adapters::local_search_index::LocalSearchIndex;
 use cabinet_adapters::local_setup_health::{
     LocalSetupHealthChecker, LocalSetupHealthIssueKind, LocalSetupHealthRole,
     LocalSetupHealthStatus,
@@ -26,12 +27,14 @@ use cabinet_core::migration::{
 use cabinet_domain::asset::AssetId;
 use cabinet_domain::document::{DocumentBodyPolicy, DocumentId};
 use cabinet_domain::link::Backlink;
+use cabinet_domain::projection_work::{ProjectionKind, ProjectionWork, ProjectionWorkIdentity};
+use cabinet_domain::version::VersionId;
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_store::{AssetStore, AssetStoreError};
-use cabinet_ports::document_repository::DocumentRepository;
+use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
 use cabinet_ports::link_index::{LinkIndex, LinkProjectionRecord};
 use cabinet_ports::markdown_parser::{MarkdownParser, ParsedMarkdown};
-use cabinet_ports::search_index::{SearchDocumentRecord, SearchIndex};
+use cabinet_ports::projection_work::ProjectionWorkRepository;
 use cabinet_usecases::document::{
     AttachFileToDocumentInput, AttachFileToDocumentUsecase, CreateDocumentInput,
     CreateDocumentProductEvent, CreateDocumentUsecase, DocumentChangeEvent,
@@ -43,7 +46,11 @@ use cabinet_usecases::document::{
     UpdateDocumentInput, UpdateDocumentUsecase,
 };
 use cabinet_usecases::graph::{GraphLiteProjectionInput, GraphLiteProjectionUsecase};
+use cabinet_usecases::projection_worker::ProjectionWorkerPolicy;
 use cabinet_usecases::search::{SearchDocumentsInput, SearchDocumentsUsecase};
+
+use crate::fts5_document_projection_runtime::run_fts5_document_projection_worker;
+use crate::fts5_search_index::Fts5SearchIndex;
 
 const FIXTURE_WORKSPACE_ID: &str = "workspace-1";
 const FIXTURE_DOCUMENT_ID: &str = "doc-0001";
@@ -728,7 +735,15 @@ pub fn run_mvp_end_to_end_smoke(
     let mut assets = LocalAssetStore::new(config.local_paths.asset_store_dir.clone());
     let mut document_assets =
         LocalDocumentAssetRepository::new(config.local_paths.metadata_dir.clone());
-    let mut search_index = LocalSearchIndex::default();
+    let mut current_versions = LocalCurrentDocumentVersionPointer::new(
+        config
+            .local_paths
+            .metadata_dir
+            .join("document-current-pointers"),
+    );
+    let mut projection_work =
+        DurableProjectionWorkRepository::new(config.local_paths.metadata_dir.clone());
+    let mut search_index = open_fts5_search_index(&config)?;
     let mut link_index = LocalLinkIndex::default();
     let markdown_parser = LocalMarkdownParser::new();
     let mut events = ReleaseSmokeEventPublisher::default();
@@ -831,16 +846,26 @@ pub fn run_mvp_end_to_end_smoke(
         .iter()
         .any(|reference| reference.asset_id().as_str() == E2E_ASSET_ID);
 
-    upsert_current_document_in_search(
+    project_current_document_to_fts5(
         E2E_WORKSPACE_ID,
         E2E_SOURCE_DOCUMENT_ID,
+        E2E_SOURCE_VERSION_2,
+        &mut current_versions,
+        &mut projection_work,
         &documents,
+        &versions,
+        &markdown_parser,
         &mut search_index,
     )?;
-    upsert_current_document_in_search(
+    project_current_document_to_fts5(
         E2E_WORKSPACE_ID,
         E2E_TARGET_DOCUMENT_ID,
+        E2E_TARGET_VERSION_1,
+        &mut current_versions,
+        &mut projection_work,
         &documents,
+        &versions,
+        &markdown_parser,
         &mut search_index,
     )?;
     replace_source_link_projection(E2E_WORKSPACE_ID, &parsed, &mut link_index)?;
@@ -1270,12 +1295,30 @@ fn rebuild_fixture_search_projection(config: &AppConfig) -> Result<bool, Release
         config.local_paths.workspace_root.clone(),
         body_policy,
     );
-    let mut search_index = LocalSearchIndex::default();
+    let versions = LocalVersionStore::with_body_policy(
+        config.local_paths.version_store_dir.clone(),
+        body_policy,
+    );
+    let mut current_versions = LocalCurrentDocumentVersionPointer::new(
+        config
+            .local_paths
+            .metadata_dir
+            .join("document-current-pointers"),
+    );
+    let mut projection_work =
+        DurableProjectionWorkRepository::new(config.local_paths.metadata_dir.clone());
+    let parser = LocalMarkdownParser::new();
+    let mut search_index = open_fts5_search_index(config)?;
 
-    upsert_current_document_in_search(
+    project_current_document_to_fts5(
         FIXTURE_WORKSPACE_ID,
         FIXTURE_DOCUMENT_ID,
+        FIXTURE_UPDATED_VERSION_ID,
+        &mut current_versions,
+        &mut projection_work,
         &documents,
+        &versions,
+        &parser,
         &mut search_index,
     )?;
 
@@ -1293,29 +1336,52 @@ fn rebuild_fixture_search_projection(config: &AppConfig) -> Result<bool, Release
         .any(|result| result.document_id().as_str() == FIXTURE_DOCUMENT_ID))
 }
 
-fn upsert_current_document_in_search(
+fn open_fts5_search_index(config: &AppConfig) -> Result<Fts5SearchIndex, ReleaseSmokeError> {
+    Fts5SearchIndex::open(&config.search.index_dir.join("projection.sqlite"))
+        .map_err(|error| ReleaseSmokeError::UsecaseFailed(error.code()))
+}
+
+fn project_current_document_to_fts5(
     workspace_id: &str,
     document_id: &str,
+    version_id: &str,
+    current_versions: &mut LocalCurrentDocumentVersionPointer,
+    projection_work: &mut DurableProjectionWorkRepository,
     documents: &LocalDocumentRepository,
-    search_index: &mut LocalSearchIndex,
+    versions: &LocalVersionStore,
+    parser: &LocalMarkdownParser,
+    search_index: &mut Fts5SearchIndex,
 ) -> Result<(), ReleaseSmokeError> {
     let workspace_id = WorkspaceId::new(workspace_id)
         .map_err(|_| ReleaseSmokeError::DataMismatch("workspace_id"))?;
     let document_id =
         DocumentId::new(document_id).map_err(|_| ReleaseSmokeError::DataMismatch("document_id"))?;
-    let current = documents
-        .get_current_by_id(&workspace_id, &document_id)
-        .map_err(|error| ReleaseSmokeError::UsecaseFailed(error.code()))?
-        .ok_or(ReleaseSmokeError::DataMismatch("current_document_missing"))?;
-    let record = SearchDocumentRecord::new(
-        current.document_id().clone(),
-        current.metadata().title().clone(),
-        current.path().clone(),
-        current.body().clone(),
-    );
-    search_index
-        .upsert_document(&workspace_id, record)
-        .map_err(|error| ReleaseSmokeError::UsecaseFailed(error.code()))
+    let version_id =
+        VersionId::new(version_id).map_err(|_| ReleaseSmokeError::DataMismatch("version_id"))?;
+    current_versions
+        .compare_and_set_current_version(&workspace_id, &document_id, None, version_id.clone())
+        .map_err(|_| ReleaseSmokeError::DataMismatch("current_version_pointer"))?;
+    let work = ProjectionWork::pending(ProjectionWorkIdentity::new(
+        workspace_id,
+        document_id,
+        version_id,
+        ProjectionKind::Search,
+    ));
+    projection_work
+        .enqueue(work)
+        .map_err(|_| ReleaseSmokeError::DataMismatch("search_projection_enqueue"))?;
+    run_fts5_document_projection_worker(
+        ProjectionWorkerPolicy::new(10, 3)
+            .map_err(|_| ReleaseSmokeError::DataMismatch("search_projection_policy"))?,
+        projection_work,
+        current_versions,
+        documents,
+        versions,
+        parser,
+        search_index,
+    )
+    .map_err(|_| ReleaseSmokeError::DataMismatch("search_projection_worker"))?;
+    Ok(())
 }
 
 fn replace_source_link_projection(

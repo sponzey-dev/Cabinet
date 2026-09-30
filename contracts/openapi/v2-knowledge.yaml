@@ -1,0 +1,175 @@
+openapi: 3.1.0
+info:
+  title: Sponzey Cabinet Knowledge API
+  version: v2
+  description: Read-only personal-local knowledge contract. Listener behavior is implemented separately.
+paths:
+  /v2/knowledge/search:
+    get:
+      operationId: search_knowledge
+      x-sponzey-required-scopes: [search]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema: { type: string }
+        - name: sources
+          in: query
+          required: true
+          schema: { type: array, items: { type: string } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200': { $ref: '#/components/responses/SearchPage' }
+        default: { $ref: '#/components/responses/PublicKnowledgeError' }
+  /v2/knowledge/current/{resource}:
+    get:
+      operationId: read_document
+      x-sponzey-required-scopes: [read]
+      security: [{ BearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Resource' }]
+      responses:
+        '200': { $ref: '#/components/responses/CurrentKnowledge' }
+        default: { $ref: '#/components/responses/PublicKnowledgeError' }
+  /v2/knowledge/assets/{resource}:
+    get:
+      operationId: read_asset_metadata
+      x-sponzey-required-scopes: [read]
+      security: [{ BearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Resource' }]
+      responses:
+        '200': { $ref: '#/components/responses/AssetMetadata' }
+        default: { $ref: '#/components/responses/PublicKnowledgeError' }
+  /v2/knowledge/related/{resource}:
+    get:
+      operationId: list_related
+      x-sponzey-required-scopes: [read]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Resource'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { $ref: '#/components/responses/RelatedKnowledgePage' }
+        default: { $ref: '#/components/responses/PublicKnowledgeError' }
+  /v2/knowledge/changes:
+    get:
+      operationId: get_recent_changes
+      x-sponzey-required-scopes: [query]
+      security: [{ BearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200': { $ref: '#/components/responses/RecentChangesPage' }
+        default: { $ref: '#/components/responses/PublicKnowledgeError' }
+components:
+  securitySchemes:
+    BearerAuth: { type: http, scheme: bearer, bearerFormat: opaque }
+  parameters:
+    Resource:
+      name: resource
+      in: path
+      required: true
+      schema: { type: string }
+      description: Opaque URI beginning with cabinet://knowledge/v2/.
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100 }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema: { type: string }
+  responses:
+    PublicKnowledgeError:
+      description: Stable safe public error meaning.
+      content: { application/json: { schema: { $ref: '#/components/schemas/PublicKnowledgeError' } } }
+    SearchPage:
+      description: Current search page.
+      content: { application/json: { schema: { $ref: '#/components/schemas/SearchPage' } } }
+    CurrentKnowledge:
+      description: Current Markdown only.
+      content: { application/json: { schema: { $ref: '#/components/schemas/CurrentKnowledge' } } }
+    AssetMetadata:
+      description: Safe current asset metadata only.
+      content: { application/json: { schema: { $ref: '#/components/schemas/AssetMetadata' } } }
+    RelatedKnowledgePage:
+      description: Authorized current relations.
+      content: { application/json: { schema: { $ref: '#/components/schemas/RelatedKnowledgePage' } } }
+    RecentChangesPage:
+      description: Bounded current knowledge changes.
+      content: { application/json: { schema: { $ref: '#/components/schemas/RecentChangesPage' } } }
+  schemas:
+    PublicKnowledgeError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum: [invalid_request, authentication_required, access_denied, not_found, rate_limited, index_stale, storage_unavailable, audit_unavailable, corrupted_projection]
+    SearchPage:
+      type: object
+      required: [items, source_revision]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/SearchItem' } }
+        source_revision: { type: string }
+        next_cursor: { type: [string, 'null'] }
+    SearchItem:
+      type: object
+      required: [resource, title, snippet, citation, source, source_revision]
+      properties:
+        resource: { type: string }
+        title: { type: string }
+        snippet: { type: string }
+        citation: { type: string }
+        source: { type: string }
+        source_revision: { type: string }
+    CurrentKnowledge:
+      type: object
+      required: [resource, title, markdown, source_revision]
+      properties:
+        resource: { type: string }
+        title: { type: string }
+        markdown: { type: string }
+        source_revision: { type: string }
+    AssetMetadata:
+      type: object
+      required: [resource, label, media_type, citation, source_revision]
+      properties:
+        resource: { type: string }
+        label: { type: string }
+        media_type: { type: string }
+        citation: { type: string }
+        source_revision: { type: string }
+    RelatedKnowledgePage:
+      type: object
+      required: [items, source_revision]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/RelatedKnowledgeItem' } }
+        source_revision: { type: string }
+    RelatedKnowledgeItem:
+      type: object
+      required: [resource, title, relation_kind]
+      properties:
+        resource: { type: string }
+        title: { type: string }
+        relation_kind: { type: string, enum: [outgoing_link, incoming_link] }
+    RecentChangesPage:
+      type: object
+      required: [items, source_revision]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/RecentChange' } }
+        source_revision: { type: string }
+        next_cursor: { type: [string, 'null'] }
+    RecentChange:
+      type: object
+      required: [resource, summary, change_kind, changed_at, source_revision]
+      properties:
+        resource: { type: string }
+        summary: { type: string }
+        change_kind: { type: string }
+        changed_at: { type: string, format: date-time }
+        source_revision: { type: string }

@@ -297,6 +297,7 @@ export function createDesktopDocumentAuthoringWorkbenchElement(
     onCreateDocumentGroup: options.onCreateDocumentGroup,
     onDeleteDocumentGroup: options.onDeleteDocumentGroup,
     onMoveDocumentToGroup: options.onMoveDocumentToGroup,
+    sidebarAfterDocumentTree: options.sidebarAfterDocumentTree,
   });
 }
 
@@ -320,6 +321,7 @@ function DesktopDocumentAuthoringWorkbench({
   onCreateDocumentGroup,
   onDeleteDocumentGroup,
   onMoveDocumentToGroup,
+  sidebarAfterDocumentTree,
 }: WorkbenchProps): React.ReactElement {
   const e = React.createElement;
   const body = snapshot.body ?? "";
@@ -535,6 +537,7 @@ function DesktopDocumentAuthoringWorkbench({
     onCreateDocumentGroup,
     onDeleteDocumentGroup,
     onMoveDocumentToGroup,
+    sidebarAfterDocumentTree,
     content: main,
   });
 }

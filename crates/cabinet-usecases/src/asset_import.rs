@@ -5,6 +5,9 @@ use cabinet_domain::asset::{
 use cabinet_domain::asset_import_operation::{
     AssetImportEvent, AssetImportOperation, AssetImportOperationId,
 };
+use cabinet_domain::asset_search_projection_work::{
+    AssetMetadataDigest, AssetSearchProjectionWork,
+};
 use cabinet_domain::document::DocumentId;
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_association_catalog::{
@@ -16,11 +19,16 @@ use cabinet_ports::asset_import_operation_repository::{
 use cabinet_ports::asset_import_source::{AssetImportSource, AssetImportSourceError};
 use cabinet_ports::asset_metadata_catalog::{AssetMetadataCatalog, AssetMetadataCatalogError};
 use cabinet_ports::asset_object_publisher::{AssetObjectPublishError, AssetObjectPublisher};
+use cabinet_ports::asset_search_projection_recovery::AssetSearchProjectionRecoveryRepository;
+use cabinet_ports::asset_search_projection_work::{
+    AssetSearchProjectionEnqueueOutcome, AssetSearchProjectionWorkRepository,
+};
 use cabinet_ports::asset_staging::{AssetStagingError, AssetStagingWriter, StagedAsset};
 use cabinet_ports::document_existence::{DocumentExistenceError, DocumentExistenceReader};
 use cabinet_ports::imported_asset_document_link::{
     ImportedAssetDocumentLinkError, ImportedAssetDocumentLinkPort,
 };
+use sha2::{Digest, Sha256};
 
 pub struct StageAssetImportInput {
     workspace_id: WorkspaceId,
@@ -132,6 +140,7 @@ impl StageAssetImportError {
     }
 }
 
+#[derive(Clone)]
 pub struct ImportAssetInput {
     workspace_id: WorkspaceId,
     document_id: DocumentId,
@@ -376,6 +385,128 @@ impl ImportAssetUsecase {
             operation_id: input.operation_id,
         })
     }
+}
+
+/// Post-commit search handoff for imports. A queue failure never rolls back canonical asset data.
+pub struct ImportAssetWithSearchProjectionUsecase;
+
+impl ImportAssetWithSearchProjectionUsecase {
+    pub const fn new() -> Self {
+        Self
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute<D, S, W, P, M, A, R, L, Q, H>(
+        &self,
+        input: ImportAssetInput,
+        documents: &D,
+        source: &S,
+        writer: &mut W,
+        publisher: &mut P,
+        metadata: &mut M,
+        associations: &mut A,
+        operations: &mut R,
+        logger: &mut L,
+        projection_work: &mut Q,
+        recovery: &mut H,
+    ) -> Result<ImportAssetWithSearchProjectionOutput, ImportAssetError>
+    where
+        D: DocumentExistenceReader,
+        S: AssetImportSource,
+        W: AssetStagingWriter,
+        P: AssetObjectPublisher,
+        M: AssetMetadataCatalog,
+        A: ImportedAssetDocumentLinkPort,
+        R: AssetImportOperationRepository,
+        L: ImportAssetProductLogger,
+        Q: AssetSearchProjectionWorkRepository,
+        H: AssetSearchProjectionRecoveryRepository,
+    {
+        let workspace = input.workspace_id.clone();
+        let output = ImportAssetUsecase::new().execute(
+            input,
+            documents,
+            source,
+            writer,
+            publisher,
+            metadata,
+            associations,
+            operations,
+            logger,
+        )?;
+        let handoff = metadata
+            .get(&workspace, output.asset_id())
+            .ok()
+            .flatten()
+            .and_then(|record| {
+                asset_metadata_digest(&record)
+                    .ok()
+                    .map(|digest| (record, digest))
+            })
+            .map_or(
+                AssetSearchProjectionHandoff::RecoveryRequired,
+                |(record, digest)| {
+                    let work = AssetSearchProjectionWork::upsert(
+                        workspace,
+                        record.metadata().id().clone(),
+                        digest,
+                    );
+                    match projection_work.enqueue(work.clone()) {
+                        Ok(AssetSearchProjectionEnqueueOutcome::Enqueued) => {
+                            AssetSearchProjectionHandoff::Enqueued
+                        }
+                        Ok(AssetSearchProjectionEnqueueOutcome::AlreadyExists) => {
+                            AssetSearchProjectionHandoff::AlreadyExists
+                        }
+                        Err(_) => {
+                            let _ = recovery.record(cabinet_domain::asset_search_projection_work::AssetSearchProjectionRecovery::pending(work));
+                            AssetSearchProjectionHandoff::RecoveryRequired
+                        }
+                    }
+                },
+            );
+        Ok(ImportAssetWithSearchProjectionOutput { output, handoff })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetSearchProjectionHandoff {
+    Enqueued,
+    AlreadyExists,
+    RecoveryRequired,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportAssetWithSearchProjectionOutput {
+    output: ImportAssetOutput,
+    handoff: AssetSearchProjectionHandoff,
+}
+
+impl ImportAssetWithSearchProjectionOutput {
+    pub fn output(&self) -> &ImportAssetOutput {
+        &self.output
+    }
+
+    pub const fn handoff(&self) -> AssetSearchProjectionHandoff {
+        self.handoff
+    }
+}
+
+fn asset_metadata_digest(record: &AssetCatalogRecord) -> Result<AssetMetadataDigest, ()> {
+    let metadata = record.metadata();
+    let mut hasher = Sha256::new();
+    hasher.update(metadata.id().as_str().as_bytes());
+    hasher.update([0]);
+    hasher.update(metadata.file_name().as_str().as_bytes());
+    hasher.update([0]);
+    hasher.update(metadata.media_type().as_str().as_bytes());
+    hasher.update(metadata.byte_size().to_le_bytes());
+    let digest = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    AssetMetadataDigest::from_sha256_hex(&digest).map_err(|_| ())
 }
 
 fn advance<R: AssetImportOperationRepository>(

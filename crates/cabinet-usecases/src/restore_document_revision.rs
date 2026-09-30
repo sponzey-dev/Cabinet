@@ -66,12 +66,20 @@ impl RestoreDocumentRevisionInput {
         &self.workspace_id
     }
 
+    pub fn operation_id(&self) -> &str {
+        &self.operation_id
+    }
+
     pub fn document_id(&self) -> &str {
         &self.document_id
     }
 
     pub fn target_version_id(&self) -> &str {
         &self.target_version_id
+    }
+
+    pub fn expected_current_version_id(&self) -> &str {
+        &self.expected_current_version_id
     }
 }
 
@@ -294,6 +302,16 @@ fn replay_existing(
     match existing.state() {
         DocumentOperationJournalState::Claimed => {
             Err(RestoreDocumentRevisionError::RecoveryRequired)
+        }
+        DocumentOperationJournalState::RecoveryRequired => {
+            let result = existing
+                .result()
+                .ok_or(RestoreDocumentRevisionError::JournalUnavailable)?;
+            Ok(RestoreDocumentRevisionOutput {
+                kind: CommitDocumentRevisionOutcomeKind::Resuming,
+                version_id: result.version_id().clone(),
+                revision_number: result.revision_number(),
+            })
         }
         DocumentOperationJournalState::Committed => {
             let result = existing

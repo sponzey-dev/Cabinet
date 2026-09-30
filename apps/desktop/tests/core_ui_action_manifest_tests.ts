@@ -6,7 +6,7 @@ import React from "react";
 import { CORE_UI_ACTION_MANIFEST } from "../src/core_ui_action_manifest.ts";
 import { collectReactUiActions, validateUiActionContracts } from "../src/ui_action_contract.ts";
 
-test("core action manifest has unique complete contracts and explicit hidden future controls", () => {
+test("core action manifest has unique complete contracts and explicit deferred controls", () => {
   const ids = CORE_UI_ACTION_MANIFEST.map((entry) => entry.actionId);
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(ids.length >= 35);
@@ -16,7 +16,16 @@ test("core action manifest has unique complete contracts and explicit hidden fut
     assert.match(entry.interactionTest, /tests\//);
     assert.notEqual((entry.availability as string), "disabled_pending");
   }
-  for (const id of ["open-settings", "toggle-theme", "open-ai"]) {
+  const settings = CORE_UI_ACTION_MANIFEST.find((candidate) => candidate.actionId === "open-settings");
+  assert.equal(settings?.availability, "connected");
+  assert.equal(settings?.boundary, "route");
+  assert.equal(settings?.surface, "shell/local-rest-settings");
+  assert.equal(CORE_UI_ACTION_MANIFEST.find((entry) => entry.actionId === "enable-local-rest")?.boundary, "native_command");
+  assert.equal(CORE_UI_ACTION_MANIFEST.find((entry) => entry.actionId === "rotate-local-rest-token")?.durability, "readback");
+  assert.equal(CORE_UI_ACTION_MANIFEST.find((entry) => entry.actionId === "disable-local-rest")?.durability, "readback");
+  assert.equal(CORE_UI_ACTION_MANIFEST.find((entry) => entry.actionId === "clear-local-rest-token")?.boundary, "view_state");
+  assert.equal(CORE_UI_ACTION_MANIFEST.find((entry) => entry.actionId === "copy-local-rest-token")?.boundary, "browser_write");
+  for (const id of ["toggle-theme", "open-ai"]) {
     const entry = CORE_UI_ACTION_MANIFEST.find((candidate) => candidate.actionId === id);
     assert.equal(entry?.availability, "hidden_out_of_scope");
     assert.match(entry?.hiddenReasonKey ?? "", /^[A-Z0-9_]+$/);

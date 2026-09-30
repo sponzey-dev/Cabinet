@@ -1,4 +1,6 @@
-use cabinet_domain::document_revision::{DocumentOperationId, DocumentOperationIdentity};
+use cabinet_domain::document_revision::{
+    DocumentMutationKind, DocumentOperationId, DocumentOperationIdentity,
+};
 use cabinet_domain::version::{DocumentRevisionNumber, VersionId};
 
 use crate::version_store::VersionRecord;
@@ -86,9 +88,11 @@ impl DocumentRevisionCommitError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Durable operation outcome; a published version may still require current-projection recovery.
 pub enum DocumentOperationJournalState {
     Claimed,
     Committed,
+    RecoveryRequired,
     Failed,
 }
 
@@ -108,18 +112,25 @@ impl DocumentOperationTerminalFailure {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+/// Preserves one immutable operation identity with exactly one legal lifecycle outcome.
 pub struct DocumentOperationJournalRecord {
     identity: DocumentOperationIdentity,
-    result: Option<DocumentRevisionCommitResult>,
-    failure: Option<DocumentOperationTerminalFailure>,
+    outcome: DocumentOperationJournalOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum DocumentOperationJournalOutcome {
+    Claimed,
+    Committed(DocumentRevisionCommitResult),
+    RecoveryRequired(DocumentRevisionCommitResult),
+    Failed(DocumentOperationTerminalFailure),
 }
 
 impl DocumentOperationJournalRecord {
     pub const fn claimed(identity: DocumentOperationIdentity) -> Self {
         Self {
             identity,
-            result: None,
-            failure: None,
+            outcome: DocumentOperationJournalOutcome::Claimed,
         }
     }
 
@@ -127,10 +138,10 @@ impl DocumentOperationJournalRecord {
         mut self,
         result: DocumentRevisionCommitResult,
     ) -> Result<Self, DocumentOperationJournalError> {
-        if self.result.is_some() || self.failure.is_some() {
+        if !matches!(&self.outcome, DocumentOperationJournalOutcome::Claimed) {
             return Err(DocumentOperationJournalError::AlreadyCompleted);
         }
-        self.result = Some(result);
+        self.outcome = DocumentOperationJournalOutcome::Committed(result);
         Ok(self)
     }
 
@@ -138,10 +149,59 @@ impl DocumentOperationJournalRecord {
         mut self,
         failure: DocumentOperationTerminalFailure,
     ) -> Result<Self, DocumentOperationJournalError> {
-        if self.result.is_some() || self.failure.is_some() {
+        if !matches!(&self.outcome, DocumentOperationJournalOutcome::Claimed) {
             return Err(DocumentOperationJournalError::AlreadyCompleted);
         }
-        self.failure = Some(failure);
+        self.outcome = DocumentOperationJournalOutcome::Failed(failure);
+        Ok(self)
+    }
+
+    /// Records a published restore version as nonterminal before current projections are applied.
+    /// A crash after this write can recover the exact version without reporting success.
+    pub fn record_recovery_required(
+        mut self,
+        result: DocumentRevisionCommitResult,
+    ) -> Result<Self, DocumentOperationJournalError> {
+        if self.identity.kind() != DocumentMutationKind::Restore {
+            return Err(DocumentOperationJournalError::IdentityConflict);
+        }
+        if !matches!(&self.outcome, DocumentOperationJournalOutcome::Claimed) {
+            return Err(DocumentOperationJournalError::AlreadyCompleted);
+        }
+        self.outcome = DocumentOperationJournalOutcome::RecoveryRequired(result);
+        Ok(self)
+    }
+
+    /// Retains the committed version identity while withholding terminal success until restore projections converge.
+    pub fn require_recovery(mut self) -> Result<Self, DocumentOperationJournalError> {
+        if self.identity.kind() != DocumentMutationKind::Restore {
+            return Err(DocumentOperationJournalError::IdentityConflict);
+        }
+        self.outcome = match self.outcome {
+            DocumentOperationJournalOutcome::Committed(result)
+            | DocumentOperationJournalOutcome::RecoveryRequired(result) => {
+                DocumentOperationJournalOutcome::RecoveryRequired(result)
+            }
+            DocumentOperationJournalOutcome::Claimed
+            | DocumentOperationJournalOutcome::Failed(_) => {
+                return Err(DocumentOperationJournalError::NotClaimed);
+            }
+        };
+        Ok(self)
+    }
+
+    /// Closes a previously incomplete restore attempt only after durable current readback succeeds.
+    pub fn finish_recovery(mut self) -> Result<Self, DocumentOperationJournalError> {
+        self.outcome = match self.outcome {
+            DocumentOperationJournalOutcome::RecoveryRequired(result) => {
+                DocumentOperationJournalOutcome::Committed(result)
+            }
+            DocumentOperationJournalOutcome::Claimed
+            | DocumentOperationJournalOutcome::Committed(_)
+            | DocumentOperationJournalOutcome::Failed(_) => {
+                return Err(DocumentOperationJournalError::AlreadyCompleted);
+            }
+        };
         Ok(self)
     }
 
@@ -150,21 +210,34 @@ impl DocumentOperationJournalRecord {
     }
 
     pub const fn state(&self) -> DocumentOperationJournalState {
-        if self.result.is_some() {
-            DocumentOperationJournalState::Committed
-        } else if self.failure.is_some() {
-            DocumentOperationJournalState::Failed
-        } else {
-            DocumentOperationJournalState::Claimed
+        match &self.outcome {
+            DocumentOperationJournalOutcome::Claimed => DocumentOperationJournalState::Claimed,
+            DocumentOperationJournalOutcome::Committed(_) => {
+                DocumentOperationJournalState::Committed
+            }
+            DocumentOperationJournalOutcome::RecoveryRequired(_) => {
+                DocumentOperationJournalState::RecoveryRequired
+            }
+            DocumentOperationJournalOutcome::Failed(_) => DocumentOperationJournalState::Failed,
         }
     }
 
     pub const fn result(&self) -> Option<&DocumentRevisionCommitResult> {
-        self.result.as_ref()
+        match &self.outcome {
+            DocumentOperationJournalOutcome::Committed(result)
+            | DocumentOperationJournalOutcome::RecoveryRequired(result) => Some(result),
+            DocumentOperationJournalOutcome::Claimed
+            | DocumentOperationJournalOutcome::Failed(_) => None,
+        }
     }
 
     pub const fn failure(&self) -> Option<DocumentOperationTerminalFailure> {
-        self.failure
+        match &self.outcome {
+            DocumentOperationJournalOutcome::Failed(failure) => Some(*failure),
+            DocumentOperationJournalOutcome::Claimed
+            | DocumentOperationJournalOutcome::Committed(_)
+            | DocumentOperationJournalOutcome::RecoveryRequired(_) => None,
+        }
     }
 }
 

@@ -16,8 +16,15 @@ const routes: readonly WorkspaceShellRouteKind[] = ["Home", "Search", "Document"
 
 test("Search is a global tool route and never a primary navigation route", () => {
   assert.deepEqual(WORKSPACE_SHELL_PRIMARY_ROUTES, ["Home", "Document", "Graph", "Canvas", "Assets", "Backup"]);
-  assert.deepEqual(WORKSPACE_SHELL_GLOBAL_TOOL_ROUTES, ["Search"]);
+  assert.deepEqual(WORKSPACE_SHELL_GLOBAL_TOOL_ROUTES, ["Search", "Settings"]);
   assert.equal(WORKSPACE_SHELL_PRIMARY_ROUTES.includes("Search" as never), false);
+});
+
+test("Settings is a global personal-local tool route, not a primary workspace section", () => {
+  const model = createWorkspaceShellModel({ route: "Settings", availableActions: routes, messages: KO_KR_MESSAGES });
+  assert.equal(model.pageTitle, "설정");
+  assert.equal(model.pageContext, "이 기기의 로컬 연결");
+  assert.equal(model.navigation.some((item) => item.route === "Settings"), false);
 });
 
 test("every route uses one Korean navigation order and exactly one active item", () => {

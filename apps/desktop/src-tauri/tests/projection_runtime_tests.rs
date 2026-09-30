@@ -1,20 +1,25 @@
 use cabinet_adapters::durable_local_graph_projection::DurableLocalGraphProjectionStore;
 use cabinet_adapters::durable_local_link_index::DurableLocalLinkIndex;
-use cabinet_adapters::durable_local_search_index::DurableLocalSearchIndex;
 use cabinet_adapters::durable_projection_work_repository::DurableProjectionWorkRepository;
+use cabinet_adapters::durable_search_projection_generation_repository::DurableSearchProjectionGenerationRepository;
 use cabinet_desktop_shell::{
     DesktopDocumentAuthoringRequestDto, DesktopDocumentAuthoringRuntime,
     DesktopGlobalKnowledgeGraphRequestDto, DesktopGlobalKnowledgeGraphRuntime,
     DesktopKnowledgeGraphRuntime, DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto,
-    DesktopProjectionRuntime,
+    DesktopProjectionRuntime, DesktopSearchProjectionRecoveryRunner,
 };
-use cabinet_domain::document::{DocumentBodyPolicy, DocumentId};
+use cabinet_domain::document::DocumentId;
 use cabinet_domain::graph::GraphEdgeKind;
 use cabinet_domain::workspace::WorkspaceId;
+use cabinet_platform::fts5_search_index::Fts5SearchIndex;
 use cabinet_ports::graph_projection::GraphProjectionStore;
 use cabinet_ports::link_index::LinkIndex;
 use cabinet_ports::projection_work::ProjectionWorkRepository;
+use cabinet_ports::projection_work_clock::{ProjectionWorkClock, ProjectionWorkClockError};
 use cabinet_ports::search_index::{SearchIndex, SearchQuery};
+use cabinet_ports::search_projection_generation::SearchProjectionGeneration;
+use cabinet_ports::search_projection_generation_repository::SearchProjectionGenerationRepository;
+use cabinet_ports::search_projection_recovery::SearchProjectionRecoveryRunner;
 use cabinet_usecases::document::DocumentChangeEvent;
 use cabinet_usecases::projection_work::EnqueueProjectionWorkUsecase;
 use std::{
@@ -22,6 +27,14 @@ use std::{
     path::PathBuf,
     time::{SystemTime, UNIX_EPOCH},
 };
+
+struct FixedProjectionWorkClock;
+
+impl ProjectionWorkClock for FixedProjectionWorkClock {
+    fn now_epoch_ms(&self) -> Result<u64, ProjectionWorkClockError> {
+        Ok(1_723_960_000_123)
+    }
+}
 
 #[test]
 fn projection_runtime_materializes_search_links_and_graph_across_restart() {
@@ -86,8 +99,7 @@ fn projection_runtime_materializes_search_links_and_graph_across_restart() {
 
     let workspace = WorkspaceId::new("workspace-1").unwrap();
     let source = DocumentId::new("source").unwrap();
-    let search =
-        DurableLocalSearchIndex::new(temp.path.clone(), DocumentBodyPolicy::new(4096).unwrap());
+    let search = Fts5SearchIndex::open(&temp.path.join("search-projection.sqlite")).unwrap();
     let page = search
         .search(&workspace, SearchQuery::new("needle", 10).unwrap())
         .unwrap();
@@ -118,6 +130,109 @@ fn projection_runtime_materializes_search_links_and_graph_across_restart() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn desktop_recovery_runner_reconciles_and_verifies_every_current_document() {
+    let temp = Temp::new("recovery-runner");
+    let authoring = DesktopDocumentAuthoringRuntime::new(temp.path.clone(), 4096).unwrap();
+    assert!(
+        authoring
+            .execute(create("first", "first.md", "# First\nbody", "v1"))
+            .ok
+    );
+    assert!(
+        authoring
+            .execute(create("second", "second.md", "# Second\nbody", "v2"))
+            .ok
+    );
+    drop(authoring);
+
+    let runtime = DesktopProjectionRuntime::new(temp.path.clone(), 4096, 20, 3).unwrap();
+    let mut runner =
+        DesktopSearchProjectionRecoveryRunner::new(&runtime, temp.path.clone(), 20).unwrap();
+    runner
+        .reconcile_workspace(&WorkspaceId::new("workspace-1").unwrap())
+        .unwrap();
+    runner.verify_rebuilt_projection().unwrap();
+    for document in ["first", "second"] {
+        assert_eq!(
+            runtime
+                .get_freshness("workspace-1", document)
+                .state
+                .as_deref(),
+            Some("ready")
+        );
+    }
+}
+
+#[test]
+fn desktop_projection_runtime_fails_closed_when_selected_fts5_file_is_corrupt() {
+    let temp = Temp::new("selected-search-corruption");
+    fs::write(
+        temp.path.join("search-projection.sqlite"),
+        b"private corrupt selected search bytes",
+    )
+    .unwrap();
+
+    let error = match DesktopProjectionRuntime::new(temp.path.clone(), 4096, 20, 3) {
+        Ok(_) => panic!("corrupt selected FTS5 file must not start a projection runtime"),
+        Err(error) => error,
+    };
+    assert_eq!(error, "PROJECTION_SEARCH_INDEX_UNAVAILABLE");
+}
+
+#[test]
+fn desktop_startup_recovery_rebuilds_corrupt_selected_index_before_runtime_is_available() {
+    let temp = Temp::new("selected-search-startup-recovery");
+    let authoring = DesktopDocumentAuthoringRuntime::new(temp.path.clone(), 4096).unwrap();
+    assert!(
+        authoring
+            .execute(create("source", "source.md", "# Source\nneedle", "v1"))
+            .ok
+    );
+    drop(authoring);
+    fs::write(
+        temp.path.join("search-projection.sqlite"),
+        b"corrupt selected search bytes",
+    )
+    .unwrap();
+
+    let runtime = DesktopProjectionRuntime::open_or_recover(temp.path.clone(), 4096, 20, 3)
+        .expect("verified recovery");
+    assert_eq!(
+        runtime
+            .get_freshness("workspace-1", "source")
+            .state
+            .as_deref(),
+        Some("ready")
+    );
+    let workspace = WorkspaceId::new("workspace-1").unwrap();
+    let page = Fts5SearchIndex::open(&temp.path.join("search-projection.sqlite"))
+        .unwrap()
+        .search(&workspace, SearchQuery::new("needle", 10).unwrap())
+        .unwrap();
+    assert_eq!(page.results().len(), 1);
+}
+
+#[test]
+fn recovery_required_state_cannot_be_bypassed_by_a_later_openable_empty_index() {
+    let temp = Temp::new("selected-search-recovery-required-restart");
+    Fts5SearchIndex::open(&temp.path.join("search-projection.sqlite")).unwrap();
+    let mut generations = DurableSearchProjectionGenerationRepository::new(temp.path.clone());
+    generations
+        .create(SearchProjectionGeneration::RecoveryRequired {
+            active: None,
+            failed_shadow: "failed-shadow".into(),
+        })
+        .unwrap();
+    fs::create_dir_all(temp.path.join("authoring-current/~")).unwrap();
+
+    let error = match DesktopProjectionRuntime::open_or_recover(temp.path.clone(), 4096, 20, 3) {
+        Ok(_) => panic!("recovery-required state must not expose empty index"),
+        Err(error) => error,
+    };
+    assert_eq!(error, "PROJECTION_SEARCH_RECOVERY_REQUIRED");
 }
 
 #[test]
@@ -335,6 +450,7 @@ fn deleted_work_removes_all_document_projections_across_restart() {
                 document_id: "source".to_string(),
                 version_id: "sv1".to_string(),
             },
+            &FixedProjectionWorkClock,
             &mut work,
         )
         .unwrap();
@@ -349,8 +465,7 @@ fn deleted_work_removes_all_document_projections_across_restart() {
 
     let workspace = WorkspaceId::new("workspace-1").unwrap();
     let source = DocumentId::new("source").unwrap();
-    let search =
-        DurableLocalSearchIndex::new(temp.path.clone(), DocumentBodyPolicy::new(4096).unwrap());
+    let search = Fts5SearchIndex::open(&temp.path.join("search-projection.sqlite")).unwrap();
     assert!(
         search
             .search(&workspace, SearchQuery::new("needle", 10).unwrap())

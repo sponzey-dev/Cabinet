@@ -13,7 +13,11 @@ import {
   packagedUnnamedControlDiagnostic,
   type PackagedAccessibilityDocument,
 } from "./packaged_accessibility_measurement_port.ts";
-import { collectPackagedVisualReceipts, type PackagedVisualCollectionPort } from "./packaged_visual_evidence_collector.ts";
+import {
+  collectPackagedVisualReceipts,
+  PackagedVisualCollectionError,
+  type PackagedVisualCollectionPort,
+} from "./packaged_visual_evidence_collector.ts";
 import type { RendererVisualMeasurement, ViewportVisualMeasurement, VisualEvidencePolicy, VisualRect, VisualRoute, VisualViewport } from "./viewport_visual_evidence_contract.ts";
 import {
   runPackagedTopologyScaleSmoke,
@@ -142,6 +146,22 @@ interface KeyboardActivatable {
 }
 
 type KeyboardEventFactory = (key: string, options: KeyboardEventInit) => Event;
+type AssetPreviewSmokeFailureStage =
+  | "assetPreviewViewport"
+  | "assetPreviewImageLoad"
+  | "assetPreviewGeometryInvalid"
+  | "assetPreviewViewportWidthMismatch"
+  | "assetPreviewViewportHeightMismatch"
+  | "assetPreviewInspectorContentOverflow"
+  | "assetPreviewNotVisible"
+  | "assetPreviewFrameHorizontalOverflow"
+  | "assetPreviewFrameVerticalOverflow"
+  | "assetPreviewImageOverflow"
+  | "assetPreviewActionOverflow"
+  | "assetPreviewImageNotReady"
+  | "assetPreviewImageFit"
+  | "assetPreviewHeadingOverlap"
+  | "assetPreviewRefreshActionMiss";
 
 interface SmokeOptions {
   readonly invoke: TauriInvoke;
@@ -173,6 +193,9 @@ export function packagedRestoreConvergenceSurfaces(): readonly ("Home" | "Docume
 export const PACKAGED_UI_SMOKE_DOCUMENT_TITLE = "Packaged Workflow";
 export const PACKAGED_UI_SMOKE_TARGET_TITLE = "Packaged Target";
 export const PACKAGED_UI_SMOKE_CANVAS_TEXT = "패키지 캔버스 메모 내구성 검증";
+export const PACKAGED_QUICK_CAPTURE_SMOKE_TITLE = "Packaged quick capture smoke";
+export const PACKAGED_QUICK_CAPTURE_SMOKE_MARKDOWN = "# Packaged quick capture smoke\n\nDurable packaged flow marker.";
+export const PACKAGED_QUICK_CAPTURE_SMOKE_MARKER = "Durable packaged flow marker.";
 const PACKAGED_UI_MARKER_TIMEOUT_MS = 15_000;
 const PACKAGED_VISUAL_POLICY: VisualEvidencePolicy = Object.freeze({
   routes: Object.freeze(["Home", "Document", "Graph", "Canvas", "Assets", "Backup"]),
@@ -230,13 +253,14 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
   const warmups = options.warmupCount ?? 30;
   const sampleCount = options.sampleCount ?? 200;
   let state: PackagedUiSmokeStateValue = PackagedUiSmokeState.Booting;
-  let failureStage: "home" | "documentCreate" | "documentEdit" | "documentSave" | "documentReopen" | "graphTargetSave" | "graphSourceSave" | "graphProjection" | "graphLocalEdge" | "graphGlobalEdge" | "graphSafeLabels" | "documentHistoryTab" | "documentHistoryLoad" | "documentHistoryReadback" | "documentDiff" | "documentRestorePreviewAction" | "documentRestorePreviewReadback" | "documentRestoreReview" | "documentRestoreCancel" | "documentRestoreConfirm" | "documentRestoreReadback" | "documentAttachmentTab" | "documentAttachmentOpen" | "documentAttachmentUnlinkRequest" | "documentAttachmentUnlinkCancel" | "graphOpen" | "graphScopeGlobal" | "graphScopeLocal" | "graphDepth" | "graphDirection" | "graphUnresolved" | "graphAssets" | "graphZoomIn" | "graphZoomOut" | "graphFitView" | "graphNode" | "graphDocumentRoute" | "graphAttachmentOpen" | "graphAttachmentLocalEdge" | "graphAttachmentLocalFilter" | "graphAttachmentLocalNode" | "graphAttachmentLocalIdentity" | "graphAttachmentLocalLabel" | "graphAttachmentGlobalEdge" | "graphAttachmentRoute" | "canvas" | "canvasOpen" | "canvasCreate" | "canvasNote" | "canvasTextEdit" | "canvasPan" | "canvasZoom" | "canvasArrange" | "canvasDocument" | "canvasEdge" | "canvasDrag" | "canvasResize" | "canvasReopen" | "canvasRename" | "canvasArchive" | "canvasArchiveReopen" | "canvasRecovery" | "canvasRecoveryOpen" | "canvasRecoveryDetect" | "canvasRecoveryApply" | "assets" | "assetOpen" | "assetImport" | "assetImportReadback" | "assetImportOperation" | "assetImportScope" | "assetImportPresentation" | "assetDetail" | "assetPreview" | "assetUnlink" | "assetLibrary" | "assetDetachedDetail" | "assetRelink" | "assetFilters" | "assetFilterAll" | "assetFilterImage" | "assetFilterPdf" | "assetFilterDocument" | "assetFilterOther" | "canvasAsset" | "canvasAssetRoute" | "assetDocumentRoute" | "backupOpen" | "backupCreate" | "restorePreview" | "restoreConfirm" | "restoreReopen" | "restoreHome" | "restoreDocument" | "restoreSearch" | "restoreGraph" | "restoreCanvas" | "restoreAssets" | "visualEvidence" | "measurement" = "home";
+  let failureStage: "home" | "quickCaptureInboxInitialEmpty" | "quickCaptureWindowOpen" | "quickCaptureHandoff" | "quickCaptureInboxPending" | "quickCaptureInboxComplete" | "quickCaptureInboxReadback" | "documentCreate" | "documentCreateAction" | "documentCreateFocus" | "documentCreateReadback" | "documentEdit" | "documentSave" | "documentReopen" | "graphTargetSave" | "graphSourceSave" | "graphProjection" | "graphLocalEdge" | "graphGlobalEdge" | "graphSafeLabels" | "documentHistoryTab" | "documentHistoryLoad" | "documentHistoryReadback" | "documentDiff" | "documentRestorePreviewAction" | "documentRestorePreviewReadback" | "documentRestoreReview" | "documentRestoreCancel" | "documentRestoreConfirm" | "documentRestoreReadback" | "documentAttachmentTab" | "documentAttachmentOpen" | "documentAttachmentExternalOpen" | "documentAttachmentUnlinkRequest" | "documentAttachmentUnlinkCancel" | "graphOpen" | "graphScopeGlobal" | "graphScopeLocal" | "graphDepth" | "graphDirection" | "graphUnresolved" | "graphAssets" | "graphZoomIn" | "graphZoomOut" | "graphFitView" | "graphNode" | "graphDocumentRoute" | "graphAttachmentOpen" | "graphAttachmentLocalEdge" | "graphAttachmentLocalFilter" | "graphAttachmentLocalNode" | "graphAttachmentLocalIdentity" | "graphAttachmentLocalLabel" | "graphAttachmentGlobalEdge" | "graphAttachmentRoute" | "canvas" | "canvasOpen" | "canvasCreate" | "canvasNoteAction" | "canvasNoteRevision" | "canvasNoteReadback" | "canvasTextEdit" | "canvasPan" | "canvasZoom" | "canvasArrange" | "canvasDocument" | "canvasEdge" | "canvasDrag" | "canvasResize" | "canvasReopen" | "canvasRename" | "canvasArchive" | "canvasArchiveReopen" | "canvasRecovery" | "canvasRecoveryOpen" | "canvasRecoveryDetect" | "canvasRecoveryApply" | "assets" | "assetOpen" | "assetImport" | "assetImportReadback" | "assetImportOperation" | "assetImportScope" | "assetImportPresentation" | "assetDetail" | "assetPreview" | AssetPreviewSmokeFailureStage | "assetUnlink" | "assetLibrary" | "assetDetachedDetail" | "assetRelink" | "assetFilters" | "assetFilterAll" | "assetFilterImage" | "assetFilterPdf" | "assetFilterDocument" | "assetFilterOther" | "canvasAsset" | "canvasAssetRoute" | "assetDocumentRoute" | "backupOpen" | "backupCreate" | "restorePreview" | "restoreConfirm" | "restoreReopen" | "restoreHome" | "restoreDocument" | "restoreSearch" | "restoreGraph" | "restoreCanvas" | "restoreAssets" | "visualEvidence" | "measurement" = "home";
   const ready = { home: false, graph: false, canvas: false, assets: false };
   const generations = { graph: -1, canvas: -1, assets: -1 };
   let actionCount = 0;
   let durableReadbackCount = 0;
   let documentVersionWorkflowVerified = false;
   let documentAttachmentWorkflowVerified = false;
+  let quickCaptureInboxWorkflowVerified = false;
   let attachmentImportCompleted = false;
   let attachmentCurrentReadbackVerified = false;
   let attachmentDocumentReadbackVerified = false;
@@ -294,7 +318,7 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
     state = transitionPackagedUiSmoke(state, "canvas_mutations_verified");
 
     failureStage = "assets";
-    const assetResult = await runAssetActionWorkflow(options.document, generations, documentResult.documentId, delay, timeout, (stage) => {
+    const assetResult = await runAssetActionWorkflow(options.invoke, options.document, generations, documentResult.documentId, delay, timeout, (stage) => {
       failureStage = stage;
     });
     actionCount += assetResult.actionCount;
@@ -395,11 +419,18 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
     await navigateHome(options.document, delay, timeout);
     actionCount += 1;
 
+    const quickCaptureInboxResult = await runQuickCaptureInboxWorkflow(options, delay, timeout, (stage) => {
+      failureStage = stage;
+    });
+    actionCount += quickCaptureInboxResult.actionCount;
+    durableReadbackCount += quickCaptureInboxResult.durableReadbackCount;
+    quickCaptureInboxWorkflowVerified = true;
+
     for (const surface of ["graph", "canvas", "assets"] as const) {
       failureStage = surface;
       await navigateAndWait(options.document, surface, generations, delay, timeout);
       if (surface === "canvas") {
-        await ensureCanvasReady(options.document, delay, timeout);
+        await ensureCanvasVisible(options.document, delay, timeout);
         generations.canvas = currentGeneration(options.document, "canvas");
       }
       ready[surface] = true;
@@ -434,6 +465,7 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
         assetsReady: ready.assets,
         documentVersionWorkflowVerified,
         documentAttachmentWorkflowVerified,
+        quickCaptureInboxWorkflowVerified,
         attachmentImportCompleted,
         attachmentCurrentReadbackVerified,
         attachmentDocumentReadbackVerified,
@@ -494,6 +526,7 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
         assetsReady: ready.assets,
         documentVersionWorkflowVerified,
         documentAttachmentWorkflowVerified,
+        quickCaptureInboxWorkflowVerified,
         attachmentImportCompleted,
         attachmentCurrentReadbackVerified,
         attachmentDocumentReadbackVerified,
@@ -545,6 +578,86 @@ async function runPackagedVisualSmoke(options: SmokeOptions): Promise<PackagedUi
     await options.invoke("complete_packaged_ui_visual_smoke").catch(() => undefined);
     return PackagedUiSmokeState.Failed;
   }
+}
+
+export async function runPackagedQuickCaptureWindowSmoke(
+  options: SmokeOptions,
+): Promise<PackagedUiSmokeStateValue> {
+  const mode = await options.invoke("get_packaged_ui_smoke_mode");
+  if (!isEnabledMode(mode) || (mode.stage !== "initial" && mode.stage !== "upgradeVerification")) {
+    return PackagedUiSmokeState.Disabled;
+  }
+  const delay = options.delay ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
+  const timeout = options.markerTimeoutMs ?? PACKAGED_UI_MARKER_TIMEOUT_MS;
+  try {
+    await waitForSelector(options.document, "#quick-capture-text", delay, timeout);
+    const editor = options.document.querySelector("#quick-capture-text");
+    if (!(editor instanceof HTMLTextAreaElement) || editor.disabled) {
+      throw new Error("PACKAGED_UI_QUICK_CAPTURE_EDITOR_MISSING");
+    }
+    replaceTextAreaValue(editor, PACKAGED_QUICK_CAPTURE_SMOKE_MARKDOWN);
+    await delay(100);
+    editor.dispatchEvent(new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: "Enter",
+      metaKey: true,
+    }));
+    await waitUntil(options.document, () =>
+      options.document.querySelector('[role="status"]')?.textContent?.trim() === "저장했습니다."
+        && options.document.querySelector(".quick-capture-open") !== null,
+    delay, timeout);
+    click(options.document, ".quick-capture-open");
+    return PackagedUiSmokeState.Passed;
+  } catch {
+    return PackagedUiSmokeState.Failed;
+  }
+}
+
+async function runQuickCaptureInboxWorkflow(
+  options: SmokeOptions,
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+  setFailureStage: (stage: "quickCaptureInboxInitialEmpty" | "quickCaptureWindowOpen" | "quickCaptureHandoff" | "quickCaptureInboxPending" | "quickCaptureInboxComplete" | "quickCaptureInboxReadback") => void,
+): Promise<{ readonly actionCount: number; readonly durableReadbackCount: number }> {
+  setFailureStage("quickCaptureInboxInitialEmpty");
+  await waitForInboxEmpty(options.document, delay, timeout);
+  setFailureStage("quickCaptureWindowOpen");
+  await options.invoke("start_packaged_ui_quick_capture_smoke");
+  setFailureStage("quickCaptureHandoff");
+  await waitUntil(options.document, () => {
+    const route = options.document.querySelector("[data-shell-route]")?.getAttribute("data-shell-route");
+    const title = options.document.querySelector(".authoring-title-display")?.textContent?.trim();
+    const editorText = options.document.querySelector('[data-milkdown-host="runtime-mount"]')?.textContent ?? "";
+    const authoringState = options.document.querySelector("[data-cabinet-authoring-state]")?.getAttribute("data-cabinet-authoring-state");
+    return route === "Document"
+      && title === PACKAGED_QUICK_CAPTURE_SMOKE_TITLE
+      && ["Clean", "Saved"].includes(authoringState ?? "")
+      && editorText.includes(PACKAGED_QUICK_CAPTURE_SMOKE_MARKER);
+  }, delay, timeout);
+  await navigateHome(options.document, delay, timeout);
+  setFailureStage("quickCaptureInboxPending");
+  await waitUntil(options.document, () => {
+    const firstItem = options.document.querySelector(".inbox-summary li");
+    return firstItem !== null
+      && options.document.querySelector(".inbox-summary li:nth-child(2)") === null
+      && options.document.querySelector(".inbox-summary li button")?.textContent?.trim() === "완료";
+  }, delay, timeout);
+  setFailureStage("quickCaptureInboxComplete");
+  focusAndClick(options.document, ".inbox-summary li button");
+  setFailureStage("quickCaptureInboxReadback");
+  await waitForInboxEmpty(options.document, delay, timeout);
+  return { actionCount: 5, durableReadbackCount: 3 };
+}
+
+async function waitForInboxEmpty(
+  document: SmokeDocument,
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+): Promise<void> {
+  await waitUntil(document, () =>
+    document.querySelector(".inbox-summary")?.textContent?.includes("새 Inbox 항목이 없습니다.") === true,
+  delay, timeout);
 }
 
 export function classifyPackagedVisualFailure(error: unknown): Readonly<{
@@ -629,18 +742,59 @@ export async function runPackagedUiSmokeRestart(
 ): Promise<PackagedUiSmokeStateValue> {
   const delay = options.delay ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
   const timeout = options.markerTimeoutMs ?? PACKAGED_UI_MARKER_TIMEOUT_MS;
-  let failureStage: "home" | "document" | "attachmentTab" | "attachmentList" | "attachmentListLoading" | "attachmentListEmpty" | "attachmentListFailed" | "attachmentListMissing" | "attachmentDetail" | "canvasOpen" | "canvasCatalogSelect" | "canvasTextReadback" = "home";
+  let failureStage: "home" | "quickCaptureInboxEmpty" | "quickCaptureHomeRecent" | "quickCaptureDocumentSearch" | "quickCaptureDocumentResult" | "quickCaptureDocumentReadback" | "document" | "attachmentTab" | "attachmentList" | "attachmentListLoading" | "attachmentListEmpty" | "attachmentListFailed" | "attachmentListMissing" | "attachmentDetail" | "canvasOpen" | "canvasCatalogSelect" | "canvasTextReadback" = "home";
+  let quickCaptureDocumentRestartReadbackVerified = false;
+  let inboxEmptyRestartReadbackVerified = false;
   try {
     await waitForHome(options.document, delay, timeout);
+    failureStage = "quickCaptureInboxEmpty";
+    await waitForInboxEmpty(options.document, delay, timeout);
+    inboxEmptyRestartReadbackVerified = true;
+    failureStage = "quickCaptureHomeRecent";
+    const homeRecentDocumentSelector = `[data-action="open-recent-document"][data-document-title="${PACKAGED_QUICK_CAPTURE_SMOKE_TITLE}"]`;
+    await waitForSelector(options.document, homeRecentDocumentSelector, delay, timeout);
+    const homeRecentDocumentId = options.document.querySelector(homeRecentDocumentSelector)?.getAttribute("data-document-id")?.trim() ?? "";
+    if (!homeRecentDocumentId) throw new Error("PACKAGED_UI_QUICK_CAPTURE_HOME_RECENT_MISSING");
+    failureStage = "quickCaptureDocumentSearch";
+    submitPackagedWorkspaceSearch(options.document, '[data-action="workspace-search-input"]', PACKAGED_QUICK_CAPTURE_SMOKE_TITLE);
+    await delay(packagedControlledInputSettleDelayMs());
+    failureStage = "quickCaptureDocumentResult";
+    let capturedDocumentResult: HTMLElement | undefined;
+    await waitUntil(options.document, () => {
+      if (options.document.querySelector('[data-cabinet-navigator-state="Ready"]') === null) return false;
+      capturedDocumentResult = [...options.document.querySelectorAll<HTMLElement>('[data-action="open-navigator-document"]')]
+        .find((result) => result.querySelector("strong")?.textContent?.trim() === PACKAGED_QUICK_CAPTURE_SMOKE_TITLE);
+      return capturedDocumentResult !== undefined;
+    }, delay, timeout);
+    if (!capturedDocumentResult) throw new Error("PACKAGED_UI_QUICK_CAPTURE_SEARCH_RESULT_MISSING");
+    const capturedDocumentId = capturedDocumentResult.getAttribute("data-document-id")?.trim() ?? "";
+    if (!capturedDocumentId) throw new Error("PACKAGED_UI_QUICK_CAPTURE_DOCUMENT_ID_MISSING");
+    if (capturedDocumentId !== homeRecentDocumentId) throw new Error("PACKAGED_UI_QUICK_CAPTURE_HOME_RECENT_ID_MISMATCH");
+    capturedDocumentResult.click();
+    failureStage = "quickCaptureDocumentReadback";
+    await waitForAuthoringDocument(options.document, capturedDocumentId, delay, timeout);
+    await waitUntil(options.document, () => {
+      const root = options.document.querySelector("[data-cabinet-authoring-state]");
+      const title = options.document.querySelector(".authoring-title-display")?.textContent?.trim();
+      const editorText = options.document.querySelector('[data-milkdown-host="runtime-mount"]')?.textContent ?? "";
+      return root?.getAttribute("data-document-id") === capturedDocumentId
+        && title === PACKAGED_QUICK_CAPTURE_SMOKE_TITLE
+        && ["Clean", "Saved"].includes(root?.getAttribute("data-cabinet-authoring-state") ?? "")
+        && editorText.includes(PACKAGED_QUICK_CAPTURE_SMOKE_MARKER);
+    }, delay, timeout);
+    quickCaptureDocumentRestartReadbackVerified = true;
+    await navigateHome(options.document, delay, timeout);
     failureStage = "document";
     const durableDocumentSelector = `[data-action="open-recent-document"][data-document-title="${PACKAGED_UI_SMOKE_DOCUMENT_TITLE}"]`;
     await waitForSelector(options.document, durableDocumentSelector, delay, timeout);
+    const durableDocumentId = options.document.querySelector(durableDocumentSelector)?.getAttribute("data-document-id")?.trim() ?? "";
+    if (!durableDocumentId) throw new Error("PACKAGED_UI_RESTART_DOCUMENT_ID_MISSING");
     click(options.document, durableDocumentSelector);
-    await waitUntil(options.document, () => {
-      const root = options.document.querySelector("[data-cabinet-authoring-state]");
-      return Boolean(root?.getAttribute("data-document-id"))
-        && ["Clean", "Saved"].includes(root?.getAttribute("data-cabinet-authoring-state") ?? "");
-    }, delay, timeout);
+    await waitForAuthoringDocument(options.document, durableDocumentId, delay, timeout);
+    // Route selection can first reuse the retained authoring snapshot for this document.
+    // Let the command-backed reopen settle before querying its attachment projection.
+    await delay(100);
+    await waitForAuthoringDocument(options.document, durableDocumentId, delay, timeout);
     failureStage = "attachmentTab";
     await openDocumentInspectorTab(options.document, "attachments", delay, timeout, "pointer");
     failureStage = "attachmentList";
@@ -669,6 +823,8 @@ export async function runPackagedUiSmokeRestart(
       report: {
         attachmentRestartReadbackVerified: true,
         canvasTextRestartReadbackVerified: true,
+        quickCaptureDocumentRestartReadbackVerified,
+        inboxEmptyRestartReadbackVerified,
         errorCount: 0,
         failureStage: null,
       },
@@ -690,6 +846,8 @@ export async function runPackagedUiSmokeRestart(
       report: {
         attachmentRestartReadbackVerified: false,
         canvasTextRestartReadbackVerified: false,
+        quickCaptureDocumentRestartReadbackVerified,
+        inboxEmptyRestartReadbackVerified,
         errorCount: 1,
         failureStage,
       },
@@ -703,7 +861,7 @@ async function runDocumentAttachmentWorkflow(
   documentId: string,
   delay: (milliseconds: number) => Promise<void>,
   timeout: number,
-  setFailureStage: (stage: "documentAttachmentTab" | "documentAttachmentOpen" | "documentAttachmentUnlinkRequest" | "documentAttachmentUnlinkCancel") => void,
+  setFailureStage: (stage: "documentAttachmentTab" | "documentAttachmentOpen" | "documentAttachmentExternalOpen" | "documentAttachmentUnlinkRequest" | "documentAttachmentUnlinkCancel") => void,
 ): Promise<{ readonly actionCount: number; readonly durableReadbackCount: number }> {
   setFailureStage("documentAttachmentTab");
   click(document, `[data-action="open-linked-document"][data-linked-document-id="${documentId}"]`);
@@ -714,9 +872,15 @@ async function runDocumentAttachmentWorkflow(
   await waitForAuthoringDocument(document, documentId, delay, timeout);
   await openDocumentInspectorTab(document, "attachments", delay, timeout, "pointer");
   setFailureStage("documentAttachmentOpen");
-  await waitForSelector(document, '[data-document-inspector-tab="attachments"] [data-action="select-document-asset"]', delay, timeout);
+  await waitForEnabledButton(
+    document,
+    '[data-document-inspector-tab="attachments"] [data-action="select-document-asset"]',
+    delay,
+    timeout,
+  );
   focusAndClick(document, '[data-action="select-document-asset"]');
 
+  setFailureStage("documentAttachmentExternalOpen");
   focusAndClick(document, '[data-action="open-document-asset-externally"]');
   await waitForSelector(document, '[data-document-asset-open-state="Opened"]', delay, timeout);
 
@@ -811,7 +975,7 @@ async function runDocumentWorkflow(
   document: SmokeDocument,
   delay: (milliseconds: number) => Promise<void>,
   timeout: number,
-  setFailureStage: (stage: "documentCreate" | "documentEdit" | "documentSave" | "documentReopen" | "graphTargetSave" | "graphSourceSave") => void,
+  setFailureStage: (stage: "documentCreateAction" | "documentCreateFocus" | "documentCreateReadback" | "documentEdit" | "documentSave" | "documentReopen" | "graphTargetSave" | "graphSourceSave") => void,
 ): Promise<{ readonly documentId: string; readonly targetDocumentId: string; readonly graphLinkFixtureSaved: boolean; readonly graphEvidenceState: PackagedGraphEvidenceStateValue; readonly actionCount: number; readonly durableReadbackCount: number }> {
   let graphEvidenceState: PackagedGraphEvidenceStateValue = PackagedGraphEvidenceState.TargetSaving;
   setFailureStage("graphTargetSave");
@@ -858,10 +1022,17 @@ async function createPackagedDocument(
   delay: (milliseconds: number) => Promise<void>,
   timeout: number,
   previousDocumentId: string | undefined,
-  setFailureStage: (stage: "documentCreate" | "documentEdit" | "documentSave") => void,
+  setFailureStage: (stage: "documentCreateAction" | "documentCreateFocus" | "documentCreateReadback" | "documentEdit" | "documentSave") => void,
 ): Promise<string> {
-  setFailureStage("documentCreate");
-  focusAndClick(document, '[data-action="new-document"]');
+  setFailureStage("documentCreateAction");
+  await waitUntil(document, () => {
+    const homeState = document.querySelector("[data-cabinet-home-state]")?.getAttribute("data-cabinet-home-state") ?? null;
+    const action = document.querySelector('[data-action="new-document"]');
+    return isNewDocumentActionReady(homeState, action instanceof HTMLButtonElement && !action.disabled);
+  }, delay, timeout);
+  setFailureStage("documentCreateFocus");
+  await focusAndClickWhenFocused(document, '[data-action="new-document"]', delay, timeout);
+  setFailureStage("documentCreateReadback");
   await waitUntil(document, () => {
     const root = document.querySelector("[data-cabinet-authoring-state]");
     return isNewAuthoringDocumentReady(root, previousDocumentId);
@@ -901,6 +1072,13 @@ export function isNewAuthoringDocumentReady(
   return Boolean(documentId
     && documentId !== previousDocumentId
     && ["Clean", "Saved"].includes(root?.getAttribute("data-cabinet-authoring-state") ?? ""));
+}
+
+export function isNewDocumentActionReady(
+  homeState: string | null,
+  actionEnabled: boolean,
+): boolean {
+  return ["Ready", "Empty", "Degraded"].includes(homeState ?? "") && actionEnabled;
 }
 
 async function runGraphActionWorkflow(
@@ -1005,7 +1183,7 @@ async function runCanvasActionWorkflow(
   documentId: string,
   delay: (milliseconds: number) => Promise<void>,
   timeout: number,
-  setFailureStage: (stage: "canvasOpen" | "canvasCreate" | "canvasNote" | "canvasTextEdit" | "canvasPan" | "canvasZoom" | "canvasArrange" | "canvasDocument" | "canvasEdge" | "canvasDrag" | "canvasResize" | "canvasReopen") => void,
+  setFailureStage: (stage: "canvasOpen" | "canvasCreate" | "canvasNoteAction" | "canvasNoteRevision" | "canvasNoteReadback" | "canvasTextEdit" | "canvasPan" | "canvasZoom" | "canvasArrange" | "canvasDocument" | "canvasEdge" | "canvasDrag" | "canvasResize" | "canvasReopen") => void,
 ): Promise<{ readonly actionCount: number; readonly durableReadbackCount: number; readonly textEditReadbackVerified: true }> {
   setFailureStage("canvasOpen");
   await navigateHome(document, delay, timeout);
@@ -1016,14 +1194,24 @@ async function runCanvasActionWorkflow(
   await ensureCanvasReady(document, delay, timeout);
   generations.canvas = currentGeneration(document, "canvas");
   let revision = currentCanvasRevision(document);
-  setFailureStage("canvasNote");
+  setFailureStage("canvasNoteAction");
   click(document, '[data-action="add-canvas-note"]');
+  setFailureStage("canvasNoteRevision");
   revision = await waitForCanvasRevision(document, revision, delay, timeout);
+  setFailureStage("canvasNoteReadback");
   const createdNote = requireElement(document, '[data-action="select-canvas-node"][data-canvas-target-kind="text"]');
   const createdNoteId = createdNote.getAttribute("data-canvas-node-id") ?? "";
   if (!createdNoteId) throw new Error("PACKAGED_UI_CANVAS_TEXT_NODE_MISSING");
 
   setFailureStage("canvasTextEdit");
+  await waitUntil(document, () => {
+    const action = createdNote.querySelector('[data-action="edit-canvas-text-card"]');
+    return isCanvasTextEditActionReady(
+      document.querySelector('[data-exploration-surface="canvas"]')?.getAttribute("data-exploration-state") ?? null,
+      currentCanvasRevision(document),
+      action instanceof HTMLButtonElement && !action.disabled,
+    );
+  }, delay, timeout);
   const editAction = createdNote.querySelector('[data-action="edit-canvas-text-card"]');
   if (!(editAction instanceof HTMLButtonElement) || editAction.disabled) {
     throw new Error("PACKAGED_UI_CANVAS_TEXT_EDIT_ACTION_MISSING");
@@ -1164,12 +1352,13 @@ function canvasNodeGeometry(node: Element): { readonly x: number; readonly y: nu
 }
 
 async function runAssetActionWorkflow(
+  invoke: TauriInvoke,
   document: SmokeDocument,
   generations: Record<"graph" | "canvas" | "assets", number>,
   documentId: string,
   delay: (milliseconds: number) => Promise<void>,
   timeout: number,
-  setFailureStage: (stage: "assetOpen" | "assetImport" | "assetDetail" | "assetPreview" | "assetUnlink" | "assetLibrary" | "assetDetachedDetail" | "assetRelink" | "assetFilters" | "assetFilterAll" | "assetFilterImage" | "assetFilterPdf" | "assetFilterDocument" | "assetFilterOther") => void,
+  setFailureStage: (stage: "assetOpen" | "assetImport" | "assetDetail" | "assetPreview" | AssetPreviewSmokeFailureStage | "assetUnlink" | "assetLibrary" | "assetDetachedDetail" | "assetRelink" | "assetFilters" | "assetFilterAll" | "assetFilterImage" | "assetFilterPdf" | "assetFilterDocument" | "assetFilterOther") => void,
 ): Promise<{ readonly assetId: string; readonly actionCount: number; readonly durableReadbackCount: number }> {
   setFailureStage("assetOpen");
   await navigateHome(document, delay, timeout);
@@ -1196,11 +1385,7 @@ async function runAssetActionWorkflow(
   const assetId = document.querySelector("[data-selected-asset-id]")?.getAttribute("data-selected-asset-id") ?? "";
   if (!assetId) throw new Error("PACKAGED_UI_ASSET_ID_MISSING");
   setFailureStage("assetPreview");
-  await waitUntil(document, () => {
-    const root = document.querySelector("[data-asset-preview-state]");
-    return root?.getAttribute("data-asset-preview-state") === "Ready"
-      && document.querySelector('[data-asset-inspector-preview="text"]') !== null;
-  }, delay, timeout);
+  await verifyPackagedAssetInspectorGeometry(invoke, document as Document, delay, timeout, setFailureStage);
   setFailureStage("assetUnlink");
   click(document, '[data-action="unlink-asset"]');
   await waitUntil(document, () => {
@@ -1241,6 +1426,133 @@ async function runAssetActionWorkflow(
   click(document, '[data-action="select-asset"]');
   await waitForAssetDetail(document, 1, delay, timeout);
   return { assetId, actionCount: 17, durableReadbackCount: 6 };
+}
+
+async function verifyPackagedAssetInspectorGeometry(
+  invoke: TauriInvoke,
+  document: Document,
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+  setFailureStage: (stage: AssetPreviewSmokeFailureStage) => void,
+): Promise<void> {
+  const viewports = [
+    Object.freeze({ width: 760, height: 640, zoomPercent: 100 }),
+    Object.freeze({ width: 1440, height: 900, zoomPercent: 100 }),
+  ] as const;
+
+  for (const viewport of viewports) {
+    setFailureStage("assetPreviewViewport");
+    await invoke("configure_packaged_ui_smoke_viewport", { request: viewport });
+    await waitForPackagedViewportToSettle(
+      () => ({
+        width: document.documentElement.clientWidth,
+        height: document.documentElement.clientHeight,
+      }),
+      viewport,
+      delay,
+      Math.min(timeout, 2_000),
+    );
+    setFailureStage("assetPreviewImageLoad");
+    await waitUntil(document, () => {
+      const root = document.querySelector("[data-asset-preview-state]");
+      const frame = document.querySelector<HTMLElement>('[data-asset-inspector-preview="image"]');
+      const image = frame?.querySelector("img");
+      const inspector = document.querySelector<HTMLElement>(".asset-inspector");
+      const refreshAction = document.querySelector<HTMLButtonElement>('[data-action="refresh-asset-preview"]');
+      return root?.getAttribute("data-asset-preview-state") === "Ready"
+        && image instanceof HTMLImageElement
+        && inspector !== null
+        && frame !== null
+        && refreshAction !== null
+        && !refreshAction.disabled
+        && document.documentElement.clientWidth > 0
+        && document.documentElement.clientHeight > 0;
+    }, delay, timeout);
+
+    const inspector = document.querySelector<HTMLElement>(".asset-inspector");
+    const frame = document.querySelector<HTMLElement>('[data-asset-inspector-preview="image"]');
+    const image = frame?.querySelector("img");
+    const heading = inspector?.querySelector<HTMLElement>("h2");
+    const refreshAction = document.querySelector<HTMLButtonElement>('[data-action="refresh-asset-preview"]');
+    if (!inspector || !frame || !(image instanceof HTMLImageElement) || !heading || !refreshAction) {
+      setFailureStage("assetPreviewGeometryInvalid");
+      throw new Error("PACKAGED_UI_ASSET_INSPECTOR_GEOMETRY_ELEMENT_MISSING");
+    }
+
+    frame.scrollIntoView({ block: "start", inline: "nearest" });
+    await delay(100);
+    const previewViewport: VisualRect = {
+      x: 0,
+      y: 0,
+      width: document.documentElement.clientWidth,
+      height: document.documentElement.clientHeight,
+    };
+    const previewVisible = isVisualRectFullyContained(
+      visualRect(frame.getBoundingClientRect()), previewViewport,
+    ) && isVisualRectFullyContained(visualRect(heading.getBoundingClientRect()), previewViewport);
+    const inspectorRect = visualRect(inspector.getBoundingClientRect());
+    const frameRect = visualRect(frame.getBoundingClientRect());
+    const imageRect = visualRect(image.getBoundingClientRect());
+    const headingRect = visualRect(heading.getBoundingClientRect());
+
+    refreshAction.scrollIntoView({ block: "center", inline: "nearest" });
+    await delay(100);
+    const actionRect = refreshAction.getBoundingClientRect();
+    const actionInspectorRect = visualRect(inspector.getBoundingClientRect());
+    const actionTarget = document.elementFromPoint(
+      actionRect.x + actionRect.width / 2,
+      actionRect.y + actionRect.height / 2,
+    );
+    setFailureStage("assetPreviewGeometryInvalid");
+    const geometryResult = classifyPackagedAssetInspectorGeometry({
+      viewport: {
+        x: 0,
+        y: 0,
+        width: document.documentElement.clientWidth,
+        height: document.documentElement.clientHeight,
+      },
+      expectedWindowSize: { width: viewport.width, height: viewport.height },
+      inspector: inspectorRect,
+      actionInspector: actionInspectorRect,
+      frame: frameRect,
+      image: imageRect,
+      heading: headingRect,
+      refreshAction: visualRect(actionRect),
+      imageDecoded: image.complete && image.naturalWidth > 0 && image.naturalHeight > 0,
+      naturalWidth: image.naturalWidth,
+      naturalHeight: image.naturalHeight,
+      objectFit: document.defaultView?.getComputedStyle(image).objectFit ?? "",
+      previewVisible,
+      refreshActionHit: actionTarget !== null && refreshAction.contains(actionTarget),
+    });
+    if (geometryResult !== "verified") {
+      if (geometryResult === "viewportWidthMismatch" || geometryResult === "viewportHeightMismatch") {
+        await invoke("report_packaged_ui_smoke_progress", {
+          stage: formatPackagedViewportProgressStage(
+            viewport,
+            { width: previewViewport.width, height: previewViewport.height },
+          ),
+        }).catch(() => undefined);
+      }
+      const failureStages: Readonly<Record<Exclude<PackagedAssetInspectorGeometryResult, "verified">, AssetPreviewSmokeFailureStage>> = {
+        invalidGeometry: "assetPreviewGeometryInvalid",
+        viewportWidthMismatch: "assetPreviewViewportWidthMismatch",
+        viewportHeightMismatch: "assetPreviewViewportHeightMismatch",
+        inspectorContentOverflow: "assetPreviewInspectorContentOverflow",
+        previewNotVisible: "assetPreviewNotVisible",
+        frameHorizontalOverflow: "assetPreviewFrameHorizontalOverflow",
+        frameVerticalOverflow: "assetPreviewFrameVerticalOverflow",
+        imageOverflow: "assetPreviewImageOverflow",
+        actionOverflow: "assetPreviewActionOverflow",
+        imageNotReady: "assetPreviewImageNotReady",
+        imageFit: "assetPreviewImageFit",
+        headingOverlap: "assetPreviewHeadingOverlap",
+        refreshActionMiss: "assetPreviewRefreshActionMiss",
+      };
+      setFailureStage(failureStages[geometryResult]);
+      throw new Error(`PACKAGED_UI_ASSET_INSPECTOR_GEOMETRY_${geometryResult.toUpperCase()}`);
+    }
+  }
 }
 
 async function runCrossSurfaceWorkflow(
@@ -1468,14 +1780,21 @@ async function runBackupRestoreWorkflow(
   convergenceReadbackCount += 2;
 
   await advance("restoreAssets");
+  await invoke("report_packaged_ui_smoke_progress", { stage: "restoreAssetsHome" });
   await navigateHome(document, delay, timeout);
+  await invoke("report_packaged_ui_smoke_progress", { stage: "restoreAssetsDocument" });
   await reopenDocument(document, documentId, delay, timeout);
+  await invoke("report_packaged_ui_smoke_progress", { stage: "restoreAssetsNavigate" });
   click(document, '[data-action="navigate-assets"]');
   convergenceActionCount += 3;
+  await invoke("report_packaged_ui_smoke_progress", { stage: "restoreAssetsGeneration" });
   await waitForNewGeneration(document, "assets", generations, delay, timeout);
+  await invoke("report_packaged_ui_smoke_progress", { stage: "restoreAssetsSelected" });
   click(document, `[data-action="select-asset"][data-asset-id="${assetId}"]`);
   convergenceActionCount += 1;
+  await invoke("report_packaged_ui_smoke_progress", { stage: "restoreAssetsDetail" });
   await waitForAssetDetail(document, 1, delay, timeout);
+  await invoke("report_packaged_ui_smoke_progress", { stage: "restoreAssetsLinkedDocument" });
   await waitForSelector(document, `[data-action="open-linked-document"][data-linked-document-id="${documentId}"]`, delay, timeout);
   convergenceReadbackCount += 2;
   return { actionCount: 12 + convergenceActionCount, durableReadbackCount: 8 + convergenceReadbackCount };
@@ -1542,6 +1861,7 @@ async function runCanvasRecoveryWorkflow(
   timeout: number,
   setFailureStage: (stage: "canvasRecoveryOpen" | "canvasRecoveryDetect" | "canvasRecoveryApply") => void,
 ): Promise<{ readonly actionCount: number; readonly durableReadbackCount: number }> {
+  setFailureStage("canvasRecoveryDetect");
   await invoke("corrupt_packaged_ui_smoke_canvas");
   await navigateHome(document, delay, timeout);
   setFailureStage("canvasRecoveryOpen");
@@ -1764,7 +2084,25 @@ async function collectAndReportPackagedVisualEvidence(
         "-webkit-text-size-adjust",
         `${viewport.zoomPercent}%`,
       );
-      await delay(300);
+      const settled = await waitForPackagedViewportToSettle(
+        () => ({
+          width: document.documentElement.clientWidth,
+          height: document.documentElement.clientHeight,
+        }),
+        viewport,
+        delay,
+        Math.min(timeout, 2_000),
+      );
+      if (!settled) {
+        const actual = {
+          width: document.documentElement.clientWidth,
+          height: document.documentElement.clientHeight,
+        };
+        throw new PackagedVisualCollectionError(
+          "PACKAGED_VISUAL_VIEWPORT_UNSETTLED",
+          `${formatPackagedViewportProgressStage(viewport, actual)}-zoom-${Math.round(viewport.zoomPercent)}`,
+        );
+      }
     },
     async openRoute(route) {
       await openPackagedVisualRoute(route, document, documentId, targetDocumentId, generations, delay, timeout);
@@ -1917,7 +2255,7 @@ async function openPackagedVisualRoute(
   const surface = route.toLowerCase() as "graph" | "canvas" | "assets";
   await navigateAndWait(document, surface, generations, delay, timeout);
   if (surface === "canvas") {
-    await ensureCanvasReady(document, delay, timeout);
+    await ensureCanvasVisible(document, delay, timeout);
     await waitForSelector(document, ".canvas-stage [data-canvas-node-id]", delay, timeout);
   }
   if (surface === "graph") {
@@ -2159,6 +2497,150 @@ export function isVisualRectFullyContained(inner: VisualRect, outer: VisualRect)
     && inner.y + inner.height <= outer.y + outer.height + tolerance;
 }
 
+export type PackagedAssetInspectorGeometryResult =
+  | "verified"
+  | "invalidGeometry"
+  | "viewportWidthMismatch"
+  | "viewportHeightMismatch"
+  | "inspectorContentOverflow"
+  | "previewNotVisible"
+  | "frameHorizontalOverflow"
+  | "frameVerticalOverflow"
+  | "imageOverflow"
+  | "actionOverflow"
+  | "imageNotReady"
+  | "imageFit"
+  | "headingOverlap"
+  | "refreshActionMiss";
+
+export function classifyPackagedAssetInspectorGeometry(input: Readonly<{
+  viewport: VisualRect;
+  expectedWindowSize: Readonly<{ width: number; height: number }>;
+  inspector: VisualRect;
+  actionInspector: VisualRect;
+  frame: VisualRect;
+  image: VisualRect;
+  heading: VisualRect;
+  refreshAction: VisualRect;
+  imageDecoded: boolean;
+  naturalWidth: number;
+  naturalHeight: number;
+  objectFit: string;
+  previewVisible: boolean;
+  refreshActionHit: boolean;
+}>): PackagedAssetInspectorGeometryResult {
+  const measuredRects = [
+    input.viewport,
+    input.inspector,
+    input.actionInspector,
+    input.frame,
+    input.image,
+    input.heading,
+    input.refreshAction,
+  ];
+  if (measuredRects.some((rect) => !isFinitePositiveVisualRect(rect))) return "invalidGeometry";
+  if (!Number.isFinite(input.expectedWindowSize.width) || !Number.isFinite(input.expectedWindowSize.height)
+    || input.expectedWindowSize.width <= 0 || input.expectedWindowSize.height <= 0) return "invalidGeometry";
+  const viewportMismatch = packagedViewportMismatch(input.viewport, input.expectedWindowSize);
+  if (viewportMismatch === "width") return "viewportWidthMismatch";
+  if (viewportMismatch === "height") return "viewportHeightMismatch";
+  const tolerance = 0.5;
+  if (input.frame.x < input.inspector.x - tolerance
+    || input.frame.x + input.frame.width > input.inspector.x + input.inspector.width + tolerance) {
+    return "frameHorizontalOverflow";
+  }
+  if (input.frame.y < input.inspector.y - tolerance
+    || input.frame.y + input.frame.height > input.inspector.y + input.inspector.height + tolerance) {
+    return "frameVerticalOverflow";
+  }
+  if (!isVisualRectFullyContained(input.image, input.frame)) return "imageOverflow";
+  if (!isVisualRectFullyContained(input.heading, input.inspector)) return "inspectorContentOverflow";
+  if (!isVisualRectFullyContained(input.refreshAction, input.actionInspector)) return "actionOverflow";
+  if (!input.previewVisible) return "previewNotVisible";
+  if (!input.imageDecoded || !Number.isFinite(input.naturalWidth) || input.naturalWidth <= 0
+    || !Number.isFinite(input.naturalHeight) || input.naturalHeight <= 0) return "imageNotReady";
+  if (input.objectFit !== "contain") return "imageFit";
+  if (visualRectsOverlap(input.frame, input.heading)) return "headingOverlap";
+  if (!input.refreshActionHit) return "refreshActionMiss";
+  return "verified";
+}
+
+export async function waitForPackagedViewportToSettle(
+  readViewport: () => Readonly<{ width: number; height: number }>,
+  expectedWindowSize: Readonly<{ width: number; height: number }>,
+  delay: (milliseconds: number) => Promise<void>,
+  timeoutMs: number,
+  now: () => number = () => performance.now(),
+  stableForMs = 100,
+): Promise<boolean> {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0
+    || !Number.isFinite(stableForMs) || stableForMs < 0
+    || !Number.isFinite(expectedWindowSize.width) || expectedWindowSize.width <= 0
+    || !Number.isFinite(expectedWindowSize.height) || expectedWindowSize.height <= 0) return false;
+
+  const startedAt = now();
+  let previous: Readonly<{ width: number; height: number }> | undefined;
+  let stableSince: number | undefined;
+  while (now() - startedAt < timeoutMs) {
+    const current = readViewport();
+    const currentTime = now();
+    if (packagedViewportMismatch(current, expectedWindowSize) === undefined) {
+      if (previous?.width === current.width && previous.height === current.height) {
+        if (stableSince !== undefined && currentTime - stableSince >= stableForMs) return true;
+      } else {
+        previous = current;
+        stableSince = currentTime;
+      }
+    } else {
+      previous = undefined;
+      stableSince = undefined;
+    }
+
+    const remaining = timeoutMs - (currentTime - startedAt);
+    if (remaining <= 0) break;
+    await delay(Math.min(10, remaining));
+  }
+  return false;
+}
+
+export function formatPackagedViewportProgressStage(
+  expected: Readonly<{ width: number; height: number }>,
+  actual: Readonly<{ width: number; height: number }>,
+): string {
+  const dimensions = [expected.width, expected.height, actual.width, actual.height];
+  if (dimensions.some((value) => !Number.isFinite(value) || value < 0 || value > 9_999)) {
+    return "asset-preview-viewport-invalid";
+  }
+  return `asset-preview-viewport-${Math.round(expected.width)}x${Math.round(expected.height)}-actual-${Math.round(actual.width)}x${Math.round(actual.height)}`;
+}
+
+function packagedViewportMismatch(
+  actual: Readonly<{ width: number; height: number }>,
+  expected: Readonly<{ width: number; height: number }>,
+): "width" | "height" | undefined {
+  // Native titlebar/chrome reduces WebView content height; keep this bound
+  // fail-closed while allowing resize events to settle before checking it.
+  if (Math.abs(actual.width - expected.width) > 8) return "width";
+  if (actual.height > expected.height + 2 || actual.height < expected.height - 64) return "height";
+  return undefined;
+}
+
+function isFinitePositiveVisualRect(rect: VisualRect): boolean {
+  return Number.isFinite(rect.x)
+    && Number.isFinite(rect.y)
+    && Number.isFinite(rect.width)
+    && rect.width > 0
+    && Number.isFinite(rect.height)
+    && rect.height > 0;
+}
+
+function visualRectsOverlap(left: VisualRect, right: VisualRect): boolean {
+  return left.x < right.x + right.width
+    && left.x + left.width > right.x
+    && left.y < right.y + right.height
+    && left.y + left.height > right.y;
+}
+
 function visualRect(rect: DOMRect): VisualRect {
   return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
 }
@@ -2202,13 +2684,59 @@ async function ensureCanvasReady(
   timeout: number,
 ): Promise<void> {
   const root = document.querySelector('[data-exploration-surface="canvas"]');
-  if (root?.getAttribute("data-exploration-state") === "Ready") return;
+  const noteAction = document.querySelector('[data-action="add-canvas-note"]');
+  if (isCanvasMutationReady(
+    root?.getAttribute("data-exploration-state") ?? null,
+    currentCanvasRevision(document),
+    noteAction instanceof HTMLButtonElement && !noteAction.disabled,
+  )) return;
   const create = document.querySelector('[data-action="create-canvas"]');
-  if (!(create instanceof HTMLElement)) throw new Error("PACKAGED_UI_CANVAS_FAILED");
-  create.click();
-  await waitUntil(document, () =>
-    document.querySelector('[data-exploration-surface="canvas"]')?.getAttribute("data-exploration-state") === "Ready",
-  delay, timeout);
+  if (create instanceof HTMLButtonElement && !create.disabled) create.click();
+  await waitUntil(document, () => {
+    const action = document.querySelector('[data-action="add-canvas-note"]');
+    return isCanvasMutationReady(
+      document.querySelector('[data-exploration-surface="canvas"]')?.getAttribute("data-exploration-state") ?? null,
+      currentCanvasRevision(document),
+      action instanceof HTMLButtonElement && !action.disabled,
+    );
+  }, delay, timeout);
+}
+
+export function isCanvasMutationReady(
+  surfaceState: string | null,
+  revision: number,
+  noteActionEnabled: boolean,
+): boolean {
+  return surfaceState === "Ready" && Number.isInteger(revision) && revision >= 1 && noteActionEnabled;
+}
+
+export function isCanvasTextEditActionReady(
+  surfaceState: string | null,
+  revision: number,
+  editActionEnabled: boolean,
+): boolean {
+  return isCanvasMutationReady(surfaceState, revision, editActionEnabled);
+}
+
+export function isCanvasVisible(surfaceState: string | null, revision: number): boolean {
+  return surfaceState === "Ready" && Number.isInteger(revision) && revision >= 1;
+}
+
+async function ensureCanvasVisible(
+  document: SmokeDocument,
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+): Promise<void> {
+  if (isCanvasVisible(
+    document.querySelector('[data-exploration-surface="canvas"]')?.getAttribute("data-exploration-state") ?? null,
+    currentCanvasRevision(document),
+  )) return;
+  const create = document.querySelector('[data-action="create-canvas"]');
+  if (create instanceof HTMLButtonElement && !create.disabled) create.click();
+  await waitUntil(document, () => isCanvasVisible(
+    document.querySelector('[data-exploration-surface="canvas"]')?.getAttribute("data-exploration-state") ?? null,
+    currentCanvasRevision(document),
+  ), delay, timeout);
 }
 
 async function navigateHome(
@@ -2246,6 +2774,37 @@ function focusAndClick(document: SmokeDocument, selector: string): void {
   const target = document.querySelector(selector);
   if (!(target instanceof HTMLButtonElement) || target.disabled) throw new Error("PACKAGED_UI_ACTION_MISSING");
   activateButtonByKeyboard(target, () => document.querySelector(":focus") === target);
+}
+
+async function focusAndClickWhenFocused(
+  document: SmokeDocument,
+  selector: string,
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+): Promise<void> {
+  let focusedTarget: HTMLButtonElement | undefined;
+  await waitUntil(document, () => {
+    const target = document.querySelector(selector);
+    if (!(target instanceof HTMLButtonElement) || target.disabled) return false;
+    target.focus();
+    if (document.querySelector(":focus") !== target) return false;
+    focusedTarget = target;
+    return true;
+  }, delay, timeout);
+  if (!focusedTarget || !focusedTarget.isConnected) throw new Error("PACKAGED_UI_ACTION_MISSING");
+  activateButtonByKeyboard(focusedTarget, () => document.querySelector(":focus") === focusedTarget);
+}
+
+async function waitForEnabledButton(
+  document: SmokeDocument,
+  selector: string,
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+): Promise<void> {
+  await waitUntil(document, () => {
+    const action = document.querySelector(selector);
+    return action instanceof HTMLButtonElement && !action.disabled;
+  }, delay, timeout);
 }
 
 export function activateButtonByKeyboard(
