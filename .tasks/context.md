@@ -1,9 +1,9 @@
 # 개발 루프 컨텍스트
-Plan-SHA256: 05f0e1351ea89f2713bae6b0c1fa3da4ae3b3dd1e63cd4c4c3034e7cf6b89f06
-Agents-SHA256: b95fcaefb1d3d473881fa8eef1319c075e1acc019ef9167c9aec59459bcdbacd
+Plan-SHA256: f4e2ad4e61a22734060f0c31be55aef51ec48d0e015d081b40e8ebcd5d205a28
+Agents-SHA256: 7a54a829bf9e96f2e548f2d047787fad4e0f376667e2ef2a85d363b5c24d0041
 목표: macOS 로컬 앱에서 공유 첨부·문서 복원·백업/복구 후 Markdown, 이력, asset 원본과 association이 일치하도록 보장한다.
 현재 단계: 완료 — Phase 1–5와 scoped Definition of Done 충족 (2026-09-30)
-다음 우선순위: 없음. 더 넓은 미완료 요구나 유예 범위를 진행하려면 별도 사용자 승인 계획을 만든다.
+다음 우선순위: 없음. 다른 제품 요구, MCP 제외 aggregate, 실사용자 Keychain, clean-machine/사람 GUI와 DOC-09는 유예·미결정 상태로 둔다.
 인수 기준:
 - 두 문서가 공유하는 asset의 import/link/unlink와 refcount 원본 보존을 확인한다.
 - preview version guard, append/current 전환, restore 재시작 보상과 idempotent 재시도를 확인한다.
@@ -18,6 +18,7 @@ Agents-SHA256: b95fcaefb1d3d473881fa8eef1319c075e1acc019ef9167c9aec59459bcdbacd
 - 실패는 이전 current 보존 또는 RecoveryRequired로 표현한다.
 - Product log/evidence에는 body, bytes, filename, absolute path, secret, internal ID를 남기지 않는다.
 - current/history·asset metadata·restore preview의 release p95 목표는 300ms 이하다.
+- 결합 E2E와 packaged restart에서 복원 후 두 연결 문서 제목이 current Markdown에서 파생됨을 읽기 검증했고 same-receipt package `initial,restart,preservation,preservation_restart,rest`를 통과했다. Artifact identity 및 p95는 `.tasks/task004.md`와 `.tasks/task004-local-release-receipt.json`에 기록했다.
 문서 계약:
 - Phase 5에서 PROJECT REQ-04/06/13/14와 README/ROADMAP/SCHEDULE/MVP_RELEASE 상태를 동기화한다.
 - source.md는 책임·경계 변경 시만 갱신하고 코드/테스트 계약보다 낮은 권위로 사용한다.

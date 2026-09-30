@@ -293,6 +293,28 @@ fn shared_attachment_survives_unlink_restore_backup_restore_and_restart() {
     assert_eq!(detail.byte_size, ASSET_BYTES.len() as u64);
     assert_eq!(detail.reference_count, 2);
     assert_eq!(
+        detail
+            .linked_documents
+            .iter()
+            .map(|document| document.document_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![DOCUMENT_ONE, DOCUMENT_TWO]
+    );
+    assert_eq!(
+        detail
+            .linked_documents
+            .iter()
+            .map(|document| document.title.as_deref())
+            .collect::<Vec<_>>(),
+        vec![Some("First document"), Some("Second document")]
+    );
+    assert!(
+        detail
+            .linked_documents
+            .iter()
+            .all(|document| document.state == "available")
+    );
+    assert_eq!(
         detail.linked_document_ids,
         vec![DOCUMENT_ONE.to_string(), DOCUMENT_TWO.to_string()]
     );

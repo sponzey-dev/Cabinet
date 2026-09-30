@@ -257,6 +257,28 @@ fn verify_preserved_state(app_data: &Path) -> SmokeResult {
     {
         return Err("ASSET_METADATA_MISMATCH");
     }
+    if detail
+        .linked_documents
+        .iter()
+        .map(|document| document.document_id.as_str())
+        .collect::<Vec<_>>()
+        != vec![DOCUMENT_ONE, DOCUMENT_TWO]
+        || detail
+            .linked_documents
+            .iter()
+            .map(|document| document.title.as_deref())
+            .collect::<Vec<_>>()
+            != vec![
+                Some("Packaged first document"),
+                Some("Packaged second document"),
+            ]
+        || detail
+            .linked_documents
+            .iter()
+            .any(|document| document.state != "available")
+    {
+        return Err("ASSET_LINKED_DOCUMENT_TITLES_MISMATCH");
+    }
     if !fs::read(asset_object_path(app_data, asset_id))
         .is_ok_and(|bytes| bytes.as_slice() == ASSET_BYTES)
     {

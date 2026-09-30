@@ -1,5 +1,5 @@
 # 작업 002: 공유 첨부·복원·backup round-trip oracle
-Status: Complete
+Status: Completed
 
 ## 목표와 범위
 - [x] 하나의 synthetic workspace fixture에서 같은 asset을 두 문서가 공유하고, 한 문서 unlink→과거 첨부 버전 restore→workspace backup/restore→runtime 재시작을 거친 뒤 current/history/association/object bytes/Canvas·Graph projection의 일치를 증명한다.

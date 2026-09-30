@@ -2,7 +2,7 @@
 
 작성일: 2026-08-16  
 최종 갱신일: 2026-09-30  
-상태: P0~P3 구현·과거 검증 기록을 유지한다. 2026-09-30 task003 current-source unsigned arm64 package가 공유 asset→unlink→version restore→backup/restore→별도 process 재시작 보존 smoke와 동일 receipt의 UI/REST probe를 통과했고, 관련 회귀 및 serial p95 gate도 통과했다(세부 identity/fixture는 [MVP_RELEASE](MVP_RELEASE.md)). task027의 Quick Capture·topology·selected search/REST 10k 수치는 그 별도 artifact의 역사적 근거다. REST는 synthetic in-memory credentials만 사용하며 production Keychain을 건드리지 않았다. 다른 컴퓨터·clean-machine·사람 GUI 승인은 사용자 요청으로 유예하고 MCP 제외 workspace aggregate는 미실행이다. DOC-09 Git-engine RC 결정도 남아 있다.
+상태: P0~P3 구현·과거 검증 기록을 유지한다. 2026-09-30 task004 current-source unsigned arm64 package가 공유 asset→unlink→version restore→backup/restore→별도 process 재시작 보존 smoke와 두 문서의 파생 제목 readback, 동일 receipt의 UI/REST probe를 통과했고 관련 회귀 및 serial p95 gate도 통과했다(세부 identity/fixture는 [MVP_RELEASE](MVP_RELEASE.md)). task027의 Quick Capture·topology·selected search/REST 10k 수치는 그 별도 artifact의 역사적 근거다. REST는 synthetic in-memory credentials만 사용하며 production Keychain을 건드리지 않았다. 다른 컴퓨터·clean-machine·사람 GUI 승인은 사용자 요청으로 유예하고 MCP 제외 workspace aggregate는 미실행이다. DOC-09 Git-engine RC 결정도 남아 있다.
 장기 제품 방향: 빠른 메모부터 회사 공유 지식과 LLM 검색까지 하나의 지식 모델로 제공한다.
 
 ## 1. Product Direction
@@ -28,7 +28,7 @@ Sponzey Cabinet은 다음 세 사용 경험을 같은 canonical Markdown, curren
 
 ### 최근 완료 작업: 문서·첨부 무손실 기능 계약
 
-[완료 계획](.tasks/plan.md): REQ-04/06/13과 관련 이력·지원 migration 범위의 공유 첨부→복원→백업/복구 흐름을 task003의 동일 source/app/DMG receipt로 검증했다. 합성 fixture의 두 문서 공유 asset, 한쪽 unlink 후 원본/다른 참조 보존, 과거 version 복원, workspace backup/restore, process restart readback을 통과했다. 관련 Rust/Tauri 회귀와 release/serial 성능도 통과했다. 이는 해당 수직 기능 계획의 완료이며 다른 부분 구현 요구, 최종 RC, 사람 GUI·clean-machine 승인 완료가 아니다. 이전 문서/RC 계획은 `.tasks/phase013/`에 보관했다. task027은 별도 Quick Capture/topology/P1 historical baseline이다. [PROJECT](PROJECT.md)는 요구 상태, [MVP_RELEASE](MVP_RELEASE.md)는 artifact별 검증 근거를 소유한다.
+[완료 계획](.tasks/plan.md): REQ-04/06/13과 관련 이력·지원 migration 범위의 공유 첨부→복원→백업/복구 흐름을 task004의 동일 source/app/DMG receipt로 검증했다. 합성 fixture의 두 문서 공유 asset, 한쪽 unlink 후 원본/다른 참조 보존, 과거 version 복원, workspace backup/restore, process restart 뒤 current에서 파생한 두 문서 제목 readback을 통과했다. 관련 Rust/Tauri 회귀와 release/serial 성능도 통과했다. 이는 해당 수직 기능 계획의 완료이며 다른 부분 구현 요구, 최종 RC, 사람 GUI·clean-machine 승인 완료가 아니다. 이전 문서/RC 계획은 `.tasks/phase013/`에 보관했다. task027은 별도 Quick Capture/topology/P1 historical baseline이다. [PROJECT](PROJECT.md)는 요구 상태, [MVP_RELEASE](MVP_RELEASE.md)는 artifact별 검증 근거를 소유한다.
 
 아래 P0~P3의 날짜·수치는 당시 구현/검증 기록이지 최신 RC 통과가 아니다. P4~P6은 자동 다음 작업으로 활성화되지 않는다. 
 
@@ -99,7 +99,7 @@ Sponzey Cabinet은 다음 세 사용 경험을 같은 canonical Markdown, curren
 - document/asset resource URI와 structured output/resource link
 - read/search/query 최소 scope, audit, rate/size bound와 안전한 오류
 
-완료 evidence: actual HTTP contract/lifecycle tests, unsigned macOS same-receipt enable/search/read/disable smoke, and task003 latest-source loopback HTTP local-10k performance (search/read p95 15.115/7.946ms, 20 warm-ups/200 samples, ≤300ms). Earlier 14.617/8.856ms task027 and 38/14ms values remain historical. MCP, remote Streamable HTTP, shared server, write API와 AI client integration은 별도 승인 전까지 deferred다.
+완료 evidence: actual HTTP contract/lifecycle tests, unsigned macOS same-receipt enable/search/read/disable smoke, and task004 latest-source loopback HTTP local-10k performance (search/read p95 21.258/7.006ms, 20 warm-ups/200 samples, ≤300ms). task003 15.115/7.946ms, task027 14.617/8.856ms and 38/14ms values remain historical. MCP, remote Streamable HTTP, shared server, write API와 AI client integration은 별도 승인 전까지 deferred다.
 
 ### P4. Single-Organization Shared Knowledge Store
 

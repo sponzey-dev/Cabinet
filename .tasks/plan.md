@@ -1,6 +1,6 @@
 # macOS 로컬 문서·첨부 무손실 기능 완결 계획
 
-Status: Complete (2026-09-30; this data-preservation objective only)
+Status: Completed (2026-09-30; scoped data-preservation objective only)
 
 ## 1. Goal and Scope
 
@@ -91,5 +91,5 @@ macOS 개인용 로컬 앱에서 **한 asset을 두 문서가 공유하는 상�
 
 ## 8. Next Actions
 
-1. Phase 1–5와 Definition of Done은 2026-09-30에 이 좁은 목표 범위에서 완료했다. 이 목표 안에 남은 구현 작업은 없다.
-2. 더 넓은 PROJECT 미완료 요구, clean-machine/사람 GUI 승인, MCP 제외 workspace aggregate, DOC-09는 유예 또는 미결정 상태로 분리한다. 해당 범위를 확장하기 전 새 계획을 작성한다.
+1. 이 계획의 DoD는 task004의 파생 제목 readback, current-source 회귀·성능, fresh same-receipt package probe 및 문서 동기화로 충족했다.
+2. 다른 미완료 요구, MCP 제외 workspace aggregate, 실사용자 Keychain, clean-machine/사람 GUI 승인과 DOC-09는 유예·미결정으로 유지하며 별도 승인 계획 없이 범위를 확장하지 않는다.

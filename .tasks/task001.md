@@ -1,9 +1,9 @@
 # 작업 001: 공유 첨부·복원·backup 기준선
-Status: Complete
+Status: Completed
 
 ## 목표와 범위
-- [ ] REQ-04/06/07/13/14 계약을 현재 usecase·adapter·native test 근거에 연결한다.
-- [ ] synthetic temp root에서 관련 crate/native 회귀를 실행하고, 개별 계약 통과와 결합 시나리오 미검증을 분리한다.
+- [x] REQ-04/06/07/13/14 계약을 현재 usecase·adapter·native test 근거에 연결한다.
+- [x] synthetic temp root에서 관련 crate/native 회귀를 실행하고, 개별 계약 통과와 결합 시나리오 미검증을 분리한다.
 - 제외: 기능 변경, 실제 사용자 app-data, UI 재배치, DOC-09 엔진 선택.
 
 ## 방법 선택
@@ -26,7 +26,7 @@ Status: Complete
 ## 검증
 - [x] RED 또는 BASELINE: `cargo test -p cabinet-usecases -p cabinet-adapters --locked --offline` exit 0; native `backup_recovery_runtime_tests`, `document_assets_runtime_tests`, `document_attachment_mutation_runtime_tests`, `document_authoring_runtime_tests`, `document_store_migration_tests`, `phase011_upgrade_backup_restore_e2e`, `asset_import_operation_runtime_tests`, `asset_import_selection_runtime_tests` 56/56 통과.
 - [x] GREEN: 기존 구현의 회귀 pass; 이 기준선 task에서는 source behavior를 바꿀 결함이 재현되지 않음.
-- [ ] REFACTOR: Not required: 이 task는 source 동작·구조를 변경하지 않는다.
+- [x] REFACTOR: Not required: 이 task는 source 동작·구조를 변경하지 않는다.
 - [x] DOCS: matrix를 결과와 결합 흐름 gap에 동기화; 구현 책임 변경이 없어 source index 갱신 불필요.
 - [x] REVIEW: 기능 diff 없음. 네이티브 테스트는 임시 root fixture만 사용; 기존 사용자 app-data 접근 없음.
 

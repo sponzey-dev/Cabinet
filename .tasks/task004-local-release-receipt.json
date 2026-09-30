@@ -1,0 +1,12 @@
+{
+  "releaseLabel": "1.0.0-rc.1",
+  "bundleVersion": "1.0.0",
+  "minimumSystemVersion": "26.0",
+  "target": "aarch64-apple-darwin",
+  "signed": false,
+  "sourceFingerprint": "794ab1a99d508a980f7a193ba89ef7eda673c034a74f99740c185ff5a33e5c5e",
+  "sourceFileCount": 1382,
+  "appDigest": "985a303e71fa26a61ef7520d2f72e25b855bd8a263b7096f4af13dcb8cb40182",
+  "dmgDigest": "ac1328c4d7eab215696aaed31b4e1e2c2f58c0e5714cc4e93a2e9048c03ab707",
+  "dmgAppVerified": true
+}

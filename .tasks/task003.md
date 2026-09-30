@@ -1,5 +1,5 @@
 # 작업 003: local packaged app 증거와 주요 문서 동기화
-Status: Complete
+Status: Completed
 
 ## 목표와 범위
 - [x] 새 unsigned macOS packaged app을 합성 temp profile로 실행/검증하고 source/app/receipt identity 및 이번 공유 첨부 round-trip을 확인한다.
