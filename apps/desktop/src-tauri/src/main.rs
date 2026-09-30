@@ -103,6 +103,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 #[cfg(test)]
 mod bounded_child_process;
+mod packaged_data_preservation_smoke;
 
 const ASSET_DRAG_STATE_EVENT: &str = "cabinet-asset-drag-state";
 const ASSET_DROP_SELECTION_EVENT: &str = "cabinet-asset-drop-selection";
@@ -408,6 +409,48 @@ fn main() {
             std::process::exit(1);
         };
         run_packaged_local_rest_smoke(root);
+        return;
+    }
+
+    if args
+        .first()
+        .is_some_and(|arg| arg == "--packaged-data-preservation-smoke")
+    {
+        let Some(profile) = args.get(1).map(PathBuf::from) else {
+            println!(
+                "packaged_data_preservation=failed fixture_fingerprint=shared-attachment-restore-backup-v1 error_code=PACKAGED_DATA_PRESERVATION_PROFILE_MISSING"
+            );
+            let _ = std::io::stdout().flush();
+            std::process::exit(1);
+        };
+        if let Err(code) = packaged_data_preservation_smoke::run_initial(&profile) {
+            println!(
+                "packaged_data_preservation=failed fixture_fingerprint=shared-attachment-restore-backup-v1 error_code=PACKAGED_DATA_PRESERVATION_{code}"
+            );
+            let _ = std::io::stdout().flush();
+            std::process::exit(1);
+        }
+        return;
+    }
+
+    if args
+        .first()
+        .is_some_and(|arg| arg == "--packaged-data-preservation-smoke-restart")
+    {
+        let Some(profile) = args.get(1).map(PathBuf::from) else {
+            println!(
+                "packaged_data_preservation_restart=failed fixture_fingerprint=shared-attachment-restore-backup-v1 error_code=PACKAGED_DATA_PRESERVATION_RESTART_PROFILE_MISSING"
+            );
+            let _ = std::io::stdout().flush();
+            std::process::exit(1);
+        };
+        if let Err(code) = packaged_data_preservation_smoke::verify_restart(&profile) {
+            println!(
+                "packaged_data_preservation_restart=failed fixture_fingerprint=shared-attachment-restore-backup-v1 error_code=PACKAGED_DATA_PRESERVATION_RESTART_{code}"
+            );
+            let _ = std::io::stdout().flush();
+            std::process::exit(1);
+        }
         return;
     }
 

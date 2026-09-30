@@ -9,9 +9,11 @@ import { verifyUnsignedMacosArtifactReceipt } from "./unsigned_macos_release_run
 const executeFile = promisify(execFile);
 const EXECUTABLE_PATH = "Contents/MacOS/cabinet-desktop-shell";
 const STAGES = Object.freeze([
-  { flag: "--packaged-ui-smoke", label: "INITIAL", timeoutMs: 300_000 },
-  { flag: "--packaged-ui-smoke-restart", label: "RESTART", timeoutMs: 300_000 },
-  { flag: "--packaged-local-rest-smoke", label: "REST", timeoutMs: 120_000 },
+  { flag: "--packaged-ui-smoke", label: "INITIAL", profile: "ui", timeoutMs: 300_000 },
+  { flag: "--packaged-ui-smoke-restart", label: "RESTART", profile: "ui", timeoutMs: 300_000 },
+  { flag: "--packaged-data-preservation-smoke", label: "PRESERVATION", profile: "preservation", timeoutMs: 300_000 },
+  { flag: "--packaged-data-preservation-smoke-restart", label: "PRESERVATION_RESTART", profile: "preservation", timeoutMs: 120_000 },
+  { flag: "--packaged-local-rest-smoke", label: "REST", profile: "rest", timeoutMs: 120_000 },
 ]);
 
 /** Stable probe failure with optional bounded process diagnostics; raw output,
@@ -47,13 +49,16 @@ export async function probeUnsignedMacosPackage({
     fail("PACKAGE_PROBE_ARGUMENT_INVALID");
   }
   const uiProfile = await mkdtemp(join(tmpdir(), "cabinet-package-ui-"));
+  let preservationProfile;
   let restProfile;
   try {
+    preservationProfile = await mkdtemp(join(tmpdir(), "cabinet-package-preservation-"));
     restProfile = await mkdtemp(join(tmpdir(), "cabinet-package-rest-"));
     for (const stage of STAGES) {
       const identity = { root, appBundle, dmg, receipt };
       await verify(identity, verifyReceipt);
-      const profile = stage.label === "REST" ? restProfile : uiProfile;
+      const profile = stage.profile === "ui" ? uiProfile
+        : stage.profile === "preservation" ? preservationProfile : restProfile;
       let outcome;
       try {
         outcome = await execute({
@@ -81,12 +86,17 @@ export async function probeUnsignedMacosPackage({
       if (stage.label === "INITIAL" && (await readdir(uiProfile)).length === 0) {
         fail("PACKAGE_PROBE_PROFILE_UNINITIALIZED");
       }
+      if (stage.label === "PRESERVATION" && (await readdir(preservationProfile)).length === 0) {
+        fail("PACKAGE_PROBE_PRESERVATION_PROFILE_UNINITIALIZED");
+      }
       await verify(identity, verifyReceipt);
     }
     return Object.freeze({ status: "passed", sourceFingerprint: receipt.sourceFingerprint,
-      appDigest: receipt.appDigest, dmgDigest: receipt.dmgDigest, stages: "initial,restart,rest" });
+      appDigest: receipt.appDigest, dmgDigest: receipt.dmgDigest,
+      stages: "initial,restart,preservation,preservation_restart,rest" });
   } finally {
     await rm(uiProfile, { recursive: true, force: true });
+    if (preservationProfile) await rm(preservationProfile, { recursive: true, force: true });
     if (restProfile) await rm(restProfile, { recursive: true, force: true });
   }
 }
@@ -109,6 +119,8 @@ function validStageOutput(stage, output) {
     && exact("canvas_text_restart_readback_verified=true")
     && exact("quick_capture_document_restart_readback_verified=true")
     && exact("inbox_empty_restart_readback_verified=true") && exact("error_count=0");
+  if (stage === "PRESERVATION") return exact("packaged_data_preservation=passed fixture_fingerprint=shared-attachment-restore-backup-v1");
+  if (stage === "PRESERVATION_RESTART") return exact("packaged_data_preservation_restart=passed fixture_fingerprint=shared-attachment-restore-backup-v1");
   return lines.filter(line => /^packaged_local_rest_smoke=passed fixture_fingerprint=[a-zA-Z0-9-]+ operations=enable,search,read,disable external_runtime_required=false$/.test(line)).length === 1;
 }
 

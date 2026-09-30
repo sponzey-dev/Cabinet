@@ -29,7 +29,7 @@ test("packaged process timeout closes a child that ignores graceful termination"
   );
 });
 
-test("probe uses an explicit existing app, same initialized UI profile and separate REST profile without a build", async () => {
+test("probe uses an explicit existing app, restart-safe synthetic profiles and separate REST profile without a build", async () => {
   const calls: Array<{ executable: string; args: string[] }> = [];
   let checks = 0;
   const result = await probeUnsignedMacosPackage({
@@ -44,18 +44,31 @@ test("probe uses an explicit existing app, same initialized UI profile and separ
         return { exitCode: 0, stdout: "phase015_packaged_ui_smoke_initial=passed\nquick_capture_inbox_workflow_verified=true\nerror_count=0\n" };
       }
       if (stage === "--packaged-ui-smoke-restart") return { exitCode: 0, stdout: "phase015_packaged_ui_smoke_restart=passed\nattachment_restart_readback_verified=true\ncanvas_text_restart_readback_verified=true\nquick_capture_document_restart_readback_verified=true\ninbox_empty_restart_readback_verified=true\nerror_count=0\n" };
+      if (stage === "--packaged-data-preservation-smoke") {
+        await mkdir(profile, { recursive: true });
+        await writeFile(join(profile, "shared-workspace-initialized"), "ok");
+        return { exitCode: 0, stdout: "packaged_data_preservation=passed fixture_fingerprint=shared-attachment-restore-backup-v1\n" };
+      }
+      if (stage === "--packaged-data-preservation-smoke-restart") return { exitCode: 0, stdout: "packaged_data_preservation_restart=passed fixture_fingerprint=shared-attachment-restore-backup-v1\n" };
       return { exitCode: 0, stdout: "packaged_local_rest_smoke=passed fixture_fingerprint=test operations=enable,search,read,disable external_runtime_required=false\n" };
     },
   });
   assert.equal(result.status, "passed");
-  assert.equal(checks, 6);
-  assert.deepEqual(calls.map(call => call.args[0]), ["--packaged-ui-smoke", "--packaged-ui-smoke-restart", "--packaged-local-rest-smoke"]);
+  assert.equal(checks, 10);
+  assert.deepEqual(calls.map(call => call.args[0]), [
+    "--packaged-ui-smoke", "--packaged-ui-smoke-restart",
+    "--packaged-data-preservation-smoke", "--packaged-data-preservation-smoke-restart",
+    "--packaged-local-rest-smoke",
+  ]);
   assert.ok(calls.every(call => call.executable === "/verified/Sponzey Cabinet.app/Contents/MacOS/cabinet-desktop-shell"));
   assert.equal(calls[0].args[1], calls[1].args[1]);
+  assert.equal(calls[2].args[1], calls[3].args[1]);
   assert.notEqual(calls[0].args[1], calls[2].args[1]);
+  assert.notEqual(calls[2].args[1], calls[4].args[1]);
   assert.equal(JSON.stringify(result).includes(calls[0].args[1]), false);
   await assert.rejects(access(calls[0].args[1]), { code: "ENOENT" });
   await assert.rejects(access(calls[2].args[1]), { code: "ENOENT" });
+  await assert.rejects(access(calls[4].args[1]), { code: "ENOENT" });
 });
 
 test("probe fails before execution on a stale receipt or failed identity guard", async () => {
@@ -106,6 +119,34 @@ test("probe rejects missing restart readback and never starts REST", async () =>
     },
   }), probeError("PACKAGE_PROBE_RESTART_FAILED"));
   assert.deepEqual(stages, ["--packaged-ui-smoke", "--packaged-ui-smoke-restart"]);
+});
+
+test("probe rejects missing preservation restart readback before starting REST", async () => {
+  const stages: string[] = [];
+  await assert.rejects(() => probeUnsignedMacosPackage({
+    root: "/workspace/cabinet", appBundle: "/verified/Sponzey Cabinet.app", dmg: "/verified/cabinet.dmg", receipt,
+    verifyReceipt: async () => {},
+    execute: async (command: { args: string[] }) => {
+      const stage = command.args[0];
+      stages.push(stage);
+      if (stage === "--packaged-ui-smoke") {
+        await mkdir(command.args[1], { recursive: true });
+        await writeFile(join(command.args[1], "initialized"), "ok");
+        return { exitCode: 0, stdout: "phase015_packaged_ui_smoke_initial=passed\nquick_capture_inbox_workflow_verified=true\nerror_count=0\n" };
+      }
+      if (stage === "--packaged-ui-smoke-restart") return { exitCode: 0, stdout: "phase015_packaged_ui_smoke_restart=passed\nattachment_restart_readback_verified=true\ncanvas_text_restart_readback_verified=true\nquick_capture_document_restart_readback_verified=true\ninbox_empty_restart_readback_verified=true\nerror_count=0\n" };
+      if (stage === "--packaged-data-preservation-smoke") {
+        await mkdir(command.args[1], { recursive: true });
+        await writeFile(join(command.args[1], "initialized"), "ok");
+        return { exitCode: 0, stdout: "packaged_data_preservation=passed fixture_fingerprint=shared-attachment-restore-backup-v1\n" };
+      }
+      return { exitCode: 0, stdout: "packaged_data_preservation_restart=failed fixture_fingerprint=shared-attachment-restore-backup-v1\n" };
+    },
+  }), probeError("PACKAGE_PROBE_PRESERVATION_RESTART_FAILED"));
+  assert.deepEqual(stages, [
+    "--packaged-ui-smoke", "--packaged-ui-smoke-restart",
+    "--packaged-data-preservation-smoke", "--packaged-data-preservation-smoke-restart",
+  ]);
 });
 
 test("probe rejects a changed artifact after the initial smoke before restart", async () => {
