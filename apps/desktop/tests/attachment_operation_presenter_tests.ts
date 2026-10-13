@@ -20,6 +20,7 @@ test("every current and planned wire state maps to an explicit presentation stag
     ["object_publish_failed", "Failed"], ["metadata_persist_failed", "RecoveryRequired"],
     ["link_failed", "RecoveryRequired"], ["conflict", "Conflict"],
     ["recovery_required", "RecoveryRequired"], ["cleanup_required", "RecoveryRequired"],
+    ["metadata_cleanup_required", "CleanupRequired"],
     ["failed", "Failed"],
   ] as const;
 
@@ -38,6 +39,7 @@ test("presentation capabilities distinguish cancel retry repair and terminal out
   assert.deepEqual(capabilities("associating"), [false, false, false, false]);
   assert.deepEqual(capabilities("conflict"), [false, true, false, false]);
   assert.deepEqual(capabilities("recovery_required"), [false, false, true, false]);
+  assert.deepEqual(capabilities("metadata_cleanup_required"), [false, false, false, false]);
   assert.deepEqual(capabilities("failed"), [false, false, false, true]);
   assert.deepEqual(capabilities("completed"), [false, false, false, false]);
 });

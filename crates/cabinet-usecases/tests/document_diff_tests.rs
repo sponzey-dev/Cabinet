@@ -140,6 +140,36 @@ fn middle_insertion_preserves_sequence_and_one_based_coordinates() {
 }
 
 #[test]
+fn unicode_and_long_identical_lines_remain_equal_deterministically() {
+    let long_line = "長い行🙂".repeat(2_048);
+    let left = format!("# 제목 漢字🧪\n{long_line}\nCafe\u{301} 가족👨‍👩‍👧‍👦\n");
+    let right = format!("# 제목 漢字🧪\n새 줄 العربية🚀\n{long_line}\nCafe\u{301} 가족👨‍👩‍👧‍👦\n");
+    let diff = DocumentLineDiffService::with_policy(
+        DiffPolicy::new(1, 100_000, 100, 100).expect("unicode diff policy"),
+    );
+
+    let first = complete(diff.compare(&left, &right));
+    let second = complete(diff.compare(&left, &right));
+
+    assert_eq!(first, second);
+    assert_eq!(first.added_count(), 1);
+    assert_eq!(first.removed_count(), 0);
+    assert_eq!(
+        first
+            .lines()
+            .iter()
+            .map(|line| (line.kind(), line.text()))
+            .collect::<Vec<_>>(),
+        vec![
+            (LineDiffKind::Equal, "# 제목 漢字🧪"),
+            (LineDiffKind::Added, "새 줄 العربية🚀"),
+            (LineDiffKind::Equal, long_line.as_str()),
+            (LineDiffKind::Equal, "Cafe\u{301} 가족👨‍👩‍👧‍👦"),
+        ]
+    );
+}
+
+#[test]
 fn deletion_and_replacement_create_deterministic_separate_hunks() {
     let service = service(1);
     let left = "head\ndelete me\nstable 1\nstable 2\nstable 3\nold tail\nend\n";

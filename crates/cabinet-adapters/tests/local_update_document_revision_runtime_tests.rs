@@ -39,6 +39,300 @@ use cabinet_usecases::update_document_revision::{
 };
 
 #[test]
+fn obsolete_save_replay_preserves_newer_current_when_ready_marker_is_missing() {
+    use cabinet_adapters::durable_asset_association_catalog::DurableAssetAssociationCatalog;
+    use cabinet_adapters::local_current_document_attachment_projection::{
+        LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_MARKER_FILE,
+        LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_ROOT,
+    };
+    let temp = TempRoot::new("obsolete-save");
+    seed_revision_one(
+        &temp,
+        AttachmentSnapshotState::known(vec![asset_reference()]).unwrap(),
+    );
+    let old_command = input("old-save", "version-1", "# First save");
+    let first = build_runtime(&temp).execute(old_command.clone()).unwrap();
+    let current = build_runtime(&temp)
+        .execute(input(
+            "new-save",
+            first.version_id().as_str(),
+            "# Latest save",
+        ))
+        .unwrap();
+    let marker = temp
+        .path
+        .join(LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_ROOT)
+        .join(hex("workspace-1"))
+        .join(hex("doc-1"))
+        .join(LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_MARKER_FILE);
+    fs::remove_file(&marker).unwrap();
+    let catalog = DurableAssetAssociationCatalog::new(temp.path.clone());
+    let before = catalog
+        .list_workspace_associations_complete(&workspace(), 1_000)
+        .unwrap();
+    assert_eq!(
+        build_runtime(&temp).execute(old_command).unwrap_err(),
+        UpdateDocumentRevisionError::RecoveryRequired
+    );
+    assert!(
+        !marker.exists(),
+        "stale replay cannot repair the latest attachment marker from older data"
+    );
+    assert_eq!(
+        catalog
+            .list_workspace_associations_complete(&workspace(), 1_000)
+            .unwrap(),
+        before
+    );
+    assert_updated_state(&temp, current.version_id(), "# Latest save", 3);
+}
+
+#[test]
+fn borrowed_save_requires_exact_same_root_origin_without_nested_claim() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_adapters::local_document_mutation_lock::LocalDocumentMutationLock;
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    use cabinet_usecases::workspace_asset_mutation_guard::{
+        AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationScope,
+    };
+    for foreign in [true, false] {
+        let temp = TempRoot::new("borrowed-save");
+        let other = TempRoot::new("foreign-save");
+        seed_revision_one(
+            &temp,
+            AttachmentSnapshotState::known(vec![asset_reference()]).unwrap(),
+        );
+        let origin_root = if foreign {
+            other.path.clone()
+        } else {
+            temp.path.clone()
+        };
+        let claims = LocalWorkspaceMutationClaim::new(origin_root.clone());
+        let root = AcquireWorkspaceAssetMutationGuardUsecase::new()
+            .execute(
+                &workspace(),
+                WorkspaceAssetMutationScope::Targets(&[]),
+                &claims,
+                &DurableAssetOriginalDeletionOperationRepository::new(origin_root),
+            )
+            .unwrap();
+        let doc = LocalDocumentMutationLock::new(temp.path.clone())
+            .acquire(&workspace(), &document())
+            .unwrap();
+        let mut runtime = build_runtime(&temp);
+        let command = input("borrowed-save", "version-1", "# Borrowed save");
+        let wrong_origin = claims.clone();
+        assert_eq!(
+            runtime
+                .execute_with_guards(command.clone(), &doc, &root, &wrong_origin)
+                .unwrap_err(),
+            UpdateDocumentRevisionError::RecoveryRequired
+        );
+        assert_history_count(&temp, 1);
+        if foreign {
+            assert_eq!(
+                runtime
+                    .execute_with_guards(command, &doc, &root, &claims)
+                    .unwrap_err(),
+                UpdateDocumentRevisionError::RecoveryRequired
+            );
+            assert_history_count(&temp, 1);
+        } else {
+            runtime
+                .execute_with_guards(command, &doc, &root, &claims)
+                .unwrap();
+            assert_history_count(&temp, 2);
+            assert!(claims.acquire(&workspace()).is_err());
+        }
+    }
+}
+
+#[test]
+fn save_authorizes_complete_current_scope_and_fails_closed_before_append() {
+    use cabinet_adapters::durable_asset_association_catalog::DurableAssetAssociationCatalog;
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_domain::asset::AssetAssociation;
+    use cabinet_domain::asset_original_deletion_operation::{
+        AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId,
+        AssetOriginalDeletionState,
+    };
+    use cabinet_ports::asset_association_catalog::AssetAssociationCatalog;
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+    for case in [
+        "canonical",
+        "physical_unknown",
+        "unrelated",
+        "corrupt",
+        "overflow",
+    ] {
+        let temp = TempRoot::new(case);
+        let state = if case == "physical_unknown" {
+            AttachmentSnapshotState::legacy_unknown()
+        } else if case == "overflow" {
+            AttachmentSnapshotState::known(Vec::new()).unwrap()
+        } else {
+            AttachmentSnapshotState::known(vec![asset_reference()]).unwrap()
+        };
+        seed_revision_one(&temp, state);
+        let mut catalog = DurableAssetAssociationCatalog::new(temp.path.clone());
+        if case == "physical_unknown" {
+            catalog
+                .link(
+                    &workspace(),
+                    AssetAssociation::new(
+                        asset_reference().asset_id().clone(),
+                        document(),
+                        "Attachment",
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+        } else if case == "overflow" {
+            for number in 1..=501 {
+                catalog
+                    .link(
+                        &workspace(),
+                        AssetAssociation::new(
+                            AssetId::from_sha256_hex(&format!("{number:064x}")).unwrap(),
+                            document(),
+                            "synthetic",
+                        )
+                        .unwrap(),
+                    )
+                    .unwrap();
+            }
+        }
+        if case == "corrupt" {
+            let namespace = temp.path.join("operations/asset-original-deletion");
+            fs::create_dir_all(&namespace).unwrap();
+            fs::write(namespace.join("records"), b"invalid namespace").unwrap();
+        } else if case != "overflow" {
+            let target = if case == "unrelated" {
+                AssetId::from_sha256_hex(&"b".repeat(64)).unwrap()
+            } else {
+                asset_reference().asset_id().clone()
+            };
+            DurableAssetOriginalDeletionOperationRepository::new(temp.path.clone())
+                .reserve(
+                    AssetOriginalDeletionOperation::restore(
+                        AssetOriginalDeletionOperationId::new("save-delete").unwrap(),
+                        workspace(),
+                        target,
+                        1,
+                        AssetOriginalDeletionState::Reserving,
+                        None,
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+        }
+        let before = catalog
+            .list_workspace_associations_complete(&workspace(), 1_000)
+            .unwrap();
+        let result = build_runtime(&temp).execute(input("save-scope", "version-1", "# Saved"));
+        if case == "unrelated" {
+            let output = result.expect("unrelated asset does not block exact scope");
+            assert_history_count(&temp, 2);
+            assert_eq!(current_pointer(&temp).as_ref(), Some(output.version_id()));
+        } else {
+            assert_eq!(
+                result.unwrap_err(),
+                UpdateDocumentRevisionError::RecoveryRequired
+            );
+            assert_history_count(&temp, 1);
+            assert_eq!(
+                current_pointer(&temp),
+                Some(VersionId::new("version-1").unwrap())
+            );
+            assert_eq!(
+                catalog
+                    .list_workspace_associations_complete(&workspace(), 1_000)
+                    .unwrap(),
+                before
+            );
+            assert!(
+                LocalDocumentOperationJournal::new(temp.path.join(LOCAL_DOCUMENT_JOURNAL_ROOT))
+                    .load_operation(&DocumentOperationId::new("save-scope").unwrap())
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+}
+
+#[test]
+fn update_rejects_a_busy_common_workspace_before_version_append() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let temp = TempRoot::new("root-busy");
+    seed_revision_one(&temp, AttachmentSnapshotState::legacy_unknown());
+    let claims = LocalWorkspaceMutationClaim::new(temp.path.clone());
+    let lease = claims.acquire(&workspace()).unwrap();
+    let error = build_runtime(&temp)
+        .execute(input("update-root-busy", "version-1", "blocked body"))
+        .expect_err("Root held");
+    assert_eq!(error, UpdateDocumentRevisionError::RecoveryRequired);
+    assert_eq!(
+        current_pointer(&temp),
+        Some(VersionId::new("version-1").unwrap())
+    );
+    assert_history_count(&temp, 1);
+    assert_eq!(
+        projected_current(&temp).unwrap().body().as_str(),
+        "seed body"
+    );
+    drop(lease);
+}
+
+#[test]
+fn update_preserves_current_references_and_refreshes_ready_version_after_restart() {
+    use cabinet_adapters::local_current_asset_reference_reader::LocalCurrentAssetReferenceReader;
+    use cabinet_adapters::local_current_document_attachment_projection::LocalCurrentDocumentAttachmentProjection;
+    use cabinet_ports::committed_version_record_reader::CommittedVersionRecordReader;
+    use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReader;
+    use cabinet_usecases::project_current_document_attachments::{
+        ProjectCurrentDocumentAttachmentsInput, ProjectCurrentDocumentAttachmentsUsecase,
+    };
+    let temp = TempRoot::new("ready-after-save");
+    seed_revision_one(
+        &temp,
+        AttachmentSnapshotState::known(vec![asset_reference()]).unwrap(),
+    );
+    let record = LocalVersionStore::new(temp.path.join(LOCAL_DOCUMENT_VERSION_ROOT))
+        .get_committed_version_record(
+            &workspace(),
+            &document(),
+            &VersionId::new("version-1").unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+    ProjectCurrentDocumentAttachmentsUsecase::new()
+        .execute(
+            ProjectCurrentDocumentAttachmentsInput::new("workspace-1", "doc-1", record),
+            &mut LocalCurrentDocumentAttachmentProjection::new(temp.path.clone()),
+        )
+        .unwrap();
+    let read = || {
+        LocalCurrentAssetReferenceReader::new(temp.path.clone())
+            .read_current_reference_counts(&workspace(), asset_reference().asset_id())
+    };
+    assert_eq!(read().unwrap().document_references(), 1);
+    let command = input("update-ready", "version-1", "# Updated\nbody");
+    let updated = build_runtime(&temp).execute(command.clone()).unwrap();
+    assert_eq!(
+        read()
+            .expect("new current must retain exact Ready version")
+            .document_references(),
+        1
+    );
+    let replayed = build_runtime(&temp).execute(command).unwrap();
+    assert_eq!(replayed.version_id(), updated.version_id());
+    assert_eq!(read().unwrap().document_references(), 1);
+    assert_updated_state(&temp, updated.version_id(), "# Updated\nbody", 2);
+}
+
+#[test]
 fn local_update_preserves_attachment_and_replays_after_restart() {
     let temp = TempRoot::new("update-restart");
     seed_revision_one(

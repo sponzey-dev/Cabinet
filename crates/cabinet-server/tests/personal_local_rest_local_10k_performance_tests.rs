@@ -53,6 +53,7 @@ const FIXTURE_FINGERPRINT: &str = "personal-local-rest-current-10k-v1";
 #[test]
 #[ignore = "release-only personal-local REST current read/search latency acceptance evidence"]
 fn local_10k_current_rest_read_search_paths_meet_the_300ms_p95_goal() {
+    assert!(!cfg!(debug_assertions), "acceptance requires release mode");
     let root = TempRoot::new();
     let fixture = seed(root.path());
     let ports = PersonalLocalKnowledgePorts::open(root.path(), body_policy()).expect("open ports");
@@ -76,6 +77,10 @@ fn local_10k_current_rest_read_search_paths_meet_the_300ms_p95_goal() {
             request.operation,
         );
     }
+    drop(audit);
+    drop(ports);
+    fs::remove_dir_all(root.path()).expect("cleanup owned REST fixture");
+    assert!(!root.path().exists());
 }
 
 fn measure_p95(
@@ -130,7 +135,37 @@ fn assert_success(
     )
     .serve_one()
     .expect("serve one");
-    assert!(client.join().expect("client").starts_with("HTTP/1.1 200"));
+    let response = client.join().expect("client");
+    assert!(response.starts_with("HTTP/1.1 200"));
+    assert!(response_is_complete(response.as_bytes()), "complete HTTP response");
+    let (_, body) = response.split_once("\r\n\r\n").expect("HTTP body");
+    let value: serde_json::Value = serde_json::from_str(body).expect("JSON body");
+    assert!(value["error"].is_null(), "success must not contain an error");
+    assert!(!value["source_revision"].as_str().expect("source revision").is_empty());
+    match request.operation {
+        "search" => {
+            let items = value["items"].as_array().expect("search items");
+            assert_eq!(items.len(), 20, "populated bounded search page");
+            assert!(!value["next_cursor"].as_str().expect("continuation").is_empty());
+            let mut resources = std::collections::HashSet::new();
+            for item in items {
+                let resource = item["resource"].as_str().expect("resource");
+                assert!(resource.starts_with("cabinet://knowledge/v2/document/"));
+                assert!(resources.insert(resource), "unique search result");
+                assert_eq!(item["source"], "document");
+                assert!(item["title"].as_str().expect("title").starts_with("Benchmark "));
+                assert!(!item["citation"].as_str().expect("citation").is_empty());
+                assert!(!item["source_revision"].as_str().expect("item revision").is_empty());
+            }
+        }
+        "read" => {
+            let request_body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+            assert_eq!(value["resource"], request_body["uri"]);
+            assert_eq!(value["title"], "Benchmark 09999");
+            assert_eq!(value["markdown"], "benchmark indexed content 09999");
+        }
+        _ => panic!("unexpected measured operation"),
+    }
 }
 
 fn read_complete_http_response(stream: &mut TcpStream) -> String {

@@ -369,6 +369,40 @@ impl AssetReference {
     }
 }
 
+/// Complete counts of current Document and Canvas references to one asset.
+///
+/// Historical version references are intentionally excluded by the approved deletion policy.
+/// Callers must obtain both counts from complete, current-authority reads; query failure and
+/// incomplete projection handling belong to the usecase/adapter boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurrentAssetReferenceCounts {
+    document_references: u64,
+    canvas_references: u64,
+}
+
+impl CurrentAssetReferenceCounts {
+    /// Creates a snapshot from complete current Document and Canvas reference counts.
+    pub const fn new(document_references: u64, canvas_references: u64) -> Self {
+        Self {
+            document_references,
+            canvas_references,
+        }
+    }
+
+    pub const fn document_references(self) -> u64 {
+        self.document_references
+    }
+
+    pub const fn canvas_references(self) -> u64 {
+        self.canvas_references
+    }
+
+    /// Allows deletion only when neither current surface references the asset.
+    pub const fn allows_original_deletion(self) -> bool {
+        self.document_references == 0 && self.canvas_references == 0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssetLifecycleState {
     Registered,

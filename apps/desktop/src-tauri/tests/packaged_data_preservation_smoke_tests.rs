@@ -21,7 +21,7 @@ fn packaged_binary_preserves_shared_attachment_flow_across_process_restart() {
     );
     assert_eq!(
         String::from_utf8_lossy(&initial.stdout).trim(),
-        "packaged_data_preservation=passed fixture_fingerprint=shared-attachment-restore-backup-v1"
+        "packaged_data_preservation=passed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true"
     );
     assert!(initial.stderr.is_empty());
 
@@ -38,7 +38,7 @@ fn packaged_binary_preserves_shared_attachment_flow_across_process_restart() {
     );
     assert_eq!(
         String::from_utf8_lossy(&restarted.stdout).trim(),
-        "packaged_data_preservation_restart=passed fixture_fingerprint=shared-attachment-restore-backup-v1"
+        "packaged_data_preservation_restart=passed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true"
     );
     assert!(restarted.stderr.is_empty());
 }

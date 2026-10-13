@@ -81,6 +81,23 @@ test("label fade maps to a bounded zoom-aware Sigma size threshold", () => {
   assert.equal(labelRenderedSizeThreshold(400), 12);
 });
 
+test("maximum label fade keeps center selected neighbor and pinned labels visible", () => {
+  const mapped = mapTopologyRendererModel({
+    nodes: [
+      { key: "center", title: "중심", kind: "document", selected: false, center: true, canNavigate: true, emphasis: "primary" },
+      { key: "selected", title: "선택", kind: "document", selected: true, center: false, canNavigate: true, emphasis: "primary" },
+      { key: "neighbor", title: "이웃", kind: "document", selected: false, center: false, canNavigate: true, emphasis: "neighbor" },
+      { key: "pinned", title: "고정", kind: "document", selected: false, center: false, canNavigate: true, emphasis: "normal", pinned: true },
+      { key: "ordinary", title: "일반", kind: "document", selected: false, center: false, canNavigate: true, emphasis: "normal" },
+    ],
+    edges: [],
+    appearance: { arrows: true, labelFadePercent: 200, nodeScalePercent: 100, linkThicknessPercent: 100 },
+  });
+
+  assert.deepEqual(mapped.nodes.map((node) => node.forceLabel), [true, true, true, true, false]);
+  assert.equal(mapped.labelRenderedSizeThreshold, 12);
+});
+
 test("Sigma topology mapper gives presentation tag nodes and relations distinct bounded colors", () => {
   const mapped = mapTopologyRendererModel({
     nodes: [

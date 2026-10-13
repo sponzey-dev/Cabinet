@@ -1,6 +1,6 @@
 import type { TauriInvoke } from "./tauri_home_transport.ts";
 
-const importStates = ["selected", "validating", "staging", "hashing", "publishing_object", "persisting_metadata", "preparing_revision", "linking", "associating", "projecting", "verifying", "completed", "validation_failed", "staging_failed", "object_publish_failed", "metadata_persist_failed", "link_failed", "cancelling", "cancelled", "conflict", "recovery_required", "cleanup_required", "failed"] as const;
+const importStates = ["selected", "validating", "staging", "hashing", "publishing_object", "persisting_metadata", "preparing_revision", "linking", "associating", "projecting", "verifying", "completed", "validation_failed", "staging_failed", "object_publish_failed", "metadata_persist_failed", "link_failed", "cancelling", "cancelled", "conflict", "recovery_required", "cleanup_required", "metadata_cleanup_required", "failed"] as const;
 export type DesktopAssetImportState = typeof importStates[number];
 
 export interface DesktopAssetImportDescriptor {

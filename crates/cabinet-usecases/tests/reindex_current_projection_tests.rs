@@ -16,6 +16,25 @@ use cabinet_usecases::reindex_projection::{
 };
 
 #[test]
+fn reindex_rejects_acknowledged_enqueue_without_durable_readback() {
+    let mut repository = Repository::new([]);
+    repository.discard_effects = true;
+    let result = ReindexCurrentProjectionUsecase::new().execute(input(), &Pointer::current(), &mut repository);
+    assert_eq!(result, Err(ReindexCurrentProjectionError::RepositoryConflict));
+    assert_eq!(repository.enqueued.len(), 1, "stop after the first unverified effect");
+}
+
+#[test]
+fn reindex_rejects_acknowledged_reset_that_keeps_terminal_record() {
+    let mut repository = Repository::new([(ProjectionKind::Search, ProjectionWorkState::Ready)]);
+    repository.discard_effects = true;
+    let result = ReindexCurrentProjectionUsecase::new().execute(input(), &Pointer::current(), &mut repository);
+    assert_eq!(result, Err(ReindexCurrentProjectionError::RepositoryConflict));
+    assert_eq!(repository.replaced.len(), 1);
+    assert!(repository.enqueued.is_empty(), "do not continue after an unverified reset");
+}
+
+#[test]
 fn reindex_enqueues_missing_resets_terminal_and_reports_counts() {
     let pointer = Pointer::current();
     let mut repository = Repository::new([
@@ -149,6 +168,7 @@ struct Repository {
     enqueued: Vec<ProjectionKind>,
     replaced: Vec<(ProjectionWork, ProjectionWorkState)>,
     error: Option<ProjectionWorkRepositoryError>,
+    discard_effects: bool,
 }
 impl Repository {
     fn new<const N: usize>(states: [(ProjectionKind, ProjectionWorkState); N]) -> Self {
@@ -173,6 +193,7 @@ impl Repository {
             enqueued: Vec::new(),
             replaced: Vec::new(),
             error: None,
+            discard_effects: false,
         }
     }
 }
@@ -184,7 +205,11 @@ impl ProjectionWorkRepository for Repository {
         if let Some(error) = self.error {
             return Err(error);
         }
+        if self.records.iter().any(|record| record.identity().idempotency_key() == work.identity().idempotency_key()) {
+            return Ok(ProjectionEnqueueOutcome::AlreadyExists);
+        }
         self.enqueued.push(work.identity().kind());
+        if !self.discard_effects { self.records.push(work); }
         Ok(ProjectionEnqueueOutcome::Enqueued)
     }
     fn get(
@@ -208,6 +233,13 @@ impl ProjectionWorkRepository for Repository {
         if let Some(error) = self.error {
             return Err(error);
         }
+        let index = self.records.iter().position(|record|
+            record.identity().idempotency_key() == work.identity().idempotency_key())
+            .ok_or(ProjectionWorkRepositoryError::NotFound)?;
+        if self.records[index].state() != expected {
+            return Err(ProjectionWorkRepositoryError::Conflict);
+        }
+        if !self.discard_effects { self.records[index] = work.clone(); }
         self.replaced.push((work, expected));
         Ok(())
     }

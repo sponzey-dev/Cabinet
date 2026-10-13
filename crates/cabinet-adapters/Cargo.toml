@@ -18,5 +18,6 @@ sha2 = "0.10"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 security-framework = "=3.7.0"
 security-framework-sys = "=2.17.0"

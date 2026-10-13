@@ -182,3 +182,32 @@ test("desktop entry owns one route-invariant sidebar document list", () => {
   assert.ok((source.match(/\.\.\.sidebarDocumentTree/g) ?? []).length >= 4);
   assert.match(source, /}, sidebarDocumentTree\);/);
 });
+
+test("new documents refresh the root-owned recent shortcuts after their first durable projection", () => {
+  const createFlow = source.slice(
+    source.indexOf("const createNewDocument"),
+    source.indexOf("const resumeDocument"),
+  );
+  assert.match(createFlow, /"DocumentCreated"[\s\S]{0,500}?await loadHome\(true\)/);
+});
+
+test("committed manual saves and autosaves refresh the root-owned recent shortcuts", () => {
+  const manualSaveFlow = source.slice(
+    source.indexOf("const runAuthoringSave"),
+    source.indexOf("const requestCurrentDocumentDelete"),
+  );
+  const autosaveFlow = source.slice(
+    source.indexOf("const runAuthoringAutosave"),
+    source.indexOf("const timer = setTimeout(runAuthoringAutosave"),
+  );
+  assert.match(manualSaveFlow, /snapshot\.saveState === DocumentSaveCoordinatorState\.Saved[\s\S]*await loadHome\(true\)/);
+  assert.match(autosaveFlow, /snapshot\.saveState === DocumentSaveCoordinatorState\.Saved[\s\S]*await loadHome\(true\)/);
+});
+
+test("restoring a document version refreshes the root-owned recent shortcuts", () => {
+  const restoreFlow = source.slice(
+    source.indexOf("const applyAuthoringRestore"),
+    source.indexOf("const requestAuthoringRestoreConfirmation"),
+  );
+  assert.match(restoreFlow, /"CurrentVersionCommitted"[\s\S]*await loadHome\(true\)/);
+});

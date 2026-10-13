@@ -12,6 +12,80 @@ use cabinet_domain::projection_work::ProjectionChangeKind;
 use cabinet_ports::projection_work::ProjectionWorkRepository;
 
 #[test]
+fn confirmed_restore_preserves_current_asset_bytes_when_workspace_is_busy() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_domain::workspace::WorkspaceId;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let root = temp_root("restore-busy");
+    seed_workspace(&root, "workspace-1");
+    let runtime = runtime(root.clone());
+    assert!(
+        runtime
+            .create(DesktopBackupPackageRequestDto {
+                workspace_id: "workspace-1".into(),
+                package_id: "before-change".into(),
+            })
+            .ok
+    );
+    let object_root = root.join("assets/objects").join(hex("workspace-1"));
+    let object = fs::read_dir(&object_root)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(&object, b"newer canonical object bytes").unwrap();
+    let claims = LocalWorkspaceMutationClaim::new(root.clone());
+    let lease = claims
+        .acquire(&WorkspaceId::new("workspace-1").unwrap())
+        .unwrap();
+    let result = runtime.confirm(DesktopRestoreConfirmRequestDto {
+        workspace_id: "workspace-1".into(),
+        package_id: "before-change".into(),
+        operation_id: "busy-restore".into(),
+        confirmed: true,
+    });
+    assert_eq!(
+        fs::read(&object).unwrap(),
+        b"newer canonical object bytes",
+        "restore must not replace canonical bytes under another writer: {result:?}"
+    );
+    assert!(
+        !result.ok || result.state != "Completed",
+        "busy restore cannot certify completion: {result:?}"
+    );
+    assert!(result.retryable, "contention must permit retry: {result:?}");
+    assert!(
+        !root.join("restore-operations").exists(),
+        "busy restore must not stage an operation"
+    );
+    let unconfirmed = runtime.confirm(DesktopRestoreConfirmRequestDto {
+        workspace_id: "workspace-1".into(),
+        package_id: "before-change".into(),
+        operation_id: "not-confirmed".into(),
+        confirmed: false,
+    });
+    assert_eq!(
+        unconfirmed.error_code.as_deref(),
+        Some("RESTORE_CONFIRMATION_REQUIRED")
+    );
+    drop(lease);
+    let retried = runtime.confirm(DesktopRestoreConfirmRequestDto {
+        workspace_id: "workspace-1".into(),
+        package_id: "before-change".into(),
+        operation_id: "busy-restore".into(),
+        confirmed: true,
+    });
+    assert!(
+        retried.ok,
+        "released authority must permit the same request: {retried:?}"
+    );
+    assert_eq!(retried.state, "Completed");
+    assert_eq!(fs::read(&object).unwrap(), b"assets/objects-data");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn native_runtime_creates_and_previews_ui_safe_complete_manifest() {
     let root = temp_root("create-preview");
     seed_workspace(&root, "workspace-1");

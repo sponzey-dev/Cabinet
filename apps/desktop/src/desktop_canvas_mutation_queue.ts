@@ -64,6 +64,16 @@ export function createDesktopCanvasMutationQueue(
     }
   };
 
+  const startDrain = (): void => {
+    drainPromise = drain().finally(() => {
+      drainPromise = undefined;
+      if (queueState !== "Disposed" && pending.length > 0) {
+        startDrain();
+        return drainPromise;
+      }
+    });
+  };
+
   return Object.freeze({
     enqueue(draft: DesktopCanvasMutationDraft): DesktopCanvasMutationEnqueueResult {
       if (queueState === "Disposed") return "disposed";
@@ -71,7 +81,7 @@ export function createDesktopCanvasMutationQueue(
       pending.push(Object.freeze({ ...draft }) as DesktopCanvasMutationDraft);
       queueState = drainPromise || pending.length > 1 ? "SaveQueued" : "Saving";
       if (!drainPromise) {
-        drainPromise = drain().finally(() => { drainPromise = undefined; });
+        startDrain();
       }
       return "accepted";
     },

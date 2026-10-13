@@ -6,6 +6,7 @@ use cabinet_adapters::local_current_document_version_pointer::LocalCurrentDocume
 use cabinet_adapters::local_document_repository::LocalDocumentRepository;
 use cabinet_desktop_shell::{
     DesktopGlobalKnowledgeGraphRequestDto, DesktopGlobalKnowledgeGraphRuntime,
+    DesktopKnowledgeGraphRuntime, DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto,
 };
 use cabinet_domain::version::{
     AttachmentSnapshotState, DocumentSnapshotRef, VersionAuthor, VersionEntry, VersionSummary,
@@ -406,11 +407,10 @@ fn seed_current_version(
     let snapshot = VersionSnapshot::with_attachment_state(
         document.clone(),
         snapshot_ref,
-        DocumentBody::new(
-            &format!("# 문서 {document_id}\n"),
-            DocumentBodyPolicy::new(1024 * 1024).unwrap(),
-        )
-        .unwrap(),
+        // Reconciliation verifies live current and exact version bytes agree;
+        // keep tags as well as the title from the seeded canonical source.
+        LocalDocumentRepository::new(root.join("authoring-current"))
+            .get_current_by_id(workspace, &document).unwrap().unwrap().body().clone(),
         AttachmentSnapshotState::known(Vec::new()).unwrap(),
     );
     cabinet_adapters::local_version_store::LocalVersionStore::with_body_policy(
@@ -576,6 +576,55 @@ fn native_global_graph_uses_the_same_safe_document_and_attachment_labels_as_loca
             .iter()
             .any(|node| node.label == asset_id.as_str())
     );
+
+    let local = DesktopKnowledgeGraphRuntime::new(temp.path.clone()).execute(
+        DesktopLocalCommandRequestDto {
+            command_name: "get_graph_projection".into(),
+            payload: DesktopLocalCommandPayloadDto::GraphProjection {
+                workspace_id: "workspace-1".into(),
+                document_id: "doc-a".into(),
+                depth: 1,
+                direction: "both".into(),
+                include_unresolved: true,
+                include_assets: true,
+                node_limit: 10,
+                edge_limit: 10,
+            },
+        },
+    );
+    assert!(local.ok, "local={local:?}");
+    let local = local.data.unwrap();
+    for identity in ["doc-a", asset_id.as_str()] {
+        let local_node = local.nodes.iter().find(|node| node.id == identity).unwrap();
+        let global_node = data.nodes.iter().find(|node| node.id == identity).unwrap();
+        assert_eq!(local_node.kind, global_node.kind);
+        assert_eq!(local_node.label, global_node.label);
+        assert_eq!(local_node.breadcrumb_label, global_node.breadcrumb_label);
+        assert_eq!(local_node.availability, global_node.availability);
+        assert_eq!(local_node.can_navigate, global_node.can_navigate);
+        assert_eq!(local_node.tags, global_node.tags);
+    }
+    let local_edges = local
+        .edges
+        .iter()
+        .map(|edge| (
+            edge.id.as_str(),
+            edge.source_id.as_str(),
+            edge.target_id.as_str(),
+            edge.kind.as_str(),
+        ))
+        .collect::<Vec<_>>();
+    let global_edges = data
+        .edges
+        .iter()
+        .map(|edge| (
+            edge.id.as_str(),
+            edge.source_id.as_str(),
+            edge.target_id.as_str(),
+            edge.kind.as_str(),
+        ))
+        .collect::<Vec<_>>();
+    assert_eq!(local_edges, global_edges);
 }
 
 fn seed_graph_pointer(

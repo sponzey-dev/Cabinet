@@ -34,6 +34,78 @@ use cabinet_ports::search_index::{
 use cabinet_usecases::asset_search_projection_worker::AssetSearchProjectionWorkerPolicy;
 
 #[test]
+fn warm_reader_does_not_backfill_missing_projection_keys() {
+    let root = std::env::temp_dir().join(format!("cabinet-fts5-read-only-backfill-{}", std::process::id()));
+    let _ = std::fs::remove_file(&root);
+    let workspace = WorkspaceId::new("workspace").unwrap();
+    let mut index = Fts5SearchIndex::open(&root).unwrap();
+    index.upsert_document(&workspace, SearchDocumentRecord::new(
+        DocumentId::new("warm-document").unwrap(), DocumentTitle::new("Warm title").unwrap(),
+        DocumentPath::new("warm.md").unwrap(),
+        DocumentBody::new("warm needle", DocumentBodyPolicy::new(1024).unwrap()).unwrap(),
+    )).unwrap();
+    drop(index);
+    let connection = rusqlite::Connection::open(&root).unwrap();
+    connection.execute("DELETE FROM document_projection_keys", []).unwrap();
+    drop(connection);
+    let before = std::fs::read(&root).unwrap();
+    let mut index = Fts5SearchIndex::open_read_only(&root).unwrap();
+    assert!(index.needs_key_backfill().unwrap());
+    assert_eq!(index.search(&workspace, SearchQuery::new("needle", 10).unwrap()).unwrap().results().len(), 1);
+    assert!(index.delete_document(&workspace, &DocumentId::new("warm-document").unwrap()).is_err());
+    drop(index);
+    assert!(std::fs::read(&root).unwrap() == before, "warm reader must not backfill keys or permit writes");
+    let writer = Fts5SearchIndex::open_initialized_writer(&root).unwrap();
+    assert!(writer.needs_key_backfill().unwrap(), "scoped writer open must not backfill globally");
+    drop(writer);
+    assert!(std::fs::read(&root).unwrap() == before);
+    std::fs::remove_file(root).unwrap();
+}
+
+#[test]
+fn read_only_open_does_not_create_missing_index_or_repair_incomplete_schema() {
+    let root = std::env::temp_dir().join(format!("cabinet-fts5-read-only-schema-{}", std::process::id()));
+    let _ = std::fs::remove_file(&root);
+    assert!(Fts5SearchIndex::open_read_only(&root).is_err());
+    assert!(Fts5SearchIndex::open_initialized_writer(&root).is_err());
+    assert!(!root.exists());
+    let connection = rusqlite::Connection::open(&root).unwrap();
+    connection.execute("CREATE TABLE unrelated(value TEXT)", []).unwrap();
+    drop(connection);
+    let before = std::fs::read(&root).unwrap();
+    assert!(Fts5SearchIndex::open_read_only(&root).is_err());
+    assert!(std::fs::read(&root).unwrap() == before);
+    std::fs::remove_file(root).unwrap();
+}
+
+#[test]
+fn read_only_open_refuses_wal_mode_and_recovery_sidecars_without_mutation() {
+    let root = std::env::temp_dir().join(format!("cabinet-fts5-read-only-wal-{}", std::process::id()));
+    let _ = std::fs::remove_file(&root);
+    drop(Fts5SearchIndex::open(&root).unwrap());
+    let mut journal = root.as_os_str().to_os_string();
+    journal.push("-journal");
+    let journal = std::path::PathBuf::from(journal);
+    std::fs::write(&journal, b"synthetic recovery evidence").unwrap();
+    let before = std::fs::read(&root).unwrap();
+    assert!(Fts5SearchIndex::open_read_only(&root).is_err());
+    assert!(std::fs::read(&root).unwrap() == before);
+    assert!(std::fs::read(&journal).unwrap() == b"synthetic recovery evidence");
+    std::fs::remove_file(journal).unwrap();
+    let connection = rusqlite::Connection::open(&root).unwrap();
+    connection.pragma_update(None, "journal_mode", "WAL").unwrap();
+    drop(connection);
+    let before = std::fs::read(&root).unwrap();
+    assert!(Fts5SearchIndex::open_read_only(&root).is_err());
+    assert!(std::fs::read(&root).unwrap() == before);
+    for suffix in ["-wal", "-shm"] {
+        let mut sidecar = root.as_os_str().to_os_string(); sidecar.push(suffix);
+        assert!(!std::path::PathBuf::from(sidecar).exists());
+    }
+    std::fs::remove_file(root).unwrap();
+}
+
+#[test]
 fn fts5_adapter_upserts_searches_and_deletes_through_the_legacy_port() {
     let workspace = WorkspaceId::new("workspace").unwrap();
     let mut index = Fts5SearchIndex::in_memory().expect("fts index");

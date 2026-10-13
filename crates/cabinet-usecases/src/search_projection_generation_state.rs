@@ -54,6 +54,9 @@ impl AdvanceSearchProjectionGenerationUsecase {
         Self
     }
 
+    /// Acknowledged writes require exact persisted generation readback. Callers
+    /// retain their mutation authority through this read; an unverified transition
+    /// cannot be reported as successful activation or silently retried as a new build.
     pub fn execute(
         &self,
         input: AdvanceSearchProjectionGenerationInput,
@@ -81,6 +84,9 @@ impl AdvanceSearchProjectionGenerationUsecase {
             repository
                 .replace(generation.clone(), expected)
                 .map_err(map_repository_error)?;
+        }
+        if repository.get().map_err(map_repository_error)? != Some(generation.clone()) {
+            return Err(SearchProjectionGenerationStateError::Conflict);
         }
         Ok(AdvanceSearchProjectionGenerationOutput { generation })
     }

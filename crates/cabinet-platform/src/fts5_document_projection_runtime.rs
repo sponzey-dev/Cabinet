@@ -15,6 +15,9 @@ use cabinet_usecases::{
 use crate::fts5_search_index::Fts5SearchIndex;
 
 /// Composes durable document projection work with the selected local FTS5 adapter.
+/// Low-level composition only: this helper does not acquire mutation authority.
+/// The caller must retain complete scoped authority across the whole batch, or use
+/// the guarded usecase for per-work admission as the selected desktop runtime does.
 pub fn run_fts5_document_projection_worker<R, P, D, V, M>(
     policy: ProjectionWorkerPolicy,
     repository: &mut R,

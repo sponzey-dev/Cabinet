@@ -70,6 +70,9 @@ import {
   unlinkDesktopSelectedAsset,
   type DesktopAssetSurfaceSnapshot,
 } from "./desktop_asset_controller.ts";
+import { requestOriginalDeletionPreview, loadOriginalDeletionPreview, confirmOriginalDeletion,
+  executeOriginalDeletion, mergeOriginalDeletionResult, cancelOriginalDeletion } from "./desktop_asset_original_deletion_controller.ts";
+import { createTauriAssetOriginalDeletionTransport } from "./tauri_asset_original_deletion_transport.ts";
 import {
   beginDesktopCanvasDrag,
   beginDesktopCanvasResize,
@@ -327,6 +330,7 @@ const projectionClient = bootstrapInvoke ? createTauriProjectionTransport(bootst
 const globalGraphClient = bootstrapInvoke ? createTauriGlobalGraphTransport(bootstrapInvoke) : undefined;
 const graphPreferenceClient = bootstrapInvoke ? createTauriGraphPreferenceTransport(bootstrapInvoke) : undefined;
 const assetImportClient = bootstrapInvoke ? createTauriAssetImportTransport(bootstrapInvoke) : undefined;
+const assetOriginalDeletionClient = bootstrapInvoke ? createTauriAssetOriginalDeletionTransport(bootstrapInvoke) : undefined;
 const canvasClient = bootstrapInvoke ? createTauriCanvasTransport(bootstrapInvoke) : undefined;
 const canvasCatalogClient = bootstrapInvoke ? createTauriCanvasCatalogTransport(bootstrapInvoke) : undefined;
 const backupClient = bootstrapInvoke ? createTauriBackupRecoveryTransport(bootstrapInvoke) : undefined;
@@ -1366,6 +1370,35 @@ function DesktopApp(): React.ReactElement {
     return result;
   }, [commitAssetSnapshot, synchronizeAssetProjection]);
 
+  const runOriginalDeletePreview = useCallback(async () => {
+    if (!assetOriginalDeletionClient) return;
+    const loading = requestOriginalDeletionPreview(assetSnapshotRef.current);
+    if (loading === assetSnapshotRef.current) return;
+    commitAssetSnapshot(loading);
+    const result = await loadOriginalDeletionPreview(assetOriginalDeletionClient, loading);
+    const current = assetSnapshotRef.current;
+    const merged = mergeOriginalDeletionResult(current, result);
+    if (merged !== current) commitAssetSnapshot(merged);
+  }, [commitAssetSnapshot]);
+
+  const runOriginalDeleteConfirm = useCallback(async () => {
+    if (!assetOriginalDeletionClient) return;
+    const current = assetSnapshotRef.current;
+    const applying = confirmOriginalDeletion(current, () => bootstrapUuidSource ? `asset-original-delete-${bootstrapUuidSource()}` : "");
+    if (applying === current) return;
+    commitAssetSnapshot(applying);
+    if (applying.originalDeletion?.phase !== "Applying") return;
+    const result = await executeOriginalDeletion(assetOriginalDeletionClient, applying);
+    const latest = assetSnapshotRef.current;
+    const merged = mergeOriginalDeletionResult(latest, result);
+    if (merged === latest) return;
+    commitAssetSnapshot(merged);
+    if (merged.originalDeletion?.phase === "Completed") {
+      if (merged.scope === "Workspace") await runAssetWorkspaceLibrary();
+      else await runAssetQuery();
+    }
+  }, [commitAssetSnapshot, runAssetQuery, runAssetWorkspaceLibrary]);
+
   const runAssetLink = useCallback(async () => {
     const current = assetSnapshotRef.current;
     if (!assetImportClient || !desktopClient || !current.selectedAssetId || current.mutationState === "Linking") return;
@@ -1997,6 +2030,7 @@ function DesktopApp(): React.ReactElement {
             documentId,
             "DocumentCreated",
           );
+          await loadHome(true);
           documentLinkSuggestionProvider?.invalidate();
           if (authoringGeneration.current === requestGeneration) {
             void runGraphQuery({ scope: "local", centerDocumentId: documentId });
@@ -2008,7 +2042,7 @@ function DesktopApp(): React.ReactElement {
           setAuthoringSnapshot(failedAuthoringSnapshot("COMMAND_BRIDGE_FAILED"));
         }
       });
-  }, [beginAuthoringDiffGeneration, requestDesktopRoute, routeState, runGraphQuery, synchronizeDocumentKnowledgeSurfaces]);
+  }, [beginAuthoringDiffGeneration, loadHome, requestDesktopRoute, routeState, runGraphQuery, synchronizeDocumentKnowledgeSurfaces]);
 
   const resumeDocument = useCallback(() => {
     const target = resolveDesktopDocumentMenuTarget(
@@ -2042,12 +2076,13 @@ function DesktopApp(): React.ReactElement {
           snapshot.documentId,
           "CurrentVersionCommitted",
         );
+        await loadHome(true);
         documentLinkSuggestionProvider?.invalidate();
       }
     });
     setAuthoringSnapshot(authoringController.snapshot());
     return pending;
-  }, [synchronizeDocumentKnowledgeSurfaces]);
+  }, [loadHome, synchronizeDocumentKnowledgeSurfaces]);
 
   const requestCurrentDocumentDelete = useCallback(() => {
     const current = authoringController?.snapshot();
@@ -2660,6 +2695,7 @@ function DesktopApp(): React.ReactElement {
           snapshot.documentId,
           "CurrentVersionCommitted",
         );
+        await loadHome(true);
         if (!isCurrentAuthoringRestoreContext(context)) return undefined;
         return {
           nextSnapshot,
@@ -2695,7 +2731,7 @@ function DesktopApp(): React.ReactElement {
           restore: failRestoreApply(applying, failure),
         }));
       });
-  }, [historyState.restore, isCurrentAuthoringRestoreContext, synchronizeDocumentKnowledgeSurfaces]);
+  }, [historyState.restore, isCurrentAuthoringRestoreContext, loadHome, synchronizeDocumentKnowledgeSurfaces]);
 
   const requestAuthoringRestoreConfirmation = useCallback(() => {
     setHistoryState((current) => ({
@@ -2743,6 +2779,7 @@ function DesktopApp(): React.ReactElement {
               snapshot.documentId,
               "CurrentVersionCommitted",
             );
+            await loadHome(true);
           }
         }
       });
@@ -2750,7 +2787,7 @@ function DesktopApp(): React.ReactElement {
     };
     const timer = setTimeout(runAuthoringAutosave, 800);
     return () => clearTimeout(timer);
-  }, [surface, authoringSnapshot.revision, authoringSnapshot.saveState, authoringController, synchronizeDocumentKnowledgeSurfaces]);
+  }, [surface, authoringSnapshot.revision, authoringSnapshot.saveState, authoringController, loadHome, synchronizeDocumentKnowledgeSurfaces]);
 
   useEffect(() => {
     const initial = graphPreferenceSnapshotRef.current;
@@ -3234,6 +3271,9 @@ function DesktopApp(): React.ReactElement {
       onAssetMediaFilterChange: (filter) => commitAssetSnapshot(setDesktopAssetMediaFilter(assetSnapshotRef.current, filter)),
       onAssetLoadMore: () => { void runAssetLoadMore(); },
       onAssetRepair: (operationId) => { void runAssetProjectionRepair(operationId); },
+      onOriginalDeleteRequest: assetOriginalDeletionClient && bootstrapUuidSource ? () => { void runOriginalDeletePreview(); } : undefined,
+      onOriginalDeleteConfirm: () => { void runOriginalDeleteConfirm(); },
+      onOriginalDeleteCancel: () => commitAssetSnapshot(cancelOriginalDeletion(assetSnapshotRef.current)),
     });
   }
   if (surface === "Backup") {

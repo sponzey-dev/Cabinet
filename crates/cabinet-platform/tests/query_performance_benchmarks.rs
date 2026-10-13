@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cabinet_adapters::local_document_asset_repository::LocalDocumentAssetRepository;
 use cabinet_adapters::local_document_repository::LocalDocumentRepository;
@@ -114,12 +114,13 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
             &mut precise_samples,
             PerformanceTarget::CurrentDocumentLookup,
             || {
-                current
+                let output = current
                     .execute(
                         GetCurrentDocumentInput::by_id("workspace-1", target_document_id.as_str()),
                         &document_repository,
                     )
                     .expect("current lookup");
+                assert_eq!(output.record().body().as_str(), "alpha body 0000\nlinked content for benchmark");
             },
         );
         push_sample(
@@ -127,7 +128,7 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
             &mut precise_samples,
             PerformanceTarget::HistoryListLookup,
             || {
-                history
+                let output = history
                     .execute(
                         GetDocumentHistoryInput::new(
                             "workspace-1",
@@ -138,6 +139,7 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
                         &version_store,
                     )
                     .expect("history lookup");
+                assert_eq!(output.page().entries().len(), 5);
             },
         );
         push_sample(
@@ -145,7 +147,7 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
             &mut precise_samples,
             PerformanceTarget::SpecificVersionLookup,
             || {
-                version
+                let output = version
                     .execute(
                         GetDocumentVersionInput::new(
                             "workspace-1",
@@ -155,6 +157,7 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
                         &version_store,
                     )
                     .expect("version lookup");
+                assert_eq!(output.snapshot().body().as_str(), "alpha version 4");
             },
         );
         push_sample(
@@ -162,12 +165,13 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
             &mut precise_samples,
             PerformanceTarget::SearchLookup,
             || {
-                search
+                let output = search
                     .execute(
                         SearchDocumentsInput::new("workspace-1", "alpha", 10),
                         &search_index,
                     )
                     .expect("search lookup");
+                assert_eq!(output.page().results().len(), 10);
             },
         );
         push_sample(
@@ -175,7 +179,7 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
             &mut precise_samples,
             PerformanceTarget::LinkBacklinkLookup,
             || {
-                graph
+                let output = graph
                     .execute(
                         GraphLiteProjectionInput::new(
                             "workspace-1",
@@ -185,6 +189,8 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
                         &link_index,
                     )
                     .expect("graph lookup");
+                assert_eq!(output.nodes().len(), profile.document_count() + 1);
+                assert_eq!(output.edges().len(), profile.document_count());
             },
         );
         push_sample(
@@ -192,7 +198,7 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
             &mut precise_samples,
             PerformanceTarget::PermissionAwareGraphLookup,
             || {
-                permission_aware_graph
+                let output = permission_aware_graph
                     .execute(
                         PermissionAwareGraphInput::new(
                             "workspace-1",
@@ -203,6 +209,8 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
                         &permission_checker,
                     )
                     .expect("permission-aware graph lookup");
+                assert_eq!(output.graph().nodes().len(), 13);
+                assert_eq!(output.graph().edges().len(), 12);
             },
         );
         push_sample(
@@ -210,13 +218,14 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
             &mut precise_samples,
             PerformanceTarget::AssetMetadataLookup,
             || {
-                assets
+                let output = assets
                     .execute(
                         ListDocumentAssetsInput::new("workspace-1", target_document_id.as_str()),
                         &document_repository,
                         &document_assets,
                     )
                     .expect("asset metadata lookup");
+                assert_eq!(output.assets().len(), 5);
             },
         );
     }
@@ -255,7 +264,8 @@ fn local_query_paths_meet_p95_300ms_goal_on_small_fixture() {
         );
     }
 
-    fs::remove_dir_all(root).ok();
+    fs::remove_dir_all(&root).expect("cleanup owned query fixture");
+    assert!(!root.exists());
 }
 
 struct AllowAllPermissionDecision;
@@ -475,7 +485,8 @@ fn version_id(document_index: usize, version_index: usize) -> VersionId {
 }
 
 fn unique_root(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("sponzey-cabinet-{label}-{}", std::process::id()));
-    fs::remove_dir_all(&root).ok();
+    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
+    let root = std::env::temp_dir().join(format!("sponzey-cabinet-{label}-{}-{nonce}", std::process::id()));
+    fs::create_dir(&root).expect("claim owned query fixture");
     root
 }

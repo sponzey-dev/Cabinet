@@ -5,6 +5,7 @@ pub mod asset_association_catalog;
 pub mod asset_availability;
 pub mod asset_external_open;
 pub mod asset_import_operation_repository;
+pub mod asset_original_deletion_operation_repository;
 pub mod asset_import_source;
 pub mod asset_metadata_catalog;
 pub mod asset_object_publisher;
@@ -36,6 +37,7 @@ pub mod collaboration;
 pub mod comment_repository;
 pub mod committed_version_record_reader;
 pub mod connector;
+pub mod current_asset_reference_reader;
 pub mod current_document_attachment_projection;
 pub mod current_document_projection_catalog;
 pub mod current_document_revision_projection;
@@ -93,6 +95,7 @@ pub mod version_store;
 pub mod webhook;
 pub mod workspace_graph_snapshot;
 pub mod workspace_home;
+pub mod workspace_mutation_claim;
 pub mod workspace_repository;
 
 /// Returns the architectural layer name for smoke tests and diagnostics.

@@ -2,6 +2,11 @@ use cabinet_adapters::local_asset_external_opener::{
     ExternalPathLauncher, LocalAssetExternalOpener,
 };
 use cabinet_adapters::local_document_store_migration::LocalDocumentStoreMigration;
+use cabinet_desktop_shell::asset_original_deletion_runtime::DesktopAssetOriginalDeletionRuntime;
+use cabinet_desktop_shell::asset_original_deletion_presentation::{
+    DesktopOriginalDeletionPreviewRequest, DesktopOriginalDeletionPreviewResponse,
+    DesktopOriginalDeletionCommandRequest, DesktopOriginalDeletionCommandResponse,
+};
 use cabinet_adapters::{
     durable_knowledge_access_audit::DurableKnowledgeAccessAudit,
     in_memory_knowledge_access_rate_limit::{
@@ -103,6 +108,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 
 #[cfg(test)]
 mod bounded_child_process;
+mod packaged_asset_deletion_fault;
 mod packaged_data_preservation_smoke;
 
 const ASSET_DRAG_STATE_EVENT: &str = "cabinet-asset-drag-state";
@@ -233,6 +239,8 @@ struct PackagedUiSmokeVisualSummary {
 const DEFAULT_DOCUMENT_BODY_MAX_BYTES: usize = 10 * 1024 * 1024;
 const DEFAULT_DOCUMENT_DIFF_OPERATION_CAPACITY: usize = 32;
 const DEFAULT_PROJECTION_BATCH_LIMIT: usize = 64;
+// Same complete journal-member budget as the existing migration reservation scan.
+const DEFAULT_ASSET_ORIGINAL_DELETION_RECOVERY_LIMIT: usize = 10_000;
 const DEFAULT_PROJECTION_MAX_ATTEMPTS: u32 = 3;
 const DEFAULT_PROJECTION_RECONCILE_DOCUMENT_LIMIT: usize = 100_000;
 const DEFAULT_ASSET_IMPORT_CHUNK_BYTES: usize = 256 * 1024;
@@ -418,14 +426,14 @@ fn main() {
     {
         let Some(profile) = args.get(1).map(PathBuf::from) else {
             println!(
-                "packaged_data_preservation=failed fixture_fingerprint=shared-attachment-restore-backup-v1 error_code=PACKAGED_DATA_PRESERVATION_PROFILE_MISSING"
+                "packaged_data_preservation=failed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 error_code=PACKAGED_DATA_PRESERVATION_PROFILE_MISSING"
             );
             let _ = std::io::stdout().flush();
             std::process::exit(1);
         };
         if let Err(code) = packaged_data_preservation_smoke::run_initial(&profile) {
             println!(
-                "packaged_data_preservation=failed fixture_fingerprint=shared-attachment-restore-backup-v1 error_code=PACKAGED_DATA_PRESERVATION_{code}"
+                "packaged_data_preservation=failed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 error_code=PACKAGED_DATA_PRESERVATION_{code}"
             );
             let _ = std::io::stdout().flush();
             std::process::exit(1);
@@ -439,14 +447,14 @@ fn main() {
     {
         let Some(profile) = args.get(1).map(PathBuf::from) else {
             println!(
-                "packaged_data_preservation_restart=failed fixture_fingerprint=shared-attachment-restore-backup-v1 error_code=PACKAGED_DATA_PRESERVATION_RESTART_PROFILE_MISSING"
+                "packaged_data_preservation_restart=failed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 error_code=PACKAGED_DATA_PRESERVATION_RESTART_PROFILE_MISSING"
             );
             let _ = std::io::stdout().flush();
             std::process::exit(1);
         };
         if let Err(code) = packaged_data_preservation_smoke::verify_restart(&profile) {
             println!(
-                "packaged_data_preservation_restart=failed fixture_fingerprint=shared-attachment-restore-backup-v1 error_code=PACKAGED_DATA_PRESERVATION_RESTART_{code}"
+                "packaged_data_preservation_restart=failed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 error_code=PACKAGED_DATA_PRESERVATION_RESTART_{code}"
             );
             let _ = std::io::stdout().flush();
             std::process::exit(1);
@@ -1035,12 +1043,54 @@ fn cancel_desktop_document_diff_operation(
     runtime.cancel(request)
 }
 
+fn packaged_canvas_command_diagnostic(
+    mode: PackagedUiSmokeMode,
+    response: &DesktopCanvasResponse,
+) -> Option<String> {
+    if !mode.is_enabled() {
+        return None;
+    }
+    let error_code = if response.ok {
+        "none"
+    } else {
+        match response.error_code.as_deref() {
+            Some(code @ ("workspace_mutation_claim.conflict"
+                | "workspace_mutation_claim.storage_unavailable"
+                | "workspace_mutation_claim.corrupted"
+                | "CANVAS_INVALID_INPUT" | "CANVAS_NOT_FOUND"
+                | "CANVAS_ALREADY_EXISTS" | "CANVAS_PERMISSION_DENIED"
+                | "CANVAS_NODE_NOT_FOUND" | "CANVAS_NODE_TARGET_MISMATCH"
+                | "CANVAS_EDGE_NOT_FOUND" | "CANVAS_DOCUMENT_TARGET_NOT_FOUND"
+                | "CANVAS_ASSET_TARGET_NOT_FOUND" | "CANVAS_VERSION_CONFLICT"
+                | "CANVAS_INVALID_STATE" | "CANVAS_INVALID_GRAPH"
+                | "CANVAS_INVALID_GEOMETRY" | "CANVAS_NODE_LIMIT_EXCEEDED"
+                | "CANVAS_EDGE_LIMIT_EXCEEDED" | "CANVAS_STORAGE_UNAVAILABLE"
+                | "CANVAS_RECOVERY_REQUIRED" | "CANVAS_MUTATION_INVALID_AUTHORITY"
+                | "CANVAS_ASSET_SCOPE_UNAVAILABLE" | "CANVAS_BLOCKED_MISSING_ASSETS"
+                | "CANVAS_GRAPH_PROJECTION_INVALID" | "CANVAS_GRAPH_PROJECTION_LIMIT_EXCEEDED"
+                | "CANVAS_GRAPH_PROJECTION_RECOVERY_REQUIRED" | "CANVAS_GRAPH_PROJECTION_CORRUPTED"
+                | "CANVAS_TARGET_RECOVERY_REQUIRED" | "CANVAS_TARGET_INVALID_INPUT"
+                | "CANVAS_TARGET_STORAGE_UNAVAILABLE" | "CANVAS_PROJECTION_STALE")) => code,
+            _ => "CANVAS_UNKNOWN_FAILURE",
+        }
+    };
+    Some(format!(
+        "packaged_canvas_command_result ok={} error_code={} retryable={} recovery_required={}",
+        response.ok, error_code, response.retryable, response.recovery_required,
+    ))
+}
+
 #[tauri::command]
 fn execute_desktop_canvas(
     request: DesktopCanvasRequestDto,
     runtime: tauri::State<'_, DesktopCanvasRuntime>,
+    mode: tauri::State<'_, PackagedUiSmokeMode>,
 ) -> DesktopCanvasResponse {
-    runtime.execute(request)
+    let response = runtime.execute(request);
+    if let Some(line) = packaged_canvas_command_diagnostic(*mode, &response) {
+        println!("{line}");
+    }
+    response
 }
 
 #[tauri::command]
@@ -1116,6 +1166,31 @@ fn get_desktop_asset_preview(
 }
 
 #[tauri::command]
+async fn preview_desktop_asset_original_deletion(
+    request: DesktopOriginalDeletionPreviewRequest,
+    runtime: tauri::State<'_, DesktopAssetOriginalDeletionRuntime>,
+) -> Result<DesktopOriginalDeletionPreviewResponse, &'static str> {
+    let owned = runtime.inner().clone();
+    Ok(tauri::async_runtime::spawn_blocking(move || owned.preview_for_assets(request))
+        .await.unwrap_or(DesktopOriginalDeletionPreviewResponse {
+            ok: false, status: "Failed", data: None, error_code: Some("COMMAND_BRIDGE_FAILED"), retryable: true,
+        }))
+}
+
+#[tauri::command]
+async fn delete_desktop_asset_original(
+    request: DesktopOriginalDeletionCommandRequest,
+    runtime: tauri::State<'_, DesktopAssetOriginalDeletionRuntime>,
+) -> Result<DesktopOriginalDeletionCommandResponse, &'static str> {
+    let owned = runtime.inner().clone();
+    Ok(tauri::async_runtime::spawn_blocking(move || owned.delete_for_assets(request))
+        .await.unwrap_or(DesktopOriginalDeletionCommandResponse {
+            ok: false, status: "RecoveryRequired", replayed: false,
+            error_code: Some("COMMAND_BRIDGE_FAILED"), retryable: true,
+        }))
+}
+
+#[tauri::command]
 fn open_desktop_asset_externally(
     request: DesktopAssetDetailRequestDto,
     runtime: tauri::State<'_, DesktopDocumentAssetsRuntime>,
@@ -1180,13 +1255,15 @@ async fn import_desktop_asset(
 ) -> Result<DesktopAssetImportResponse, ()> {
     let runtime = runtime.inner().clone();
     let started = runtime.start_revision_guarded(&request);
-    if let Some(operation_id) = started.operation_id.clone() {
-        tauri::async_runtime::spawn(async move {
-            let _ = tauri::async_runtime::spawn_blocking(move || {
-                runtime.run_started_revision_guarded(request, &operation_id)
-            })
-            .await;
-        });
+    if started.state.as_deref() == Some("selected") {
+        if let Some(operation_id) = started.operation_id.clone() {
+            tauri::async_runtime::spawn(async move {
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    runtime.run_started_revision_guarded(request, &operation_id)
+                })
+                .await;
+            });
+        }
     }
     Ok(started)
 }
@@ -1202,13 +1279,15 @@ async fn import_desktop_inline_image_asset(
         Err(response) => return Ok(response),
     };
     let started = runtime.start_revision_guarded(&request);
-    if let Some(operation_id) = started.operation_id.clone() {
-        tauri::async_runtime::spawn(async move {
-            let _ = tauri::async_runtime::spawn_blocking(move || {
-                runtime.run_started_revision_guarded(request, &operation_id)
-            })
-            .await;
-        });
+    if started.state.as_deref() == Some("selected") {
+        if let Some(operation_id) = started.operation_id.clone() {
+            tauri::async_runtime::spawn(async move {
+                let _ = tauri::async_runtime::spawn_blocking(move || {
+                    runtime.run_started_revision_guarded(request, &operation_id)
+                })
+                .await;
+            });
+        }
     }
     Ok(started)
 }
@@ -1782,6 +1861,9 @@ fn report_packaged_ui_smoke_progress(
         .root
         .as_ref()
         .ok_or_else(|| "PACKAGED_UI_FIXTURE_DISABLED".to_owned())?;
+    packaged_asset_deletion_fault::apply_deletion_fault_stage(
+        mode.stage() == Some(PackagedUiSmokeStage::Initial), Some(root), &stage,
+    ).map_err(str::to_owned)?;
     fs::write(root.join("smoke-progress.stage"), stage)
         .map_err(|_| "PACKAGED_UI_PROGRESS_WRITE_FAILED".to_owned())
 }
@@ -2160,6 +2242,15 @@ fn run_tauri_app(
                 Some(root) => root,
                 None => app.path().app_data_dir()?,
             };
+            let original_deletion_runtime = DesktopAssetOriginalDeletionRuntime::new(app_data_dir.clone())
+                .map_err(std::io::Error::other)?;
+            let original_recovery = original_deletion_runtime
+                .recover_startup(DEFAULT_ASSET_ORIGINAL_DELETION_RECOVERY_LIMIT)
+                .map_err(std::io::Error::other)?;
+            if !original_recovery.all_operations_completed() {
+                return Err(std::io::Error::other("ASSET_ORIGINAL_DELETION_STARTUP_RECOVERY_REQUIRED").into());
+            }
+            app.manage(original_deletion_runtime);
             let migration_policy = DocumentBodyPolicy::new(DEFAULT_DOCUMENT_BODY_MAX_BYTES)
                 .map_err(|_| std::io::Error::other("DOCUMENT_STORE_MIGRATION_INVALID_POLICY"))?;
             LocalDocumentStoreMigration::new(app_data_dir.clone(), migration_policy)
@@ -2506,6 +2597,8 @@ fn run_tauri_app(
             get_desktop_document_assets,
             get_desktop_workspace_assets,
             get_desktop_asset_detail,
+            preview_desktop_asset_original_deletion,
+            delete_desktop_asset_original,
             get_desktop_asset_preview,
             open_desktop_asset_externally,
             link_desktop_asset,
@@ -2564,24 +2657,50 @@ const fn should_focus_packaged_smoke_window(mode: PackagedUiSmokeMode) -> bool {
 }
 
 fn seed_packaged_upgrade_profile(root: &Path) -> Result<(), &'static str> {
+    use cabinet_adapters::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
+    use cabinet_adapters::local_document_repository::LocalDocumentRepository;
+    use cabinet_adapters::local_version_store::LocalVersionStore;
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_domain::document::{DocumentBody, DocumentId, DocumentMetadata, DocumentPath, DocumentTitle};
+    use cabinet_domain::version::{CurrentDocumentSnapshot, DocumentSnapshotRef, VersionAuthor, VersionEntry, VersionId, VersionSummary};
+    use cabinet_domain::workspace::WorkspaceId;
+    use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
+    use cabinet_ports::document_repository::{CurrentDocumentRecord, DocumentRepository};
+    use cabinet_ports::version_store::{VersionRecord, VersionSnapshot, VersionStore};
     fs::create_dir_all(root).map_err(|_| "PHASE016_PACKAGED_UI_UPGRADE_PROFILE_UNAVAILABLE")?;
-    let runtime =
-        DesktopDocumentAuthoringRuntime::new(root.to_path_buf(), DEFAULT_DOCUMENT_BODY_MAX_BYTES)
-            .map_err(|_| "PHASE016_PACKAGED_UI_UPGRADE_SEED_FAILED")?;
-    let response = runtime.execute(DesktopDocumentAuthoringRequestDto::Create {
-        workspace_id: "workspace-1".into(),
-        document_id: PACKAGED_UPGRADE_DOCUMENT_ID.into(),
-        path: "notes/upgrade.md".into(),
-        body: PACKAGED_UPGRADE_DOCUMENT_BODY.into(),
-        version_id: "packaged-upgrade-v1".into(),
-        snapshot_ref: "snapshot:packaged-upgrade-v1".into(),
-        author: "local-user".into(),
-        summary: "Upgrade fixture".into(),
-    });
-    response
-        .ok
-        .then_some(())
-        .ok_or("PHASE016_PACKAGED_UI_UPGRADE_SEED_FAILED")
+    let claims = LocalWorkspaceMutationClaim::new(root.to_path_buf());
+    let _guard = claims.acquire_store_exclusive()
+        .map_err(|_| "PHASE016_PACKAGED_UI_UPGRADE_SEED_FAILED")?;
+    // Smoke-only old-layout input, not new canonical API writes. Never replace an existing store.
+    for name in ["authoring-current", "authoring-versions", "authoring-current-version",
+        "document-versions", "document-current-pointers", "document-store-migration-v1.complete"] {
+        if !matches!(fs::symlink_metadata(root.join(name)), Err(error) if error.kind() == std::io::ErrorKind::NotFound) {
+            return Err("PHASE016_PACKAGED_UI_UPGRADE_SEED_FAILED");
+        }
+    }
+    let seeded = (|| -> Result<(), ()> {
+        let workspace = WorkspaceId::new("workspace-1").map_err(|_| ())?;
+        let document = DocumentId::new(PACKAGED_UPGRADE_DOCUMENT_ID).map_err(|_| ())?;
+        let version = VersionId::new("packaged-upgrade-v1").map_err(|_| ())?;
+        let reference = DocumentSnapshotRef::new("snapshot:packaged-upgrade-v1").map_err(|_| ())?;
+        let body = DocumentBody::new(PACKAGED_UPGRADE_DOCUMENT_BODY,
+            DocumentBodyPolicy::new(DEFAULT_DOCUMENT_BODY_MAX_BYTES).map_err(|_| ())?).map_err(|_| ())?;
+        let entry = VersionEntry::new(version.clone(), document.clone(), reference.clone(),
+            VersionAuthor::new("local-user").map_err(|_| ())?,
+            VersionSummary::new("Upgrade fixture").map_err(|_| ())?).map_err(|_| ())?;
+        LocalVersionStore::new(root.join("authoring-versions")).append_version(&workspace,
+            VersionRecord::new(entry, VersionSnapshot::new(document.clone(), reference, body.clone()))
+                .map_err(|_| ())?).map_err(|_| ())?;
+        LocalCurrentDocumentVersionPointer::new(root.join("authoring-current-version"))
+            .compare_and_set_current_version(&workspace, &document, None, version).map_err(|_| ())?;
+        LocalDocumentRepository::new(root.join("authoring-current")).put_current(&workspace,
+            CurrentDocumentRecord::new(DocumentMetadata::new(document.clone(),
+                DocumentTitle::from_markdown_body(&body), DocumentPath::new("notes/upgrade.md").map_err(|_| ())?)
+                .map_err(|_| ())?, CurrentDocumentSnapshot::new(document, body)).map_err(|_| ())?)
+                .map_err(|_| ())?;
+        Ok(())
+    })();
+    seeded.map_err(|_| "PHASE016_PACKAGED_UI_UPGRADE_SEED_FAILED")
 }
 
 fn upgraded_profile_readback_verified(runtime: &DesktopDocumentQueryRuntime) -> bool {
@@ -2599,6 +2718,30 @@ fn upgraded_profile_readback_verified(runtime: &DesktopDocumentQueryRuntime) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn canvas_command_diagnostic_is_opt_in_and_contains_no_private_fields() {
+        use super::*;
+        let response = DesktopCanvasResponse {
+            ok: false, data: None,
+            error_code: Some("workspace_mutation_claim.conflict".into()),
+            retryable: true, recovery_required: false,
+            operation_id: Some("private-operation-identity".into()),
+        };
+        assert_eq!(packaged_canvas_command_diagnostic(PackagedUiSmokeMode::disabled(), &response), None);
+        let line = packaged_canvas_command_diagnostic(PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::Initial), &response).unwrap();
+        assert!(line.contains("ok=false"));
+        assert!(line.contains("error_code=workspace_mutation_claim.conflict"));
+        assert!(!line.contains("private-operation-identity"));
+        let unsafe_response = DesktopCanvasResponse { error_code: Some("/private/sensitive/path".into()), ..response };
+        let line = packaged_canvas_command_diagnostic(PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::Initial), &unsafe_response).unwrap();
+        assert!(line.contains("error_code=CANVAS_UNKNOWN_FAILURE"));
+        assert!(!line.contains("sensitive"));
+        let success = DesktopCanvasResponse { ok: true, ..unsafe_response };
+        let line = packaged_canvas_command_diagnostic(PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::Initial), &success).unwrap();
+        assert!(line.contains("ok=true error_code=none"));
+        assert!(!line.contains("sensitive"));
+        assert_eq!(packaged_canvas_command_diagnostic(PackagedUiSmokeMode::disabled(), &success), None);
+    }
     #[cfg(target_os = "macos")]
     use super::native_process_resident_bytes;
     use super::{
@@ -2741,6 +2884,23 @@ mod tests {
         .unwrap();
         let query = super::DesktopDocumentQueryRuntime::new(root.clone(), 4 * 1024 * 1024).unwrap();
         assert!(upgraded_profile_readback_verified(&query));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn packaged_upgrade_fixture_rejects_existing_store_without_replacement() {
+        let root = std::env::temp_dir().join(format!(
+            "sponzey-packaged-upgrade-existing-{}-{}", std::process::id(),
+            SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_nanos(),
+        ));
+        fs::create_dir_all(root.join("document-versions")).unwrap();
+        let sentinel = root.join("document-versions/preserved");
+        fs::write(&sentinel, b"existing canonical fixture bytes").unwrap();
+        assert_eq!(seed_packaged_upgrade_profile(&root), Err("PHASE016_PACKAGED_UI_UPGRADE_SEED_FAILED"));
+        assert_eq!(fs::read(sentinel).unwrap(), b"existing canonical fixture bytes");
+        assert!(!root.join("authoring-versions").exists());
+        assert!(!root.join("authoring-current-version").exists());
+        assert!(!root.join("authoring-current").exists());
         fs::remove_dir_all(root).unwrap();
     }
 }

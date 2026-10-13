@@ -1,4 +1,5 @@
 import React from "react";
+import { isOriginalDeletionContextCurrent } from "./desktop_asset_original_deletion_controller.ts";
 
 import type { PersonalWorkspaceHomeModel } from "@sponzey-cabinet/ui";
 import {
@@ -51,6 +52,7 @@ import {
   toCanvasNodeCapability,
 } from "./canvas_node_interaction_bridge.ts";
 import { applyCanvasNeighborhoodEmphasis } from "./canvas_neighborhood_emphasis.ts";
+import { ReactAssetOriginalDeletionDialog } from "./react_asset_original_deletion_dialog.ts";
 
 export interface DesktopExplorationCallbacks extends WorkspaceShellDocumentTreeOptions {
   readonly onHome: () => void;
@@ -168,6 +170,9 @@ export function createDesktopAttachmentsElement(
     readonly onAssetMediaFilterChange: (filter: DesktopAssetMediaFilter) => void;
     readonly onAssetLoadMore: () => void;
     readonly onAssetRepair: (operationId: string) => void;
+    readonly onOriginalDeleteRequest?: () => void;
+    readonly onOriginalDeleteConfirm?: () => void;
+    readonly onOriginalDeleteCancel?: () => void;
   },
 ): React.ReactElement {
   return React.createElement(DesktopAttachments, { model, snapshot, callbacks });
@@ -860,6 +865,9 @@ function DesktopAttachments({
     readonly onAssetMediaFilterChange: (filter: DesktopAssetMediaFilter) => void;
     readonly onAssetLoadMore: () => void;
     readonly onAssetRepair: (operationId: string) => void;
+    readonly onOriginalDeleteRequest?: () => void;
+    readonly onOriginalDeleteConfirm?: () => void;
+    readonly onOriginalDeleteCancel?: () => void;
   };
 }): React.ReactElement {
   const e = React.createElement;
@@ -901,6 +909,7 @@ function DesktopAttachments({
     snapshot.generation,
     model,
     callbacks,
+    e(React.Fragment, null,
     e(
       "main",
       {
@@ -971,8 +980,15 @@ function DesktopAttachments({
           selected
             ? e(React.Fragment, null, renderAssetInspectorPreview(snapshot, selectedPresentation), e("h2", null, selected.fileName), e("p", null, selected.label), detailRow("형식", selectedPresentation?.mediaTypeLabel ?? "파일"), detailRow("크기", selectedPresentation?.sizeLabel ?? "0 B"), detailRow("버전", snapshot.detail ? `${snapshot.detail.version}` : "불러오는 중"), detailRow("미리보기", selectedPresentation?.previewLabel ?? "미리보기 확인 필요"), snapshot.detail ? e("button", { type: "button", "data-action": "refresh-asset-preview", disabled: snapshot.previewState === "Loading", onClick: callbacks.onAssetPreview }, snapshot.previewState === "Loading" ? "미리보기 로딩 중" : "미리보기 새로고침") : null, detailRow("추출 상태", selectedPresentation?.extractionLabel ?? "추출 상태 확인 필요"), detailRow("연결 문서", snapshot.detail ? `${snapshot.detail.referenceCount}개` : currentDocumentLabel), snapshot.detail ? linkedDocumentActions(snapshot.detail.linkedDocumentIds, callbacks.onOpenDocument, linkedDocumentReferences) : null, detailRow("상태", selectedPresentation?.statusLabel ?? "상태 확인 필요"), snapshot.scope === "Workspace" && snapshot.documentId ? e("button", { type: "button", className: "asset-unlink-button", "data-action": "link-asset", disabled: snapshot.mutationState === "Linking" || snapshot.detail?.linkedDocumentIds.includes(snapshot.documentId), onClick: callbacks.onAssetLink }, snapshot.detail?.linkedDocumentIds.includes(snapshot.documentId) ? "이미 연결됨" : snapshot.mutationState === "Linking" ? "연결 중" : "이 문서에 연결") : null, snapshot.scope === "Document" ? e("button", { type: "button", className: "asset-unlink-button", "data-action": "unlink-asset", disabled: snapshot.mutationState === "Unlinking", onClick: callbacks.onAssetUnlink }, snapshot.mutationState === "Unlinking" ? "연결 해제 중" : "이 문서에서 연결 해제") : null)
             : e(React.Fragment, null, e("div", { className: "asset-preview empty" }, "파일"), e("h2", null, "파일을 선택하세요"), e("p", null, "선택한 파일의 메타데이터를 표시합니다."), detailRow("연결 문서", currentDocumentLabel), detailRow("상태", "선택되지 않음")),
+        selected ? e("button", { type: "button", className: "asset-unlink-button", "data-action": "delete-original-asset",
+          disabled: !callbacks.onOriginalDeleteRequest
+            || (snapshot.originalDeletion?.phase === "Applying" && isOriginalDeletionContextCurrent(snapshot)),
+          onClick: callbacks.onOriginalDeleteRequest }, "원본 삭제") : null,
         ),
       ),
+    ),
+    e(ReactAssetOriginalDeletionDialog, { snapshot, onConfirm: callbacks.onOriginalDeleteConfirm,
+      onCancel: callbacks.onOriginalDeleteCancel, onPreview: callbacks.onOriginalDeleteRequest }),
     ),
   );
 }

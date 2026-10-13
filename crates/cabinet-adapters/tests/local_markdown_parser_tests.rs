@@ -121,6 +121,15 @@ fn local_markdown_parser_extracts_normalized_bounded_unicode_tags() {
     assert_eq!(parsed.tags()[0].as_str(), "cabinet");
     assert_eq!(parsed.tags()[1].as_str(), "한글/지식관리");
     assert_eq!(parsed.tags().len(), 64);
+    assert_eq!(
+        parsed
+            .tags()
+            .iter()
+            .filter(|tag| tag.as_str() == "cabinet")
+            .count(),
+        1,
+        "case-normalized duplicate tags are emitted once"
+    );
     assert!(parsed.tags().iter().all(|tag| {
         !matches!(
             tag.as_str(),
@@ -133,6 +142,18 @@ fn local_markdown_parser_extracts_normalized_bounded_unicode_tags() {
             .iter()
             .any(|tag| tag.as_str() == "punctuation")
     );
+}
+
+#[test]
+fn local_markdown_parser_enforces_tag_character_limit_before_count_limit() {
+    let accepted = "가".repeat(96);
+    let rejected = "나".repeat(97);
+    let parsed = LocalMarkdownParser::new()
+        .parse(&body_with_limit(&format!("#{accepted} #{rejected}"), 16_384))
+        .expect("parse");
+
+    assert_eq!(parsed.tags().len(), 1);
+    assert_eq!(parsed.tags()[0].as_str(), accepted);
 }
 
 fn body(value: &str) -> DocumentBody {

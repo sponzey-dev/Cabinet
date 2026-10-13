@@ -83,6 +83,11 @@ impl AdvanceCaptureNoteOperationUsecase {
         {
             return Err(AdvanceCaptureNoteOperationError::StateUnavailable);
         }
+        if input.event == CaptureNoteEvent::DocumentCommitRetryRequested
+            && current.commit_receipt().is_some()
+        {
+            return Err(AdvanceCaptureNoteOperationError::InvalidTransition);
+        }
         let transition =
             transition_capture_note(current.state(), input.event).map_err(map_transition_error)?;
         let mut replacement = CaptureNoteOperationStateRecord::new(

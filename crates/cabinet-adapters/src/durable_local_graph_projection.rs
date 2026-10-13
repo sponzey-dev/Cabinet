@@ -16,6 +16,7 @@ use cabinet_ports::graph_projection::{
 };
 
 use crate::local_atomic_file::write_text_atomically;
+use crate::local_reference_snapshot_io::validate_directories;
 
 const SCHEMA_HEADER: &str = "schema\t1";
 
@@ -51,7 +52,8 @@ impl WorkspaceGraphProjectionReader for DurableLocalGraphProjectionStore {
             .root
             .join("graph-projections")
             .join(hex_encode(workspace_id.as_str()));
-        let entries = match fs::read_dir(root) {
+        self.validate_owned_directory(&root)?;
+        let entries = match fs::read_dir(&root) {
             Ok(value) => value,
             Err(error) if error.kind() == ErrorKind::NotFound => {
                 return Ok(WorkspaceGraphProjectionPage::new(vec![], None));
@@ -107,6 +109,23 @@ impl DurableLocalGraphProjectionStore {
         }
     }
 
+    fn validate_owned_directory(&self, path: &std::path::Path) -> Result<(), GraphProjectionError> {
+        validate_directories(&self.root, path).map_err(|error| match error {
+            cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError::CorruptedSource => GraphProjectionError::CorruptedProjection,
+            _ => GraphProjectionError::StorageUnavailable,
+        })
+    }
+
+    fn plain_projection_metadata(&self, path: &std::path::Path) -> Result<Option<fs::Metadata>, GraphProjectionError> {
+        self.validate_owned_directory(path.parent().ok_or(GraphProjectionError::CorruptedProjection)?)?;
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => Ok(Some(metadata)),
+            Ok(_) => Err(GraphProjectionError::CorruptedProjection),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(GraphProjectionError::StorageUnavailable),
+        }
+    }
+
     fn projection_path(
         &self,
         workspace_id: &WorkspaceId,
@@ -127,7 +146,8 @@ impl DurableLocalGraphProjectionStore {
         center_id: &str,
         path: &PathBuf,
     ) -> Result<GraphProjectionRecord, GraphProjectionError> {
-        let metadata = fs::metadata(path).map_err(|_| GraphProjectionError::StorageUnavailable)?;
+        // Validate before cache lookup too: the same stamp can belong to a redirected leaf.
+        let metadata = self.plain_projection_metadata(path)?.ok_or(GraphProjectionError::StorageUnavailable)?;
         let stamp = FileStamp {
             length: metadata.len(),
             modified: metadata.modified().ok(),
@@ -162,6 +182,83 @@ impl DurableLocalGraphProjectionStore {
         Ok(record)
     }
 
+    fn replace_with_completion(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        record: GraphProjectionRecord,
+        complete: impl FnOnce(&Self, &std::path::Path) -> Result<(), GraphProjectionError>,
+    ) -> Result<(), GraphProjectionError> {
+        let path = self.projection_path(workspace_id, record.graph().center_document_id());
+        self.plain_projection_metadata(&path)?;
+        let center_document_id = record.graph().center_document_id().clone();
+        let result = write_text_atomically(&path, encode_record(&record))
+            .map(|_| ())
+            .map_err(|_| GraphProjectionError::StorageUnavailable);
+        if result.is_ok() {
+            self.invalidate(workspace_id, &center_document_id);
+        }
+        result?;
+        complete(self, &path)?;
+        self.plain_projection_metadata(&path)?.ok_or(GraphProjectionError::CorruptedProjection)?;
+        let text = fs::read_to_string(&path).map_err(|_| GraphProjectionError::StorageUnavailable)?;
+        if decode_record(&text)? != record { return Err(GraphProjectionError::CorruptedProjection); }
+        Ok(())
+    }
+
+    fn delete_with_completion(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        center_document_id: &DocumentId,
+        complete: impl FnOnce(&Self, &std::path::Path) -> Result<(), GraphProjectionError>,
+    ) -> Result<(), GraphProjectionError> {
+        let path = self.projection_path(workspace_id, center_document_id);
+        self.plain_projection_metadata(&path)?;
+        let result = match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Err(_) => Err(GraphProjectionError::StorageUnavailable),
+        };
+        if result.is_ok() {
+            self.invalidate(workspace_id, center_document_id);
+        }
+        result?;
+        complete(self, &path)?;
+        if self.plain_projection_metadata(&path)?.is_some() { return Err(GraphProjectionError::CorruptedProjection); }
+        Ok(())
+    }
+
+    fn complete_owned_publication(&self, path: &std::path::Path) -> Result<(), GraphProjectionError> {
+        let parent = path.parent().ok_or(GraphProjectionError::CorruptedProjection)?;
+        self.validate_owned_directory(parent)?;
+        let mut directory = parent;
+        let mut files = Vec::new();
+        loop {
+            if directory.strip_prefix(&self.root).is_err() { return Err(GraphProjectionError::CorruptedProjection); }
+            self.validate_owned_directory(directory)?;
+            match fs::symlink_metadata(directory) {
+                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => {
+                    let file = fs::File::open(directory).map_err(|_| GraphProjectionError::StorageUnavailable)?;
+                    if !file.metadata().map_err(|_| GraphProjectionError::StorageUnavailable)?.is_dir() {
+                        return Err(GraphProjectionError::CorruptedProjection);
+                    }
+                    files.push(file);
+                }
+                Ok(_) => return Err(GraphProjectionError::CorruptedProjection),
+                Err(error) if error.kind() == ErrorKind::NotFound => (),
+                Err(_) => return Err(GraphProjectionError::StorageUnavailable),
+            }
+            if directory == self.root { break; }
+            directory = directory.parent().ok_or(GraphProjectionError::CorruptedProjection)?;
+        }
+        // Missing-delete retries sync the nearest existing owned ancestor, never create dirs.
+        if files.is_empty() { return Err(GraphProjectionError::StorageUnavailable); }
+        #[cfg(target_os = "macos")]
+        crate::local_atomic_file::sync_publication_directory_chain(&files).map_err(|_| GraphProjectionError::StorageUnavailable)?;
+        #[cfg(not(target_os = "macos"))]
+        for file in &files { file.sync_all().map_err(|_| GraphProjectionError::StorageUnavailable)?; }
+        self.validate_owned_directory(parent)
+    }
+
     fn invalidate(&self, workspace_id: &WorkspaceId, center_document_id: &DocumentId) {
         if let Ok(mut cache) = self.cache.write() {
             cache.remove(&(
@@ -178,15 +275,7 @@ impl GraphProjectionStore for DurableLocalGraphProjectionStore {
         workspace_id: &WorkspaceId,
         record: GraphProjectionRecord,
     ) -> Result<(), GraphProjectionError> {
-        let path = self.projection_path(workspace_id, record.graph().center_document_id());
-        let center_document_id = record.graph().center_document_id().clone();
-        let result = write_text_atomically(&path, encode_record(&record))
-            .map(|_| ())
-            .map_err(|_| GraphProjectionError::StorageUnavailable);
-        if result.is_ok() {
-            self.invalidate(workspace_id, &center_document_id);
-        }
-        result
+        self.replace_with_completion(workspace_id, record, |store, path| store.complete_owned_publication(path))
     }
 
     fn delete_projection(
@@ -194,15 +283,7 @@ impl GraphProjectionStore for DurableLocalGraphProjectionStore {
         workspace_id: &WorkspaceId,
         center_document_id: &DocumentId,
     ) -> Result<(), GraphProjectionError> {
-        let result = match fs::remove_file(self.projection_path(workspace_id, center_document_id)) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
-            Err(_) => Err(GraphProjectionError::StorageUnavailable),
-        };
-        if result.is_ok() {
-            self.invalidate(workspace_id, center_document_id);
-        }
-        result
+        self.delete_with_completion(workspace_id, center_document_id, |store, path| store.complete_owned_publication(path))
     }
 
     fn get_projection(
@@ -211,12 +292,11 @@ impl GraphProjectionStore for DurableLocalGraphProjectionStore {
         center_document_id: &DocumentId,
     ) -> Result<Option<GraphProjectionRecord>, GraphProjectionError> {
         let path = self.projection_path(workspace_id, center_document_id);
-        match fs::metadata(&path) {
-            Ok(_) => self
+        match self.plain_projection_metadata(&path)? {
+            Some(_) => self
                 .read_cached_projection(workspace_id, center_document_id.as_str(), &path)
                 .map(Some),
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err(GraphProjectionError::StorageUnavailable),
+            None => Ok(None),
         }
     }
 }
@@ -413,4 +493,99 @@ fn hex_decode(value: &str) -> Result<String, GraphProjectionError> {
 
 fn decode_document_id(value: &str) -> Result<DocumentId, GraphProjectionError> {
     DocumentId::new(&hex_decode(value)?).map_err(|_| GraphProjectionError::CorruptedProjection)
+}
+
+#[cfg(test)]
+mod completion_tests {
+    use super::*;
+
+    struct Root(PathBuf);
+    impl Root {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("cabinet-graph-completion-{}", uuid::Uuid::new_v4()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+    impl Drop for Root {
+        fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+    fn workspace() -> WorkspaceId { WorkspaceId::new("workspace-1").unwrap() }
+    fn center() -> DocumentId { DocumentId::new("center-doc").unwrap() }
+    fn record(revision: &str) -> GraphProjectionRecord {
+        GraphProjectionRecord::new_with_revision(KnowledgeGraph::new_with_center(
+            center(), vec![GraphNode::new_document(center())], vec![], GraphProjectionStatus::Clean,
+        ).unwrap(), revision).unwrap()
+    }
+
+    #[test]
+    fn replace_completion_failure_is_not_success_and_reopen_retry_preserves_record() {
+        for existing in [false, true] {
+            let root = Root::new();
+            let mut store = DurableLocalGraphProjectionStore::new(root.0.clone());
+            if existing { store.replace_projection(&workspace(), record("version-0")).unwrap(); }
+            let mut called = false;
+            let result = store.replace_with_completion(&workspace(), record("version-1"), |_, path| {
+                called = true;
+                assert_eq!(decode_record(&fs::read_to_string(path).unwrap()).unwrap(), record("version-1"));
+                Err(GraphProjectionError::StorageUnavailable)
+            });
+            assert_eq!(result, Err(GraphProjectionError::StorageUnavailable));
+            assert!(called);
+            let mut reopened = DurableLocalGraphProjectionStore::new(root.0.clone());
+            assert_eq!(reopened.get_projection(&workspace(), &center()).unwrap(), Some(record("version-1")));
+            reopened.replace_projection(&workspace(), record("version-1")).unwrap();
+            assert_eq!(reopened.get_projection(&workspace(), &center()).unwrap(), Some(record("version-1")));
+        }
+    }
+
+    #[test]
+    fn delete_completion_failure_is_not_success_and_missing_retry_completes() {
+        for existing in [false, true] {
+            let root = Root::new();
+            let mut store = DurableLocalGraphProjectionStore::new(root.0.clone());
+            if existing {
+                store.replace_projection(&workspace(), record("version-1")).unwrap();
+                assert!(store.get_projection(&workspace(), &center()).unwrap().is_some());
+            }
+            let mut called = false;
+            let result = store.delete_with_completion(&workspace(), &center(), |_, path| {
+                called = true;
+                assert!(!path.exists());
+                Err(GraphProjectionError::StorageUnavailable)
+            });
+            assert_eq!(result, Err(GraphProjectionError::StorageUnavailable));
+            assert!(called);
+            let mut reopened = DurableLocalGraphProjectionStore::new(root.0.clone());
+            reopened.delete_projection(&workspace(), &center()).unwrap();
+            assert!(reopened.get_projection(&workspace(), &center()).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn replace_completion_drift_is_not_success_or_overwritten() {
+        let root = Root::new();
+        let mut store = DurableLocalGraphProjectionStore::new(root.0.clone());
+        store.replace_projection(&workspace(), record("version-0")).unwrap();
+        assert!(store.get_projection(&workspace(), &center()).unwrap().is_some());
+        let result = store.replace_with_completion(&workspace(), record("version-1"), |_, path| {
+            fs::write(path, encode_record(&record("version-2"))).unwrap();
+            Ok(())
+        });
+        assert_eq!(result, Err(GraphProjectionError::CorruptedProjection));
+        assert_eq!(DurableLocalGraphProjectionStore::new(root.0.clone()).get_projection(&workspace(), &center()).unwrap(), Some(record("version-2")));
+    }
+
+    #[test]
+    fn delete_completion_drift_is_not_success_or_removed_again() {
+        let root = Root::new();
+        let mut store = DurableLocalGraphProjectionStore::new(root.0.clone());
+        store.replace_projection(&workspace(), record("version-1")).unwrap();
+        let result = store.delete_with_completion(&workspace(), &center(), |_, path| {
+            fs::write(path, encode_record(&record("version-2"))).unwrap();
+            Ok(())
+        });
+        assert_eq!(result, Err(GraphProjectionError::CorruptedProjection));
+        assert_eq!(DurableLocalGraphProjectionStore::new(root.0.clone()).get_projection(&workspace(), &center()).unwrap(), Some(record("version-2")));
+    }
 }

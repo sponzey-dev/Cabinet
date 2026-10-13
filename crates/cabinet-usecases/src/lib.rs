@@ -1,6 +1,7 @@
 //! Application usecase boundary.
 
 pub mod advance_capture_note_operation;
+pub mod recover_original_asset_deletions;
 pub mod ai;
 pub mod asset_external_open;
 pub mod asset_import;
@@ -68,6 +69,9 @@ pub mod mutate_document_attachments;
 pub mod notification;
 pub mod permission;
 pub mod permission_query;
+pub mod preview_original_asset_deletion;
+pub mod delete_original_asset;
+pub mod workspace_asset_mutation_guard;
 pub mod project_current_document_attachments;
 pub mod project_current_document_revision;
 pub mod projection_freshness;

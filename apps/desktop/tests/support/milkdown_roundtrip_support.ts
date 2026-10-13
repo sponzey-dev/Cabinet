@@ -13,6 +13,8 @@ export type MilkdownRoundTripUnsupportedReason =
   | "wikilink"
   | "asset_reference"
   | "callout"
+  | "blockquote"
+  | "code_block"
   | "raw_html";
 
 export interface MilkdownRoundTripClassification {
@@ -38,6 +40,12 @@ export function classifyMilkdownRoundTripSyntax(
   }
   if (/^>\s*\[![^\]]+\]/mu.test(markdown)) {
     return { status: "RequiresSourceFallback", reason: "callout" };
+  }
+  if (/^ {0,3}(?:`{3,}|~{3,})[^\n]*$/mu.test(markdown)) {
+    return { status: "RequiresSourceFallback", reason: "code_block" };
+  }
+  if (/^>\s?/mu.test(markdown)) {
+    return { status: "RequiresSourceFallback", reason: "blockquote" };
   }
   if (/<[a-z][\s\S]*>/iu.test(markdown)) {
     return { status: "RequiresSourceFallback", reason: "raw_html" };

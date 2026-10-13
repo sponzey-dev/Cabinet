@@ -17,10 +17,17 @@ test("document menu opens the most recent document when no authoring document ex
   );
 });
 
-test("document menu falls back when the last authoring document was deleted", () => {
+test("document menu falls back after deletion clears the last authoring identity", () => {
   assert.deepEqual(
-    resolveDesktopDocumentMenuTarget("doc-deleted", ["doc-current-1", "doc-current-2"]),
+    resolveDesktopDocumentMenuTarget(undefined, ["doc-current-1", "doc-current-2"]),
     { kind: "RecentDocument", documentId: "doc-current-1" },
+  );
+});
+
+test("document menu keeps the active authoring document even outside the recent-page limit", () => {
+  assert.deepEqual(
+    resolveDesktopDocumentMenuTarget("doc-active", ["doc-recent-1", "doc-recent-2"]),
+    { kind: "LastDocument", documentId: "doc-active" },
   );
 });
 

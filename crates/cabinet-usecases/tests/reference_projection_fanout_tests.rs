@@ -12,7 +12,7 @@ use cabinet_ports::projection_work::{
 };
 use cabinet_usecases::document::DocumentChangeEvent;
 use cabinet_usecases::reference_projection_fanout::{
-    ReferenceFanoutOutcome, ReindexReferenceDependentsUsecase,
+    ReferenceFanoutOutcome, ReindexReferenceDependentsError, ReindexReferenceDependentsUsecase,
 };
 
 #[test]
@@ -51,6 +51,27 @@ fn rename_reindexes_union_of_resolved_and_newly_resolvable_sources_once() {
             "source-1", "source-1", "source-1", "source-2", "source-2", "source-2"
         ]
     );
+    let replay = ReindexReferenceDependentsUsecase::new()
+        .execute(&renamed(), &links, &Pointer, &mut work)
+        .unwrap();
+    assert_eq!(replay, ReferenceFanoutOutcome::Applied {
+        affected_documents: 2, enqueued: 0, reset: 0, already_active: 6,
+    });
+    assert_eq!(work.enqueued.len(), 6);
+}
+
+#[test]
+fn fanout_stops_after_an_acknowledged_enqueue_without_readback() {
+    let links = Links {
+        backlinks: vec![backlink("source-1"), backlink("source-2")],
+        unresolved: Vec::new(),
+    };
+    let mut work = Work { hide_readback: true, ..Work::default() };
+    let result = ReindexReferenceDependentsUsecase::new()
+        .execute(&renamed(), &links, &Pointer, &mut work);
+    assert_eq!(result, Err(ReindexReferenceDependentsError::WorkRepositoryUnavailable));
+    assert_eq!(work.enqueued.len(), 1);
+    assert_eq!(work.enqueued[0].identity().document_id().as_str(), "source-1");
 }
 
 #[test]
@@ -146,6 +167,7 @@ impl CurrentDocumentVersionPointerPort for Pointer {
 #[derive(Default)]
 struct Work {
     enqueued: Vec<ProjectionWork>,
+    hide_readback: bool,
 }
 impl ProjectionWorkRepository for Work {
     fn enqueue(
@@ -157,9 +179,14 @@ impl ProjectionWorkRepository for Work {
     }
     fn get(
         &self,
-        _: &ProjectionWorkIdentity,
+        identity: &ProjectionWorkIdentity,
     ) -> Result<Option<ProjectionWork>, ProjectionWorkRepositoryError> {
-        Ok(None)
+        // Model persisted enqueue readback; hide it only for the explicit failure fixture.
+        Ok(if self.hide_readback {
+            None
+        } else {
+            self.enqueued.iter().find(|work| work.identity() == identity).cloned()
+        })
     }
     fn replace(
         &mut self,

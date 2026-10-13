@@ -118,6 +118,153 @@ fn repair_repository_exposes_corruption_schema_and_missing_without_raw_data() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn repair_repository_rejects_redirected_namespace_before_any_entry_effect() {
+    use std::os::unix::fs::symlink;
+    for parent in [false, true] {
+        let temp = TempRoot::new("redirect-owner");
+        let foreign = TempRoot::new("redirect-target");
+        let queued = operation("repair-redirected", "workspace-1");
+        let mut repository = DurableProjectionRepairRepository::new(temp.path.clone());
+        repository.create(queued.clone()).unwrap();
+        let owned = if parent {
+            temp.path.join("operations")
+        } else {
+            temp.path.join("operations/projection-repair")
+        };
+        let target = foreign.path.join("moved");
+        fs::rename(&owned, &target).unwrap();
+        symlink(&target, &owned).unwrap();
+        let record = if parent {
+            target
+                .join("projection-repair")
+                .join(format!("{}.repair", hex("repair-redirected")))
+        } else {
+            target.join(format!("{}.repair", hex("repair-redirected")))
+        };
+        let before = fs::read(&record).unwrap();
+        let running = queued
+            .clone()
+            .transition(ProjectionRepairEvent::Start)
+            .unwrap()
+            .into_operation();
+        assert_eq!(
+            repository.get(queued.operation_id()),
+            Err(ProjectionRepairRepositoryError::CorruptedRecord)
+        );
+        assert_eq!(
+            repository.create(operation("repair-new", "workspace-1")),
+            Err(ProjectionRepairRepositoryError::CorruptedRecord)
+        );
+        assert_eq!(
+            repository.replace(running, ProjectionRepairState::Queued),
+            Err(ProjectionRepairRepositoryError::CorruptedRecord)
+        );
+        assert_eq!(
+            repository.list_active(queued.workspace_id(), 10),
+            Err(ProjectionRepairRepositoryError::CorruptedRecord)
+        );
+        assert_eq!(fs::read(&record).unwrap(), before);
+        assert_eq!(fs::read_dir(record.parent().unwrap()).unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn repair_repository_rejects_wrong_identity_and_oversized_record_without_replace() {
+    let temp = TempRoot::new("identity-bound");
+    let mut repository = DurableProjectionRepairRepository::new(temp.path.clone());
+    let queued = operation("repair-one", "workspace-1");
+    repository.create(queued.clone()).unwrap();
+    let foreign = operation("repair-one", "workspace-2")
+        .transition(ProjectionRepairEvent::Start)
+        .unwrap()
+        .into_operation();
+    assert_eq!(
+        repository.replace(foreign, ProjectionRepairState::Queued),
+        Err(ProjectionRepairRepositoryError::Conflict)
+    );
+    assert_eq!(
+        repository.get(queued.operation_id()).unwrap(),
+        Some(queued.clone())
+    );
+    let record = find_snapshot(&temp.path);
+    let alias = record
+        .parent()
+        .unwrap()
+        .join(format!("{}.repair", hex("repair-two")));
+    fs::rename(&record, &alias).unwrap();
+    assert_eq!(
+        repository.get(&ProjectionRepairOperationId::new("repair-two").unwrap()),
+        Err(ProjectionRepairRepositoryError::CorruptedRecord)
+    );
+    assert_eq!(
+        repository.list_active(queued.workspace_id(), 10),
+        Err(ProjectionRepairRepositoryError::CorruptedRecord)
+    );
+    fs::rename(&alias, &record).unwrap();
+    let original = vec![b'x'; 65_537];
+    fs::write(&record, &original).unwrap();
+    assert_eq!(
+        repository.get(queued.operation_id()),
+        Err(ProjectionRepairRepositoryError::CorruptedRecord)
+    );
+    let running = queued
+        .transition(ProjectionRepairEvent::Start)
+        .unwrap()
+        .into_operation();
+    assert_eq!(
+        repository.replace(running, ProjectionRepairState::Queued),
+        Err(ProjectionRepairRepositoryError::CorruptedRecord)
+    );
+    assert_eq!(fs::read(&record).unwrap(), original);
+}
+
+#[cfg(unix)]
+#[test]
+fn repair_repository_rejects_redirected_record_without_touching_target() {
+    use std::os::unix::fs::symlink;
+    let temp = TempRoot::new("record-redirect");
+    let foreign = TempRoot::new("record-target");
+    let queued = operation("repair-one", "workspace-1");
+    let mut repository = DurableProjectionRepairRepository::new(temp.path.clone());
+    repository.create(queued.clone()).unwrap();
+    let record = find_snapshot(&temp.path);
+    let target = foreign.path.join("original.repair");
+    fs::rename(&record, &target).unwrap();
+    symlink(&target, &record).unwrap();
+    let before = fs::read(&target).unwrap();
+    assert_eq!(
+        repository.get(queued.operation_id()),
+        Err(ProjectionRepairRepositoryError::CorruptedRecord)
+    );
+    assert_eq!(
+        repository.create(queued.clone()),
+        Err(ProjectionRepairRepositoryError::CorruptedRecord)
+    );
+    let running = queued
+        .transition(ProjectionRepairEvent::Start)
+        .unwrap()
+        .into_operation();
+    assert_eq!(
+        repository.replace(running, ProjectionRepairState::Queued),
+        Err(ProjectionRepairRepositoryError::CorruptedRecord)
+    );
+    assert_eq!(fs::read(&target).unwrap(), before);
+    assert!(fs::symlink_metadata(&record)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+}
+
+fn hex(value: &str) -> String {
+    value
+        .as_bytes()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn operation(id: &str, workspace: &str) -> ProjectionRepairOperation {
     ProjectionRepairOperation::queued(
         ProjectionRepairOperationId::new(id).unwrap(),

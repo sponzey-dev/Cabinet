@@ -83,6 +83,19 @@ fn executor_maps_ready_projection_to_ui_safe_owned_dto() {
 }
 
 #[test]
+fn executor_preserves_cache_limit_error_without_retrying_or_returning_empty() {
+    let port = FakeProjectionPort {
+        result: Err(WorkspaceHomeProjectionError::CacheLimitExceeded),
+        call: RefCell::new(None),
+    };
+    let error = execute_workspace_home_command(home_input(), &port).unwrap_err();
+    assert_eq!(error.error_code, "WORKSPACE_HOME_CACHE_LIMIT_EXCEEDED");
+    assert!(!error.retryable);
+    assert_eq!(error.product_log_event_name, Some("workspace.home.failed"));
+    assert!(port.call.borrow().is_some());
+}
+
+#[test]
 fn executor_preserves_empty_and_degraded_usecase_states() {
     let empty = execute_workspace_home_command(
         home_input(),

@@ -19,6 +19,13 @@ test("exploration action manifest has unique reviewable identities and explicit 
   }
 });
 
+test("external graph visibility is a view-state action rather than a canonical graph query", () => {
+  const entry = EXPLORATION_UI_ACTION_MANIFEST.find(item => item.actionId === "graph-toggle-external");
+  assert.equal(entry?.boundary, "view_state");
+  assert.equal(entry?.target, "graph_visual_filter");
+  assert.equal(entry?.controller, "onGraphIncludeExternalChange");
+});
+
 test("manifest covers all required exploration routes mutations and disabled pending controls", () => {
   const byId = new Map(EXPLORATION_UI_ACTION_MANIFEST.map((entry) => [entry.actionId, entry]));
   for (const id of [

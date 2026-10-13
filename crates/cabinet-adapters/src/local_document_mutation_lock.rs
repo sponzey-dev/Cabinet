@@ -4,7 +4,6 @@
 //! guard must span commit, current projection, compensation, and any authoritative event handoff
 //! that belongs to that mutation. OS file locking releases the guard when its process exits.
 
-#[cfg(test)]
 use std::fs::TryLockError;
 use std::fs::{File, OpenOptions};
 use std::path::PathBuf;
@@ -51,8 +50,9 @@ impl LocalDocumentMutationLock {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn try_acquire(
+    /// Nonblocking recovery acquisition; a busy document is deferred rather than holding
+    /// the common workspace lease while waiting on a legacy/nonparticipating writer.
+    pub fn try_acquire(
         &self,
         workspace_id: &WorkspaceId,
         document_id: &DocumentId,

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, readFile, readdir, readlink, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
@@ -38,6 +38,10 @@ export function createUnsignedMacosTauriBuildCommand(root) {
       "--bundles", "app,dmg",
       "--no-sign",
       "--ci",
+      "--",
+      "--locked",
+      "--offline",
+      "-j1",
     ]),
     cwd: join(projectRoot, "apps/desktop"),
   });
@@ -63,22 +67,115 @@ export async function collectReleaseInputFingerprint(root) {
 }
 
 /**
- * Removes only prior macOS/DMG bundle outputs, invokes the supplied build boundary,
+ * Stages prior macOS/DMG outputs recoverably, invokes the supplied build boundary,
  * and returns a path-free receipt after fresh artifacts pass structural checks.
+ * When executeDmg is supplied, DMG identity and receipt readback are part of
+ * the same replacement transaction, before previous artifacts are discarded.
  */
-export async function runFreshUnsignedMacosRelease({ root, execute }) {
+export async function runFreshUnsignedMacosRelease({ root, execute, executeDmg }) {
   const projectRoot = normalizeRoot(root);
   if (typeof execute !== "function") fail("RELEASE_EXECUTOR_INVALID");
+  if (executeDmg !== undefined && typeof executeDmg !== "function") fail("RELEASE_DMG_EXECUTOR_INVALID");
   const expectedNotices = await readGeneratedNotices(projectRoot);
   const source = await collectReleaseInputFingerprint(projectRoot);
 
   const bundleRoot = join(projectRoot, "target", TARGET, "release/bundle");
   const macosOutput = join(bundleRoot, "macos");
   const dmgOutput = join(bundleRoot, "dmg");
-  await Promise.all([
-    rm(macosOutput, { recursive: true, force: true }),
-    rm(dmgOutput, { recursive: true, force: true }),
-  ]);
+  await prepareBundleNamespace(projectRoot);
+  const stage = join(bundleRoot, ".unsigned-release-previous");
+  try {
+    await mkdir(stage, { mode: 0o700 });
+  } catch {
+    fail("RELEASE_BUNDLE_RECOVERY_REQUIRED");
+  }
+  const stageIdentity = await lstat(stage);
+  const moved = new Set();
+  let phase = "staging";
+  try {
+    for (const name of ["macos", "dmg"]) {
+      const path = join(bundleRoot, name);
+      const stat = await optionalDirectory(path);
+      if (stat) {
+        await rename(path, join(stage, name));
+        moved.add(name);
+      }
+    }
+    phase = "building";
+    const receipt = await buildAndVerifyUnsignedArtifacts({
+      projectRoot, execute, expectedNotices, source, macosOutput, dmgOutput,
+    });
+    if (executeDmg) {
+      await verifyUnsignedMacosDmgAppIdentity({ root: projectRoot, execute: executeDmg });
+      await verifyUnsignedMacosArtifactReceipt({
+        root: projectRoot, appBundle: join(macosOutput, APP_NAME),
+        dmg: await findSingleDmg(dmgOutput), receipt: { ...receipt, dmgAppVerified: true },
+      });
+    }
+    phase = "verified";
+    await checkBundleStage(projectRoot, stage, stageIdentity);
+    await rm(stage, { recursive: true });
+    return receipt;
+  } catch (error) {
+    try {
+      await checkBundleStage(projectRoot, stage, stageIdentity);
+      // Once verification succeeds, a cleanup error must not roll back from
+      // a possibly partially removed previous bundle. Keep the verified output.
+      if (phase === "verified") fail("RELEASE_BUNDLE_RECOVERY_REQUIRED");
+      for (const name of ["macos", "dmg"]) {
+        if (phase === "staging" && !moved.has(name)) continue;
+        const output = join(bundleRoot, name);
+        if (await optionalDirectory(output)) await rm(output, { recursive: true });
+        if (moved.has(name)) await rename(join(stage, name), output);
+      }
+      await rmdir(stage);
+    } catch {
+      fail("RELEASE_BUNDLE_RECOVERY_REQUIRED");
+    }
+    if (error instanceof ReleaseBuildError) throw error;
+    fail("RELEASE_BUNDLE_REPLACEMENT_FAILED");
+  }
+}
+
+async function prepareBundleNamespace(projectRoot) {
+  let path = projectRoot;
+  await optionalDirectory(path);
+  for (const name of ["target", TARGET, "release", "bundle"]) {
+    path = join(path, name);
+    if (!(await optionalDirectory(path))) {
+      await mkdir(path);
+      await optionalDirectory(path);
+    }
+  }
+}
+
+async function optionalDirectory(path) {
+  try {
+    const stat = await lstat(path);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) fail("RELEASE_BUNDLE_NAMESPACE_INVALID");
+    return stat;
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    if (error instanceof ReleaseBuildError) throw error;
+    fail("RELEASE_BUNDLE_NAMESPACE_INVALID");
+  }
+}
+
+async function checkBundleStage(projectRoot, stage, identity) {
+  let path = projectRoot;
+  for (const name of ["target", TARGET, "release", "bundle"]) {
+    path = join(path, name);
+    if (!(await optionalDirectory(path))) fail("RELEASE_BUNDLE_RECOVERY_REQUIRED");
+  }
+  const current = await optionalDirectory(stage);
+  if (!current || current.dev !== identity.dev || current.ino !== identity.ino) {
+    fail("RELEASE_BUNDLE_RECOVERY_REQUIRED");
+  }
+}
+
+async function buildAndVerifyUnsignedArtifacts({
+  projectRoot, execute, expectedNotices, source, macosOutput, dmgOutput,
+}) {
 
   try {
     await execute(createUnsignedMacosTauriBuildCommand(projectRoot));
@@ -184,10 +281,14 @@ export async function verifyUnsignedMacosDmgAppIdentity({ root, execute }) {
       cleanupError = new ReleaseBuildError("RELEASE_DMG_DETACH_FAILED");
     }
   }
-  try {
-    await rm(mountpoint, { recursive: true, force: true });
-  } catch {
-    cleanupError ??= new ReleaseBuildError("RELEASE_DMG_MOUNTPOINT_CLEANUP_FAILED");
+  // Failed detach leaves the volume mounted. Never traverse its contents.
+  // A failed/partial attach is ambiguous too: only remove an empty directory.
+  if (!cleanupError) {
+    try {
+      await rmdir(mountpoint);
+    } catch {
+      cleanupError = new ReleaseBuildError("RELEASE_DMG_MOUNTPOINT_CLEANUP_FAILED");
+    }
   }
 
   if (primaryError) throw primaryError;

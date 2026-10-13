@@ -35,10 +35,12 @@ test("Global Graph 10-page completion p95 stays below 300ms for 1000 documents",
   const samples: number[] = [];
 
   for (let sample = 0; sample < 50; sample += 1) {
+    const requestedPages: number[] = [];
     const started = performance.now();
     const result = await loadDesktopGlobalKnowledgeGraphToCompletion({
       async getGlobalGraph(query) {
         const pageIndex = query.cursor ? Number(query.cursor.slice("page-".length)) : 0;
+        requestedPages.push(pageIndex);
         return pages[pageIndex]!;
       },
     }, requestDesktopGraphLoad(
@@ -48,6 +50,14 @@ test("Global Graph 10-page completion p95 stays below 300ms for 1000 documents",
     samples.push(performance.now() - started);
     assert.equal(result.graph?.complete, true);
     assert.equal(result.graph?.nodes.length, 1_000);
+    assert.deepEqual(requestedPages, Array.from({ length: pageCount }, (_, index) => index));
+    assert.equal(new Set(result.graph!.nodes.map((node) => node.id)).size, 1_000);
+    for (const node of result.graph!.nodes) {
+      const index = Number(node.id.slice("doc-".length));
+      assert.equal(node.label, `문서 ${index}`);
+      assert.equal(node.availability, "available");
+      assert.equal(node.canNavigate, true);
+    }
   }
 
   samples.sort((left, right) => left - right);

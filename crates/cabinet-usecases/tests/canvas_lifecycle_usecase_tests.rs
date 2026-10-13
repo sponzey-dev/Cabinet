@@ -1,6 +1,10 @@
 use std::collections::HashMap;
 
-use cabinet_domain::canvas::{CanvasId, CanvasLifecycleState, CanvasRevision};
+use cabinet_domain::asset::AssetId;
+use cabinet_domain::canvas::{
+    Canvas, CanvasId, CanvasLifecycleState, CanvasNode, CanvasNodeId, CanvasNodeTarget,
+    CanvasPosition, CanvasRevision,
+};
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::canvas_repository::{CanvasRecord, CanvasRepository, CanvasRepositoryError};
 use cabinet_usecases::canvas_lifecycle::{
@@ -93,6 +97,29 @@ fn archive_is_terminal_revisioned_and_logged_once() {
             &mut logger,
         )
         .expect("create");
+    let asset_id = AssetId::from_sha256_hex(&"b".repeat(64)).expect("asset id");
+    let asset_node = CanvasNode::new(
+        CanvasNodeId::new("asset-node").expect("node id"),
+        CanvasNodeTarget::Attachment(asset_id.clone()),
+        CanvasPosition::new(0, 0),
+    )
+    .expect("asset node");
+    let current = repository
+        .records
+        .get_mut(&("workspace-1".into(), "canvas-1".into()))
+        .expect("created canvas");
+    *current = CanvasRecord::with_metadata(
+        Canvas::new(
+            CanvasId::new("canvas-1").expect("canvas id"),
+            vec![asset_node],
+            vec![],
+            CanvasLifecycleState::Draft,
+        )
+        .expect("canvas with asset reference"),
+        current.title().clone(),
+        current.revision(),
+        current.viewport(),
+    );
     let archived = ArchiveCanvasUsecase::new()
         .execute(
             ArchiveCanvasInput::new("workspace-1", "canvas-1", 1),
@@ -105,6 +132,11 @@ fn archive_is_terminal_revisioned_and_logged_once() {
         CanvasLifecycleState::Archived
     );
     assert_eq!(archived.record().revision().value(), 2);
+    assert_eq!(archived.record().canvas().nodes().len(), 1);
+    assert_eq!(
+        archived.record().canvas().nodes()[0].target(),
+        &CanvasNodeTarget::Attachment(asset_id)
+    );
     let again = ArchiveCanvasUsecase::new().execute(
         ArchiveCanvasInput::new("workspace-1", "canvas-1", 2),
         &mut repository,

@@ -55,6 +55,12 @@ impl CaptureNoteCommittedDocument {
     }
 }
 
+/// Commits by immutable workspace/facts identity and canonical-body fingerprint.
+///
+/// An error may be returned after durable commit. Retrying the exact request must
+/// return the original version without another append; changed facts/body and
+/// an obsolete current version must fail without mutation. Implementations must
+/// preserve this contract across restart, not merely in an in-memory cache.
 pub trait CaptureNoteDocumentCommitPort {
     fn commit_canonical_markdown(
         &mut self,

@@ -12,8 +12,9 @@ use std::{
 };
 
 use cabinet_desktop_shell::{
-    DesktopLocalRestLifecycleCommand, DesktopLocalRestLifecycleStatus,
-    DesktopPersonalLocalRestWorker,
+    DesktopDocumentAuthoringRequestDto, DesktopDocumentAuthoringRuntime,
+    DesktopDocumentSearchRequestDto, DesktopDocumentSearchRuntime, DesktopLocalRestLifecycleCommand,
+    DesktopLocalRestLifecycleStatus, DesktopPersonalLocalRestWorker, DesktopProjectionRuntime,
 };
 use cabinet_domain::{
     access_context::{AccessAudience, TrustedAccessContext},
@@ -119,6 +120,78 @@ fn worker_returns_a_bearer_only_from_the_explicit_enable_result() {
         .execute_with_reveal(DesktopLocalRestLifecycleCommand::Disable)
         .reveal()
         .is_none());
+}
+
+#[test]
+fn desktop_and_rest_search_return_the_same_current_document_candidates() {
+    let temp = TempRoot::new();
+    let policy = DocumentBodyPolicy::new(4096).unwrap();
+    let authoring = DesktopDocumentAuthoringRuntime::new(temp.path.clone(), 4096).unwrap();
+    assert!(
+        authoring
+            .execute(DesktopDocumentAuthoringRequestDto::Create {
+                workspace_id: "workspace-1".into(),
+                document_id: "parity-document-1".into(),
+                path: "notes/parity-document.md".into(),
+                body: "# Parity Candidate\nshared-search-parity-token".into(),
+                version_id: "parity-version-1".into(),
+                snapshot_ref: "parity-snapshot-1".into(),
+                author: "local-user".into(),
+                summary: "Created".into(),
+            })
+            .ok
+    );
+    drop(authoring);
+
+    let projection = DesktopProjectionRuntime::new(temp.path.clone(), 4096, 20, 3).unwrap();
+    assert!(projection.run_once().ok);
+    let desktop_results = DesktopDocumentSearchRuntime::new(temp.path.clone(), policy)
+        .unwrap()
+        .execute(DesktopDocumentSearchRequestDto {
+            workspace_id: "workspace-1".into(),
+            text: "shared-search-parity-token".into(),
+            limit: 20,
+        })
+        .data
+        .expect("desktop search data")
+        .results;
+
+    let ports = Arc::new(PersonalLocalKnowledgePorts::open(&temp.path, policy).unwrap());
+    let worker = DesktopPersonalLocalRestWorker::spawn(
+        context(),
+        ports,
+        PersonalLocalRestLifecycleEffects::new(Generator, Credentials::default()),
+        AllowedRate,
+        Audit,
+    );
+    let enabled = worker.execute_with_reveal(DesktopLocalRestLifecycleCommand::Enable);
+    let endpoint = enabled.status().endpoint().unwrap();
+    let bearer = enabled
+        .reveal()
+        .expect("explicit enable reveal")
+        .expose_for_explicit_copy();
+    let rest_response = send_search_request(endpoint, bearer);
+    let status_and_body = rest_response.split_once("\r\n\r\n").expect("HTTP body");
+    assert!(status_and_body.0.starts_with("HTTP/1.1 200"));
+    let rest_page: serde_json::Value = serde_json::from_str(status_and_body.1).unwrap();
+    let rest_items = rest_page["items"].as_array().expect("REST search items");
+    let rest_titles = rest_items
+        .iter()
+        .map(|item| item["title"].as_str().expect("safe title"))
+        .collect::<Vec<_>>();
+    let desktop_titles = desktop_results
+        .iter()
+        .map(|item| item.title.as_str())
+        .collect::<Vec<_>>();
+
+    assert_eq!(rest_titles, desktop_titles);
+    assert_eq!(desktop_titles, ["Parity Candidate"]);
+    assert!(!status_and_body.1.contains("parity-document-1"));
+    assert!(!status_and_body.1.contains("notes/parity-document.md"));
+    assert_eq!(
+        worker.execute(DesktopLocalRestLifecycleCommand::Disable).state(),
+        "disabled"
+    );
 }
 
 #[test]
@@ -281,6 +354,27 @@ fn send_guarded_request(endpoint: &str, bearer: &str) -> String {
             ) && !response.is_empty() => {}
         Err(error) => panic!("response: {error}"),
     }
+    response
+}
+
+fn send_search_request(endpoint: &str, bearer: &str) -> String {
+    let address = endpoint.strip_prefix("http://").expect("scheme");
+    let body = r#"{"text":"shared-search-parity-token","sources":["document"],"limit":20}"#;
+    let mut stream = TcpStream::connect(address).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .expect("read timeout");
+    stream
+        .write_all(
+            format!(
+                "POST /api/v2/knowledge/search HTTP/1.1\r\nHost: {address}\r\nAuthorization: Bearer {bearer}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .expect("request");
+    let mut response = String::new();
+    stream.read_to_string(&mut response).expect("response");
     response
 }
 

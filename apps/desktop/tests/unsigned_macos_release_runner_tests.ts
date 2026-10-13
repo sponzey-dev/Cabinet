@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { access, chmod, cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, chmod, cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 
 import {
@@ -25,15 +25,22 @@ test("unsigned macOS release command uses only the project-local Tauri CLI and r
     "--bundles", "app,dmg",
     "--no-sign",
     "--ci",
+    "--",
+    "--locked",
+    "--offline",
+    "-j1",
   ]);
 });
 
-test("fresh release runner removes stale bundles and rejects a command that produces no replacement", async () => {
+test("fresh release runner isolates old bundles during build and restores them when no replacement is produced", async () => {
   const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
   const staleApp = join(root, "target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app");
   const staleDmg = join(root, "target/aarch64-apple-darwin/release/bundle/dmg/stale.dmg");
   await writeReleaseInputs(root);
   await writeArtifact(staleApp, staleDmg);
+  const previousExecutable = await readFile(join(staleApp, "Contents/MacOS/cabinet-desktop-shell"));
+  const previousInfo = await readFile(join(staleApp, "Contents/Info.plist"));
+  const previousDmg = await readFile(staleDmg);
 
   try {
     await assert.rejects(
@@ -46,6 +53,9 @@ test("fresh release runner removes stale bundles and rejects a command that prod
       }),
       releaseError("RELEASE_APP_BUNDLE_MISSING"),
     );
+    assert.deepEqual(await readFile(join(staleApp, "Contents/MacOS/cabinet-desktop-shell")), previousExecutable);
+    assert.deepEqual(await readFile(join(staleApp, "Contents/Info.plist")), previousInfo);
+    assert.deepEqual(await readFile(staleDmg), previousDmg);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -90,6 +100,269 @@ test("fresh release runner issues a path-free receipt only after new app and DMG
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+for (const failure of ["build", "invalid", "source-drift"] as const) {
+  test(`replacement ${failure} failure restores previous app and DMG bytes`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+    const bundle = join(root, "target/aarch64-apple-darwin/release/bundle");
+    const app = join(bundle, "macos/Sponzey Cabinet.app");
+    const dmg = join(bundle, "dmg/previous.dmg");
+    await writeReleaseInputs(root);
+    await writeArtifact(app, dmg);
+    await writeFile(dmg, "previous verified bytes");
+    const executable = await readFile(join(app, "Contents/MacOS/cabinet-desktop-shell"));
+    try {
+      await assert.rejects(() => runFreshUnsignedMacosRelease({ root, execute: async () => {
+        if (failure === "build") throw new Error("synthetic build failure");
+        await writeArtifact(app, join(bundle, "dmg/new.dmg"));
+        if (failure === "invalid") await writeFile(join(app, "Contents/MacOS/cabinet-desktop-shell"), "invalid");
+        if (failure === "source-drift") await writeFile(join(root, "apps/desktop/src/desktop_entry.ts"), "changed");
+      } }), releaseError(failure === "build" ? "RELEASE_TAURI_BUILD_FAILED"
+        : failure === "invalid" ? "RELEASE_EXECUTABLE_FORMAT_INVALID" : "RELEASE_SOURCE_CHANGED_DURING_BUILD"));
+      assert.deepEqual(await readFile(join(app, "Contents/MacOS/cabinet-desktop-shell")), executable);
+      assert.equal(await readFile(dmg, "utf8"), "previous verified bytes");
+      await assert.rejects(() => access(join(bundle, "dmg/new.dmg")));
+      await assert.rejects(() => access(join(bundle, ".unsigned-release-previous")));
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+}
+
+test("DMG mismatch fails replacement and restores previous app and DMG bytes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+  const bundle = join(root, "target/aarch64-apple-darwin/release/bundle");
+  const app = join(bundle, "macos/Sponzey Cabinet.app");
+  const previous = join(bundle, "dmg/previous.dmg");
+  const fresh = join(bundle, "dmg/new.dmg");
+  await writeReleaseInputs(root);
+  await writeArtifact(app, previous);
+  await writeFile(previous, "previous verified bytes");
+  const executable = await readFile(join(app, "Contents/MacOS/cabinet-desktop-shell"));
+  const info = await readFile(join(app, "Contents/Info.plist"));
+  try {
+    await assert.rejects(() => runFreshUnsignedMacosRelease({
+      root,
+      execute: async () => writeArtifact(app, fresh),
+      executeDmg: async (command) => {
+        await access(join(bundle, ".unsigned-release-previous/dmg/previous.dmg"));
+        if (command.args[0] === "attach") {
+          const mountedApp = join(command.args[4], "Sponzey Cabinet.app");
+          await cp(app, mountedApp, { recursive: true });
+          await writeFile(join(mountedApp, "Contents/MacOS/cabinet-desktop-shell"), "different executable");
+        } else {
+          await detachSyntheticApp(command);
+        }
+      },
+    }), releaseError("RELEASE_DMG_APP_MISMATCH"));
+    assert.deepEqual(await readFile(join(app, "Contents/MacOS/cabinet-desktop-shell")), executable);
+    assert.deepEqual(await readFile(join(app, "Contents/Info.plist")), info);
+    assert.equal(await readFile(previous, "utf8"), "previous verified bytes");
+    await assert.rejects(() => access(fresh));
+    await assert.rejects(() => access(join(bundle, ".unsigned-release-previous")));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+for (const failure of ["mount", "detach", "source-drift", "app-drift", "dmg-drift"] as const) {
+  test(`DMG transaction ${failure} failure preserves the previous artifacts`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+    const bundle = join(root, "target/aarch64-apple-darwin/release/bundle");
+    const app = join(bundle, "macos/Sponzey Cabinet.app");
+    const previous = join(bundle, "dmg/previous.dmg");
+    const fresh = join(bundle, "dmg/new.dmg");
+    await writeReleaseInputs(root);
+    await writeArtifact(app, previous);
+    await writeFile(previous, "previous verified bytes");
+    const executable = await readFile(join(app, "Contents/MacOS/cabinet-desktop-shell"));
+    const info = await readFile(join(app, "Contents/Info.plist"));
+    const notices = await readFile(join(app, "Contents/Resources/THIRD_PARTY_NOTICES.txt"));
+    const commands: string[] = [];
+    let mountpoint: string | undefined;
+    try {
+      await assert.rejects(() => runFreshUnsignedMacosRelease({
+        root,
+        execute: async () => writeArtifact(app, fresh),
+        executeDmg: async (command) => {
+          commands.push(command.args[0]);
+          await access(join(bundle, ".unsigned-release-previous/dmg/previous.dmg"));
+          if (command.args[0] === "attach") {
+            mountpoint = command.args[4];
+            if (failure === "mount") throw new Error("mount failed");
+            await cp(app, join(command.args[4], "Sponzey Cabinet.app"), { recursive: true });
+          } else {
+            if (failure === "detach") throw new Error("detach failed");
+            await detachSyntheticApp(command);
+            if (failure === "source-drift") await writeFile(join(root, "apps/desktop/src/desktop_entry.ts"), "changed");
+            if (failure === "app-drift") await writeFile(join(app, "Contents/Resources/extra.txt"), "changed");
+            if (failure === "dmg-drift") await writeFile(fresh, "changed dmg bytes");
+          }
+        },
+      }), releaseError(failure === "mount" ? "RELEASE_DMG_MOUNT_FAILED"
+        : failure === "detach" ? "RELEASE_DMG_DETACH_FAILED" : "RELEASE_RECEIPT_MISMATCH"));
+      assert.deepEqual(commands, failure === "mount" ? ["attach"] : ["attach", "detach"]);
+      assert.deepEqual(await readFile(join(app, "Contents/MacOS/cabinet-desktop-shell")), executable);
+      assert.deepEqual(await readFile(join(app, "Contents/Info.plist")), info);
+      assert.deepEqual(await readFile(join(app, "Contents/Resources/THIRD_PARTY_NOTICES.txt")), notices);
+      await assert.rejects(() => access(join(app, "Contents/Resources/extra.txt")));
+      assert.equal(await readFile(previous, "utf8"), "previous verified bytes");
+      await assert.rejects(() => access(fresh));
+      await assert.rejects(() => access(join(bundle, ".unsigned-release-previous")));
+    } finally {
+      if (mountpoint) await removeSyntheticMountpoint(mountpoint);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
+test("matching DMG commits the fresh receipt only after verification and cleans staging", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+  const bundle = join(root, "target/aarch64-apple-darwin/release/bundle");
+  const app = join(bundle, "macos/Sponzey Cabinet.app");
+  const previous = join(bundle, "dmg/previous.dmg");
+  const fresh = join(bundle, "dmg/new.dmg");
+  await writeReleaseInputs(root);
+  await writeArtifact(app, previous);
+  const commands: string[] = [];
+  try {
+    const receipt = await runFreshUnsignedMacosRelease({
+      root,
+      execute: async () => writeArtifact(app, fresh),
+      executeDmg: async (command) => {
+        commands.push(command.args[0]);
+        await access(join(bundle, ".unsigned-release-previous/dmg/previous.dmg"));
+        if (command.args[0] === "attach") {
+          await cp(app, join(command.args[4], "Sponzey Cabinet.app"), { recursive: true });
+        } else {
+          await detachSyntheticApp(command);
+        }
+      },
+    });
+    assert.deepEqual(commands, ["attach", "detach"]);
+    await verifyUnsignedMacosArtifactReceipt({
+      root, appBundle: app, dmg: fresh, receipt: { ...receipt, dmgAppVerified: true },
+    });
+    assert.equal(await readFile(fresh, "utf8"), "fresh dmg");
+    await assert.rejects(() => access(previous));
+    await assert.rejects(() => access(join(bundle, ".unsigned-release-previous")));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("unsigned CLI always includes DMG verification within the replacement transaction", async () => {
+  const source = await readFile(new URL("../../../scripts/build_unsigned_macos_release.mjs", import.meta.url), "utf8");
+  assert.match(source, /runFreshUnsignedMacosRelease\(\{\s*root, execute: executeCommand, executeDmg: executeDmgCommand,\s*\}\)/);
+  assert.equal(source.includes("verifyUnsignedMacosDmgAppIdentity"), false);
+  assert.ok(source.indexOf("await runFreshUnsignedMacosRelease") < source.indexOf("await writeFile"));
+});
+
+test("verified replacement cleans previous staging and permits a repeated build", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+  const bundle = join(root, "target/aarch64-apple-darwin/release/bundle");
+  const app = join(bundle, "macos/Sponzey Cabinet.app");
+  const previous = join(bundle, "dmg/previous.dmg");
+  const fresh = join(bundle, "dmg/new.dmg");
+  await writeReleaseInputs(root);
+  await writeArtifact(app, previous);
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const receipt = await runFreshUnsignedMacosRelease({ root, execute: async () => {
+        await access(join(bundle, ".unsigned-release-previous/macos/Sponzey Cabinet.app"));
+        await assert.rejects(() => runFreshUnsignedMacosRelease({ root, execute: async () => {
+          assert.fail("concurrent replacement must be rejected");
+        } }), releaseError("RELEASE_BUNDLE_RECOVERY_REQUIRED"));
+        await writeArtifact(app, fresh);
+      } });
+      assert.match(receipt.appDigest, /^[a-f0-9]{64}$/);
+      assert.equal(await readFile(fresh, "utf8"), "fresh dmg");
+      await assert.rejects(() => access(previous));
+      await assert.rejects(() => access(join(bundle, ".unsigned-release-previous")));
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("existing recovery staging rejects another build without modifying retained bytes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+  const marker = join(root, "target/aarch64-apple-darwin/release/bundle/.unsigned-release-previous/retained");
+  await writeReleaseInputs(root);
+  await writeFixtureFile(marker, "retain");
+  let calls = 0;
+  try {
+    await assert.rejects(() => runFreshUnsignedMacosRelease({ root, execute: async () => { calls++; } }),
+      releaseError("RELEASE_BUNDLE_RECOVERY_REQUIRED"));
+    assert.equal(calls, 0);
+    assert.equal(await readFile(marker, "utf8"), "retain");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("redirected output is rejected without touching the foreign directory", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+  const bundle = join(root, "target/aarch64-apple-darwin/release/bundle");
+  const foreign = join(root, "foreign");
+  await writeReleaseInputs(root);
+  await mkdir(bundle, { recursive: true });
+  await writeFixtureFile(join(foreign, "retain"), "foreign bytes");
+  await symlink(foreign, join(bundle, "macos"));
+  let calls = 0;
+  try {
+    await assert.rejects(() => runFreshUnsignedMacosRelease({ root, execute: async () => { calls++; } }),
+      releaseError("RELEASE_BUNDLE_NAMESPACE_INVALID"));
+    assert.equal(calls, 0);
+    assert.equal(await readFile(join(foreign, "retain"), "utf8"), "foreign bytes");
+    await assert.rejects(() => access(join(bundle, ".unsigned-release-previous")));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("ambiguous rollback preserves previous artifacts in staging and rejects a later build", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+  const bundle = join(root, "target/aarch64-apple-darwin/release/bundle");
+  const app = join(bundle, "macos/Sponzey Cabinet.app");
+  const dmg = join(bundle, "dmg/previous.dmg");
+  await writeReleaseInputs(root);
+  await writeArtifact(app, dmg);
+  try {
+    await assert.rejects(() => runFreshUnsignedMacosRelease({ root, execute: async () => {
+      await writeFile(join(bundle, "macos"), "unexpected non-directory output");
+      throw new Error("build failed");
+    } }), releaseError("RELEASE_BUNDLE_RECOVERY_REQUIRED"));
+    assert.equal(await readFile(join(bundle, ".unsigned-release-previous/dmg/previous.dmg"), "utf8"), "fresh dmg");
+    await access(join(bundle, ".unsigned-release-previous/macos/Sponzey Cabinet.app/Contents/MacOS/cabinet-desktop-shell"));
+    await assert.rejects(() => runFreshUnsignedMacosRelease({ root, execute: async () => {
+      assert.fail("recovery must precede a later build");
+    } }), releaseError("RELEASE_BUNDLE_RECOVERY_REQUIRED"));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("redirected target parent is rejected before staging or build", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+  const foreign = join(root, "foreign");
+  await writeReleaseInputs(root);
+  await writeFixtureFile(join(foreign, "retain"), "foreign bytes");
+  await symlink(foreign, join(root, "target"));
+  try {
+    await assert.rejects(() => runFreshUnsignedMacosRelease({ root, execute: async () => {
+      assert.fail("redirected build namespace must be rejected");
+    } }), releaseError("RELEASE_BUNDLE_NAMESPACE_INVALID"));
+    assert.equal(await readFile(join(foreign, "retain"), "utf8"), "foreign bytes");
+    await assert.rejects(() => access(join(foreign, "aarch64-apple-darwin")));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("changed staging identity preserves verified outputs and reports recovery instead of rolling back", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cabinet-release-runner-"));
+  const bundle = join(root, "target/aarch64-apple-darwin/release/bundle");
+  const app = join(bundle, "macos/Sponzey Cabinet.app");
+  const previous = join(bundle, "dmg/previous.dmg");
+  const retained = join(bundle, "retained-for-test");
+  await writeReleaseInputs(root);
+  await writeArtifact(app, previous);
+  try {
+    await assert.rejects(() => runFreshUnsignedMacosRelease({ root, execute: async () => {
+      await rename(join(bundle, ".unsigned-release-previous"), retained);
+      await mkdir(join(bundle, ".unsigned-release-previous"));
+      await writeArtifact(app, join(bundle, "dmg/new.dmg"));
+    } }), releaseError("RELEASE_BUNDLE_RECOVERY_REQUIRED"));
+    await access(join(app, "Contents/MacOS/cabinet-desktop-shell"));
+    assert.equal(await readFile(join(bundle, "dmg/new.dmg"), "utf8"), "fresh dmg");
+    assert.equal(await readFile(join(retained, "dmg/previous.dmg"), "utf8"), "fresh dmg");
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("read-only receipt verification rejects changed source, app or DMG", async () => {
@@ -406,11 +679,14 @@ test("DMG identity verification accepts only a read-only mounted app matching th
           assert.equal(command.executable, "/usr/bin/hdiutil");
           assert.deepEqual(command.args.slice(0, 4), ["attach", "-readonly", "-nobrowse", "-mountpoint"]);
           await cp(appBundle, join(command.args[4], "Sponzey Cabinet.app"), { recursive: true });
+        } else {
+          await detachSyntheticApp(command);
         }
       },
     });
 
     assert.deepEqual(commands.map((command) => command.args[0]), ["attach", "detach"]);
+    await assert.rejects(() => access(commands[0].args[4]));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -431,6 +707,8 @@ test("DMG identity verification rejects a mounted app whose logical bundle diffe
             const mountedApp = join(command.args[4], "Sponzey Cabinet.app");
             await cp(appBundle, mountedApp, { recursive: true });
             await writeFile(join(mountedApp, "Contents/MacOS/cabinet-desktop-shell"), "different executable");
+          } else {
+            await detachSyntheticApp(command);
           }
         },
       }),
@@ -469,6 +747,7 @@ test("DMG identity verification reports detach failure after an otherwise matchi
   const appBundle = join(root, "target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app");
   const dmg = join(root, "target/aarch64-apple-darwin/release/bundle/dmg/Sponzey Cabinet_1.0.0_aarch.dmg");
   await writeArtifact(appBundle, dmg);
+  let mountpoint: string | undefined;
 
   try {
     await assert.rejects(
@@ -476,6 +755,7 @@ test("DMG identity verification reports detach failure after an otherwise matchi
         root,
         execute: async (command) => {
           if (command.args[0] === "attach") {
+            mountpoint = command.args[4];
             await cp(appBundle, join(command.args[4], "Sponzey Cabinet.app"), { recursive: true });
             return;
           }
@@ -484,10 +764,73 @@ test("DMG identity verification reports detach failure after an otherwise matchi
       }),
       releaseError("RELEASE_DMG_DETACH_FAILED"),
     );
+    assert.ok(mountpoint);
+    assert.deepEqual(
+      await readFile(join(mountpoint, "Sponzey Cabinet.app/Contents/MacOS/cabinet-desktop-shell")),
+      await readFile(join(appBundle, "Contents/MacOS/cabinet-desktop-shell")),
+    );
   } finally {
+    if (mountpoint) await removeSyntheticMountpoint(mountpoint);
     await rm(root, { recursive: true, force: true });
   }
 });
+
+for (const state of ["partial-attach", "unconfirmed-detach", "mismatch-detach-failure"] as const) {
+  test(`DMG ${state} preserves an ambiguous mount tree without recursive cleanup`, async () => {
+    const root = await mkdtemp(join(tmpdir(), "cabinet-release-dmg-"));
+    const app = join(root, "target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app");
+    const dmg = join(root, "target/aarch64-apple-darwin/release/bundle/dmg/test.dmg");
+    await writeArtifact(app, dmg);
+    let mountpoint: string | undefined;
+    const commands: string[] = [];
+    try {
+      await assert.rejects(() => verifyUnsignedMacosDmgAppIdentity({
+        root,
+        execute: async (command) => {
+          commands.push(command.args[0]);
+          if (command.args[0] === "attach") {
+            mountpoint = command.args[4];
+            await writeFile(join(mountpoint, "retained-marker"), "keep these bytes");
+            if (state === "partial-attach") throw new Error("partial attach");
+            const mountedApp = join(mountpoint, "Sponzey Cabinet.app");
+            await cp(app, mountedApp, { recursive: true });
+            if (state === "mismatch-detach-failure") {
+              await writeFile(join(mountedApp, "Contents/MacOS/cabinet-desktop-shell"), "different executable");
+            }
+          } else if (state === "mismatch-detach-failure") {
+            throw new Error("detach failed");
+          }
+        },
+      }), releaseError(state === "partial-attach" ? "RELEASE_DMG_MOUNT_FAILED"
+        : state === "unconfirmed-detach" ? "RELEASE_DMG_MOUNTPOINT_CLEANUP_FAILED" : "RELEASE_DMG_APP_MISMATCH"));
+      assert.ok(mountpoint);
+      assert.deepEqual(commands, state === "partial-attach" ? ["attach"] : ["attach", "detach"]);
+      assert.equal(await readFile(join(mountpoint, "retained-marker"), "utf8"), "keep these bytes");
+      if (state !== "partial-attach") {
+        await access(join(mountpoint, "Sponzey Cabinet.app/Contents/MacOS/cabinet-desktop-shell"));
+      }
+    } finally {
+      if (mountpoint) await removeSyntheticMountpoint(mountpoint);
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+}
+
+function assertSyntheticMountpoint(mountpoint: string): void {
+  assert.equal(dirname(resolve(mountpoint)), resolve(tmpdir()));
+  assert.ok(basename(mountpoint).startsWith("sponzey-cabinet-dmg-"));
+}
+
+async function removeSyntheticMountpoint(mountpoint: string): Promise<void> {
+  assertSyntheticMountpoint(mountpoint);
+  await rm(mountpoint, { recursive: true, force: true });
+}
+
+async function detachSyntheticApp(command: { args: readonly string[] }): Promise<void> {
+  assert.equal(command.args[0], "detach");
+  assertSyntheticMountpoint(command.args[1]);
+  await rm(join(command.args[1], "Sponzey Cabinet.app"), { recursive: true, force: true });
+}
 
 async function writeArtifact(
   appBundle: string,

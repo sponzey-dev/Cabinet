@@ -28,6 +28,150 @@ use cabinet_usecases::create_document_revision::{
 use cabinet_usecases::document_revision_commit::CommitDocumentRevisionOutcomeKind;
 
 #[test]
+fn obsolete_create_replay_does_not_repair_a_newer_current_attachment_marker() {
+    use cabinet_adapters::local_current_document_attachment_projection::{
+        LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_MARKER_FILE,
+        LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_ROOT,
+    };
+    use cabinet_adapters::local_update_document_revision_runtime::LocalUpdateDocumentRevisionRuntime;
+    use cabinet_usecases::update_document_revision::UpdateDocumentRevisionInput;
+    let temp = TempRoot::new("obsolete-create");
+    let created = build_runtime(&temp).execute(input("# Original")).unwrap();
+    let updated = LocalUpdateDocumentRevisionRuntime::new(
+        temp.path.clone(),
+        DocumentBodyPolicy::new(1024).unwrap(),
+    )
+    .execute(UpdateDocumentRevisionInput::new(
+        "newer-save",
+        "workspace-1",
+        "doc-1",
+        created.version_id().as_str(),
+        "# Newer",
+        "local-user",
+        "Save",
+    ))
+    .unwrap();
+    let hex = |value: &str| {
+        value
+            .as_bytes()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let marker = temp
+        .path
+        .join(LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_ROOT)
+        .join(hex("workspace-1"))
+        .join(hex("doc-1"))
+        .join(LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_MARKER_FILE);
+    fs::remove_file(&marker).unwrap();
+    let error = build_runtime(&temp)
+        .execute(input("# Original"))
+        .unwrap_err();
+    assert_eq!(error, CreateDocumentRevisionError::RecoveryRequired);
+    assert!(
+        !marker.exists(),
+        "an obsolete operation cannot publish a marker for an old revision"
+    );
+    assert_eq!(current_pointer(&temp).as_ref(), Some(updated.version_id()));
+    assert_history_count(&temp, 2);
+    assert_eq!(projected_current(&temp).unwrap().body().as_str(), "# Newer");
+}
+
+#[test]
+fn borrowed_creation_rejects_foreign_authority_and_requires_exact_origin_without_nested_claim() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_adapters::local_document_mutation_lock::LocalDocumentMutationLock;
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    use cabinet_usecases::workspace_asset_mutation_guard::{
+        AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationScope,
+    };
+    for foreign in [true, false] {
+        let temp = TempRoot::new("borrowed-authority");
+        let other = TempRoot::new("foreign-authority");
+        let origin_root = if foreign {
+            other.path.clone()
+        } else {
+            temp.path.clone()
+        };
+        let claims = LocalWorkspaceMutationClaim::new(origin_root.clone());
+        let workspace = WorkspaceId::new("workspace-1").unwrap();
+        let document = DocumentId::new("doc-1").unwrap();
+        let root = AcquireWorkspaceAssetMutationGuardUsecase::new()
+            .execute(
+                &workspace,
+                WorkspaceAssetMutationScope::Targets(&[]),
+                &claims,
+                &DurableAssetOriginalDeletionOperationRepository::new(origin_root),
+            )
+            .unwrap();
+        let doc = LocalDocumentMutationLock::new(temp.path.clone())
+            .acquire(&workspace, &document)
+            .unwrap();
+        let mut runtime = build_runtime(&temp);
+        let wrong_origin = claims.clone();
+        assert_eq!(
+            runtime
+                .execute_with_guards(input("# Borrowed"), &doc, &root, &wrong_origin)
+                .unwrap_err(),
+            CreateDocumentRevisionError::RecoveryRequired
+        );
+        assert_eq!(current_pointer(&temp), None);
+        if foreign {
+            assert_eq!(
+                runtime
+                    .execute_with_guards(input("# Borrowed"), &doc, &root, &claims)
+                    .unwrap_err(),
+                CreateDocumentRevisionError::RecoveryRequired
+            );
+            assert_history_count(&temp, 0);
+        } else {
+            runtime
+                .execute_with_guards(input("# Borrowed"), &doc, &root, &claims)
+                .unwrap();
+            assert_history_count(&temp, 1);
+            assert!(claims.acquire(&workspace).is_err());
+        }
+    }
+}
+
+#[test]
+fn create_rejects_a_busy_common_workspace_before_canonical_writes() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let temp = TempRoot::new("root-busy");
+    let claims = LocalWorkspaceMutationClaim::new(temp.path.clone());
+    let workspace = WorkspaceId::new("workspace-1").unwrap();
+    let lease = claims.acquire(&workspace).unwrap();
+    let error = build_runtime(&temp)
+        .execute(input("# Blocked"))
+        .expect_err("Root held");
+    assert_eq!(error, CreateDocumentRevisionError::RecoveryRequired);
+    assert_eq!(current_pointer(&temp), None);
+    assert_history_count(&temp, 0);
+    assert_eq!(projected_current(&temp), None);
+    drop(lease);
+    build_runtime(&temp).execute(input("# Blocked")).unwrap();
+}
+
+#[test]
+fn create_publishes_ready_empty_attachments_for_complete_reference_readback() {
+    use cabinet_adapters::local_current_asset_reference_reader::LocalCurrentAssetReferenceReader;
+    use cabinet_domain::asset::AssetId;
+    use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReader;
+    let temp = TempRoot::new("ready-empty");
+    build_runtime(&temp).execute(input("# Current")).unwrap();
+    let counts = LocalCurrentAssetReferenceReader::new(temp.path.clone())
+        .read_current_reference_counts(
+            &WorkspaceId::new("workspace-1").unwrap(),
+            &AssetId::from_sha256_hex(&"a".repeat(64)).unwrap(),
+        )
+        .expect("new current must have an exact Ready attachment projection");
+    assert_eq!(counts.document_references(), 0);
+}
+
+#[test]
 fn local_runtime_creates_and_replays_same_revision_after_restart() {
     let temp = TempRoot::new("create-restart");
     let command = input("# First\r\nbody");

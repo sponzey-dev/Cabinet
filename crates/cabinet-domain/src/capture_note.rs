@@ -255,6 +255,9 @@ pub enum CaptureNoteEvent {
     ClaimFailed,
     DocumentCommitted,
     DocumentCommitFailed,
+    /// Retry an exact idempotent commit only when no durable receipt exists.
+    /// The application boundary must reject this event for receipt-bearing records.
+    DocumentCommitRetryRequested,
     MetadataRecorded,
     MetadataRecordFailed,
     ProjectionHandoffSecured,
@@ -370,6 +373,9 @@ pub fn transition_capture_note(
             None,
             true,
         ),
+        (S::RecoveryRequired, E::DocumentCommitRetryRequested) => {
+            (S::CommittingDocument, Fx::CommitDocument, None, None, true)
+        }
         (S::Completed, E::CanonicalReadbackMatched) => replay(S::Completed),
         (S::Cancelled, E::CancelRequested) => replay(S::Cancelled),
         (S::Failed, E::PermanentFailureRecorded) => replay(S::Failed),

@@ -107,6 +107,10 @@ impl ReconcileCurrentProjectionsUsecase {
         Self
     }
 
+    /// Validates every bounded catalog identity and its current queue before writes.
+    /// A late corrupt record or version mismatch cannot partially reset earlier
+    /// documents. The caller must retain workspace mutation authority throughout;
+    /// this preflight does not make subsequent storage writes transactional.
     pub fn execute(
         &self,
         input: ReconcileCurrentProjectionsInput,
@@ -130,6 +134,7 @@ impl ReconcileCurrentProjectionsUsecase {
             already_active_count: 0,
         };
 
+        let mut pending_documents = Vec::new();
         for identity in identities {
             let document_id = identity.document_id().as_str();
             let freshness = GetCurrentProjectionFreshnessUsecase::new()
@@ -146,9 +151,12 @@ impl ReconcileCurrentProjectionsUsecase {
                 output.ready_document_count += 1;
                 continue;
             }
+            pending_documents.push(identity.document_id().clone());
+        }
+        for document in pending_documents {
             let reindexed = ReindexCurrentProjectionUsecase::new()
                 .execute(
-                    ReindexCurrentProjectionInput::new(&input.workspace_id, document_id),
+                    ReindexCurrentProjectionInput::new(&input.workspace_id, document.as_str()),
                     pointer,
                     repository,
                 )

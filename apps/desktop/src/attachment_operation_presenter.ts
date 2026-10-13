@@ -5,7 +5,7 @@ export type AttachmentFileStage =
   | "Selected" | "Validating" | "Staging" | "Hashing" | "PublishingObject"
   | "PersistingMetadata" | "PreparingRevision" | "Associating" | "Projecting"
   | "Verifying" | "Cancelling" | "Completed" | "Cancelled" | "Failed"
-  | "Conflict" | "RecoveryRequired";
+  | "Conflict" | "RecoveryRequired" | "CleanupRequired";
 
 export interface AttachmentStagePresentation {
   readonly stage: AttachmentFileStage;
@@ -60,6 +60,11 @@ export function presentAttachmentWireState(state: string): AttachmentStagePresen
     case "metadata_persist_failed": return recovery("ATTACHMENT_METADATA_RECONCILIATION_REQUIRED");
     case "link_failed": return recovery("ATTACHMENT_ASSOCIATION_RECOVERY_REQUIRED");
     case "cleanup_required": return recovery("ATTACHMENT_CLEANUP_REQUIRED");
+    case "metadata_cleanup_required": return Object.freeze({
+      stage: "CleanupRequired", label: "정리 대기 · 앱 재시작 시 재시도", terminal: false,
+      canCancel: false, canRetry: false, canRepair: false, canStartNewAttempt: false,
+      errorCode: "ATTACHMENT_METADATA_CLEANUP_REQUIRED",
+    });
     case "recovery_required": return recovery("ATTACHMENT_RECOVERY_REQUIRED");
     case "conflict": return Object.freeze({
       stage: "Conflict", label: "문서 변경 충돌", terminal: false,
@@ -153,6 +158,6 @@ function stageRank(stage: AttachmentFileStage): number {
     Selected: 0, Validating: 1, Staging: 2, Hashing: 3, PublishingObject: 4,
     PersistingMetadata: 5, PreparingRevision: 6, Associating: 7, Projecting: 8,
     Verifying: 9, Cancelling: 10, Completed: 11, Cancelled: 11, Failed: 11,
-    Conflict: 11, RecoveryRequired: 11,
+    Conflict: 11, RecoveryRequired: 11, CleanupRequired: 11,
   } satisfies Record<AttachmentFileStage, number>)[stage];
 }

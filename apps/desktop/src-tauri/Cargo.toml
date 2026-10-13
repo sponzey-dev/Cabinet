@@ -20,6 +20,7 @@ cabinet-server = { path = "../../../crates/cabinet-server" }
 cabinet-usecases = { path = "../../../crates/cabinet-usecases" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+rusqlite = { version = "0.40.2", features = ["bundled"] }
 sha2 = "0.10"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tauri = { version = "2", features = ["tray-icon"] }

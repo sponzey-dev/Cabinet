@@ -1,3 +1,5 @@
+//! Pure canonical attachment transitions. Resolving legacy unknown metadata is a
+//! snapshot change even when the visible association delta remains unchanged.
 use crate::asset::{AssetId, AssetReference};
 use crate::version::AttachmentSnapshotState;
 
@@ -19,6 +21,7 @@ pub enum AttachmentSnapshotDelta {
 pub struct AttachmentSnapshotMutationOutcome {
     state: AttachmentSnapshotState,
     delta: AttachmentSnapshotDelta,
+    changed: bool,
 }
 
 impl AttachmentSnapshotMutationOutcome {
@@ -30,8 +33,9 @@ impl AttachmentSnapshotMutationOutcome {
         self.delta
     }
 
+    /// Includes resolving unknown metadata, even when no relation was added or removed.
     pub const fn changed(&self) -> bool {
-        !matches!(self.delta, AttachmentSnapshotDelta::Unchanged)
+        self.changed
     }
 }
 
@@ -91,7 +95,12 @@ pub fn transition_attachment_snapshot(
 
     let state = AttachmentSnapshotState::known(references)
         .map_err(|_| AttachmentSnapshotMutationError::InvalidBaseline)?;
-    Ok(AttachmentSnapshotMutationOutcome { state, delta })
+    let changed = &state != current;
+    Ok(AttachmentSnapshotMutationOutcome {
+        state,
+        delta,
+        changed,
+    })
 }
 
 fn validate_references(

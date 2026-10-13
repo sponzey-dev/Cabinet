@@ -182,6 +182,13 @@ fn capture_failure_and_recovery_contracts_are_stable_and_non_sensitive() {
     assert_eq!(repaired.side_effect, Fx::RepairAndVerify);
     assert!(repaired.retryable);
 
+    let retry = transition_capture_note(S::RecoveryRequired, E::DocumentCommitRetryRequested)
+        .expect("receiptless commit retry event");
+    assert_eq!(retry.next_state, S::CommittingDocument);
+    assert_eq!(retry.side_effect, Fx::CommitDocument);
+    assert!(retry.retryable);
+    assert!(transition_capture_note(S::Completed, E::DocumentCommitRetryRequested).is_err());
+
     assert_eq!(
         transition_capture_note(S::Completed, E::CancelRequested),
         Err(CaptureNoteOperationError::InvalidTransition {

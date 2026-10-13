@@ -8,6 +8,9 @@ use cabinet_ports::document_revision_commit::{
 };
 use cabinet_ports::version_preparation::{VersionPreparationError, VersionPreparationPort};
 use cabinet_ports::version_publication::VersionPublicationPort;
+use crate::local_current_document_attachment_projection::validate_current_attachment_storage;
+use crate::local_current_document_version_pointer::current_pointer_record_fits;
+use crate::local_current_document_revision_projection::current_projection_identity_fits;
 
 pub struct GuardedDocumentRevisionCommit<'a, V, P> {
     versions: &'a mut V,
@@ -48,12 +51,21 @@ where
         &mut self,
         request: DocumentRevisionCommitRequest,
     ) -> Result<DocumentRevisionCommitResult, DocumentRevisionCommitError> {
-        let identity = request.identity().clone();
-        let record = request.record().clone();
-        let expected_revision = record
+        let expected_revision = request.record()
             .entry()
             .revision_number()
             .ok_or(DocumentRevisionCommitError::IdentityMismatch)?;
+        if !current_pointer_record_fits(request.record().version_id())
+            || !current_projection_identity_fits(request.record().version_id(), expected_revision)
+        {
+            return Err(DocumentRevisionCommitError::IdentityMismatch);
+        }
+        if let Some(references) = request.record().snapshot().attachment_state().references() {
+            validate_current_attachment_storage(request.record().document_id(), expected_revision, references)
+                .map_err(|_| DocumentRevisionCommitError::IdentityMismatch)?;
+        }
+        let identity = request.identity().clone();
+        let record = request.record().clone();
         let expected_current = match identity.expected_current() {
             DocumentExpectedCurrentVersion::MustNotExist => None,
             DocumentExpectedCurrentVersion::MustMatch(version_id) => Some(version_id.clone()),

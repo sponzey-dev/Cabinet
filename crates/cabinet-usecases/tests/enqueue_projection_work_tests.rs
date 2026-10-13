@@ -10,6 +10,22 @@ use cabinet_usecases::document::DocumentChangeEvent;
 use cabinet_usecases::projection_work::{EnqueueProjectionWorkError, EnqueueProjectionWorkUsecase};
 
 #[test]
+fn one_document_event_uses_one_bounded_publication_batch() {
+    let mut repository = FakeRepository::default();
+    let output = EnqueueProjectionWorkUsecase::new().execute(created(), &Clock, &mut repository).unwrap();
+    assert_eq!(repository.batch_calls, 1, "three projection kinds must share one producer publication boundary");
+    assert_eq!(output.enqueued_count(), 3);
+    assert_eq!(repository.works.len(), 3);
+}
+
+#[test]
+fn malformed_batch_outcomes_cannot_certify_all_three_projection_kinds() {
+    let mut repository = FakeRepository { truncate_outcomes: true, ..FakeRepository::default() };
+    assert_eq!(EnqueueProjectionWorkUsecase::new().execute(created(), &Clock, &mut repository),
+        Err(EnqueueProjectionWorkError::RepositoryCorrupted));
+}
+
+#[test]
 fn supported_document_changes_enqueue_distinct_search_links_and_graph_pending_work() {
     for (event, change_kind) in [
         (created(), ProjectionChangeKind::Created),
@@ -103,12 +119,21 @@ impl ProjectionWorkClock for Clock {
 
 #[derive(Default)]
 struct FakeRepository {
+    batch_calls: usize,
+    truncate_outcomes: bool,
     works: Vec<ProjectionWork>,
     duplicate: bool,
     failure: Option<ProjectionWorkRepositoryError>,
 }
 
 impl ProjectionWorkRepository for FakeRepository {
+    fn enqueue_batch(&mut self, works: Vec<ProjectionWork>) -> Result<Vec<ProjectionEnqueueOutcome>, ProjectionWorkRepositoryError> {
+        self.batch_calls += 1;
+        assert_eq!(works.len(), 3);
+        let mut outcomes = works.into_iter().map(|work| self.enqueue(work)).collect::<Result<Vec<_>, _>>()?;
+        if self.truncate_outcomes { outcomes.pop(); }
+        Ok(outcomes)
+    }
     fn enqueue(
         &mut self,
         work: ProjectionWork,

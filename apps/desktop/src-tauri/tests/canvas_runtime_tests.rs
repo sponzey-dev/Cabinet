@@ -25,6 +25,206 @@ use cabinet_ports::document_repository::{CurrentDocumentRecord, DocumentReposito
 use cabinet_ports::graph_projection::{GraphProjectionRecord, GraphProjectionStore};
 
 #[test]
+fn canvas_create_root_contention_is_no_write_and_retries_after_release() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+
+    let root = temp_root("root-contention-create");
+    let runtime = DesktopCanvasRuntime::new(root.clone()).expect("runtime");
+    let claims = LocalWorkspaceMutationClaim::new(root.clone());
+    let lease = claims.acquire(&WorkspaceId::new("workspace-1").unwrap()).unwrap();
+    let request = DesktopCanvasRequestDto::Create {
+        workspace_id: "workspace-1".into(),
+        canvas_id: "canvas-root-guard".into(),
+        title: "Root guarded Canvas".into(),
+    };
+    let blocked = runtime.execute(request.clone());
+    assert!(!blocked.ok, "Root contention must reject before Canvas publication: {blocked:?}");
+    assert!(blocked.retryable);
+    assert!(blocked.data.is_none());
+    let repository = cabinet_adapters::durable_canvas_repository::DurableCanvasRepository::new(root.clone());
+    use cabinet_ports::canvas_repository::CanvasRepository;
+    assert!(repository.get_canvas(&WorkspaceId::new("workspace-1").unwrap(),
+        &cabinet_domain::canvas::CanvasId::new("canvas-root-guard").unwrap()).unwrap().is_none());
+    drop(lease);
+    let retried = runtime.execute(request);
+    assert!(retried.ok, "same request must succeed after release: {retried:?}");
+}
+
+#[test]
+fn canvas_add_asset_reserved_target_is_no_write() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_domain::asset_original_deletion_operation::{AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId, AssetOriginalDeletionState};
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+    use cabinet_ports::canvas_repository::CanvasRepository;
+
+    let root = temp_root("reserved-asset-target");
+    seed_canvas_targets(&root);
+    let runtime = DesktopCanvasRuntime::new(root.clone()).unwrap();
+    assert!(runtime.execute(DesktopCanvasRequestDto::Create {
+        workspace_id: "workspace-1".into(), canvas_id: "canvas-1".into(), title: "Reserved target".into(),
+    }).ok);
+    let workspace = WorkspaceId::new("workspace-1").unwrap();
+    let asset = AssetId::from_sha256_hex(&"a".repeat(64)).unwrap();
+    DurableAssetOriginalDeletionOperationRepository::new(root.clone()).reserve(
+        AssetOriginalDeletionOperation::restore(
+            AssetOriginalDeletionOperationId::new("reserved-canvas-original").unwrap(),
+            workspace.clone(), asset.clone(), 1, AssetOriginalDeletionState::Reserving, None,
+        ).unwrap(),
+    ).unwrap();
+    let repository = cabinet_adapters::durable_canvas_repository::DurableCanvasRepository::new(root.clone());
+    let canvas = cabinet_domain::canvas::CanvasId::new("canvas-1").unwrap();
+    let before = repository.get_canvas(&workspace, &canvas).unwrap().unwrap();
+    let response = runtime.execute(DesktopCanvasRequestDto::AddAssetNode {
+        workspace_id: "workspace-1".into(), canvas_id: "canvas-1".into(), expected_revision: 1,
+        node_id: "reserved-asset".into(), asset_id: asset.as_str().into(),
+        x: 0, y: 0, width: 320, height: 180, operation_id: "add-reserved-asset".into(),
+    });
+    assert!(!response.ok, "reserved target must fail before Canvas publication: {response:?}");
+    assert_eq!(response.error_code.as_deref(), Some("workspace_asset_mutation.asset_reserved"));
+    assert_eq!(repository.get_canvas(&workspace, &canvas).unwrap().unwrap(), before);
+}
+
+#[test]
+fn canvas_startup_root_contention_defers_graph_publication_then_repairs() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let root = temp_root("startup-root-contention");
+    let runtime = DesktopCanvasRuntime::new(root.clone()).unwrap();
+    assert!(runtime.execute(DesktopCanvasRequestDto::Create {
+        workspace_id: "workspace-1".into(), canvas_id: "canvas-1".into(), title: "Startup".into(),
+    }).ok);
+    drop(runtime);
+    let source = root.join("canvas-graph-relations").join(hex("workspace-1"))
+        .join("sources").join(format!("{}.snapshot", hex("canvas-1")));
+    fs::remove_file(&source).unwrap();
+    let before = fs::read(canvas_current_path(&root)).unwrap();
+    let claims = LocalWorkspaceMutationClaim::new(root.clone());
+    let lease = claims.acquire(&WorkspaceId::new("workspace-1").unwrap()).unwrap();
+    let deferred = DesktopCanvasRuntime::new(root.clone());
+    assert!(deferred.is_ok(), "busy recovery must keep app startup available");
+    assert!(!source.exists(), "Root contention must defer Graph publication without writes");
+    assert_eq!(fs::read(canvas_current_path(&root)).unwrap(), before);
+    drop(lease);
+    assert!(DesktopCanvasRuntime::new(root).is_ok());
+    assert!(source.is_file());
+}
+
+#[test]
+fn archived_canvas_startup_scope_defers_reserved_corrupt_and_missing_but_allows_unrelated() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_domain::asset_original_deletion_operation::{AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId, AssetOriginalDeletionState};
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+    for mode in ["reserved", "corrupt", "missing", "unrelated"] {
+        let root = temp_root(mode);
+        seed_canvas_targets(&root);
+        let runtime = DesktopCanvasRuntime::new(root.clone()).unwrap();
+        assert!(runtime.execute(DesktopCanvasRequestDto::Create {
+            workspace_id: "workspace-1".into(), canvas_id: "canvas-1".into(), title: "Archived scope".into(),
+        }).ok);
+        assert!(runtime.execute(DesktopCanvasRequestDto::AddAssetNode {
+            workspace_id: "workspace-1".into(), canvas_id: "canvas-1".into(), expected_revision: 1,
+            node_id: "asset-1".into(), asset_id: "a".repeat(64), x: 0, y: 0, width: 320, height: 180,
+            operation_id: "add-archived-asset".into(),
+        }).ok);
+        assert!(runtime.execute(DesktopCanvasRequestDto::Archive {
+            workspace_id: "workspace-1".into(), canvas_id: "canvas-1".into(), expected_revision: 2,
+            operation_id: "archive-scope".into(),
+        }).ok);
+        drop(runtime);
+        let source = root.join("canvas-graph-relations").join(hex("workspace-1"))
+            .join("sources").join(format!("{}.snapshot", hex("canvas-1")));
+        fs::remove_file(&source).unwrap();
+        match mode {
+            "reserved" | "unrelated" => {
+                let ch = if mode == "reserved" { 'a' } else { 'b' };
+                DurableAssetOriginalDeletionOperationRepository::new(root.clone()).reserve(
+                    AssetOriginalDeletionOperation::restore(
+                        AssetOriginalDeletionOperationId::new("archived-original-reservation").unwrap(),
+                        WorkspaceId::new("workspace-1").unwrap(), AssetId::from_sha256_hex(&ch.to_string().repeat(64)).unwrap(),
+                        1, AssetOriginalDeletionState::Reserving, None,
+                    ).unwrap(),
+                ).unwrap();
+            }
+            "corrupt" => fs::write(root.join("operations/asset-original-deletion/records"), b"synthetic-corrupt-records").unwrap(),
+            "missing" => fs::remove_file(root.join("assets/objects").join(hex("workspace-1")).join("aa").join(format!("{}.bin", "a".repeat(64)))).unwrap(),
+            _ => unreachable!(),
+        }
+        let before = canvas_scope_bytes(&root);
+        let current = fs::read(canvas_current_path(&root)).unwrap();
+        assert!(DesktopCanvasRuntime::new(root.clone()).is_ok());
+        assert_eq!(fs::read(canvas_current_path(&root)).unwrap(), current);
+        if mode == "unrelated" { assert!(source.is_file()); }
+        else {
+            assert!(!source.exists(), "{mode} must defer Graph publication");
+            assert_eq!(canvas_scope_bytes(&root), before, "{mode} must preserve durable evidence");
+        }
+    }
+}
+
+fn canvas_scope_bytes(root: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut pending = vec![root.to_path_buf()];
+    let mut files = std::collections::BTreeMap::new();
+    while let Some(path) = pending.pop() {
+        for entry in fs::read_dir(path).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_name() == "workspace-mutation-locks" { continue; }
+            if entry.file_type().unwrap().is_dir() { pending.push(entry.path()); }
+            else { files.insert(entry.path().strip_prefix(root).unwrap().to_path_buf(), fs::read(entry.path()).unwrap()); }
+        }
+    }
+    files
+}
+
+#[test]
+fn canvas_cold_start_defers_incomplete_current_but_repairs_independent_canvas() {
+    let root = temp_root("cold-incomplete-current");
+    let runtime = DesktopCanvasRuntime::new(root.clone()).unwrap();
+    for id in ["canvas-1", "canvas-2"] {
+        assert!(runtime.execute(DesktopCanvasRequestDto::Create {
+            workspace_id: "workspace-1".into(), canvas_id: id.into(), title: "Cold startup".into(),
+        }).ok);
+        let source = root.join("canvas-graph-relations").join(hex("workspace-1"))
+            .join("sources").join(format!("{}.snapshot", hex(id)));
+        fs::remove_file(source).unwrap();
+    }
+    drop(runtime);
+    fs::write(canvas_current_path(&root), b"synthetic-incomplete-current").unwrap();
+    let restarted = DesktopCanvasRuntime::new(root.clone());
+    assert!(restarted.is_ok(), "incomplete current must defer without preventing app startup: {restarted:?}");
+    let sources = root.join("canvas-graph-relations").join(hex("workspace-1")).join("sources");
+    assert!(!sources.join(format!("{}.snapshot", hex("canvas-1"))).exists());
+    assert!(sources.join(format!("{}.snapshot", hex("canvas-2"))).is_file());
+    assert_eq!(fs::read(canvas_current_path(&root)).unwrap(), b"synthetic-incomplete-current");
+}
+
+#[test]
+#[cfg(unix)]
+fn canvas_startup_defers_redirected_current_without_graph_publication() {
+    use std::os::unix::fs::symlink;
+    let root = temp_root("redirected-current");
+    let external = temp_root("redirected-current-external");
+    let runtime = DesktopCanvasRuntime::new(root.clone()).unwrap();
+    assert!(runtime.execute(DesktopCanvasRequestDto::Create {
+        workspace_id: "workspace-1".into(), canvas_id: "canvas-1".into(), title: "Synthetic".into(),
+    }).ok);
+    let source = root.join("canvas-graph-relations").join(hex("workspace-1"))
+        .join("sources").join(format!("{}.snapshot", hex("canvas-1")));
+    fs::remove_file(&source).unwrap();
+    let current = canvas_current_path(&root);
+    let bytes = fs::read(&current).unwrap();
+    let foreign = external.join("synthetic-current.canvas");
+    fs::write(&foreign, &bytes).unwrap();
+    fs::remove_file(&current).unwrap();
+    symlink(&foreign, &current).unwrap();
+    drop(runtime);
+    assert!(DesktopCanvasRuntime::new(root).is_ok());
+    assert!(!source.exists());
+    assert!(fs::symlink_metadata(&current).unwrap().file_type().is_symlink());
+    assert_eq!(fs::read(foreign).unwrap(), bytes);
+}
+
+#[test]
 fn desktop_canvas_edges_flow_to_local_and_global_topology_and_disappear_on_remove_and_archive() {
     let root = temp_root("graph-projection");
     seed_canvas_targets(&root);
@@ -745,6 +945,10 @@ fn seed_canvas_targets(root: &std::path::Path) {
     DurableAssetMetadataCatalog::new(root.to_path_buf())
         .put(&workspace, record)
         .expect("put asset");
+    let object = root.join("assets/objects").join(hex("workspace-1"))
+        .join("aa").join(format!("{}.bin", "a".repeat(64)));
+    fs::create_dir_all(object.parent().unwrap()).unwrap();
+    fs::write(object, b"test").unwrap();
 }
 
 #[test]

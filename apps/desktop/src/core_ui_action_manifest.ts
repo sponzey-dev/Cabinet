@@ -18,6 +18,8 @@ const viewActions = [
   "cancel-authoring-recovery",
   "request-delete-document",
   "cancel-delete-document",
+  "cancel-original-asset-delete",
+  "open-markdown-source", "edit-unsupported-markdown-source", "cancel-markdown-source", "apply-markdown-source",
   "close-document-asset-preview", "select-document-inspector-links",
   "select-document-inspector-attachments", "select-document-inspector-history",
   "unlink-document-asset", "cancel-document-asset-unlink", "select-history-version",
@@ -37,6 +39,7 @@ const queryActions = [
   "retry-backup-catalog", "load-more-backup-catalog",
   "retry-document-asset-library", "load-more-document-asset-library",
   "retry-authoring-graph", "repair-authoring-graph",
+  "refresh-original-asset-delete",
 ] as const;
 const documentTreeActions = [
   "create-document-group", "confirm-create-document-group",
@@ -44,6 +47,7 @@ const documentTreeActions = [
   "delete-document-group", "confirm-delete-document-group",
 ] as const;
 const commandActions = [
+  "confirm-original-asset-delete",
   "new-document", "retry-workspace-home", "retry-navigator", "save-document", "confirm-delete-document", "load-history", "load-more-history", "compare-selected-versions",
   "preview-restore", "apply-restore", "create-backup", "retry-backup-recovery",
   "retry-backup-restore-preview",
@@ -115,6 +119,7 @@ function hidden(actionId: string): UiActionContract {
 }
 
 function mutationDurability(actionId: string): UiActionDurability {
+  if (actionId === "confirm-original-asset-delete") return "reopen";
   if (["new-document", "create-document-empty-state", "save-document", "confirm-delete-document", "apply-restore", "confirm-restore", "continue-restore-recovery", "create-backup", "confirm-backup-restore", "import-document-asset", "confirm-document-asset-unlink", "link-existing-document-asset", "repair-document-asset-import"].includes(actionId)) return "reopen";
   if (["load-history", "load-more-history", "compare-selected-versions", "compare-current-version", "preview-restore", "refresh-restore-preview", "preview-backup-restore", "retry-backup-restore-preview", "retry-document-assets", "select-document-asset", "preview-document-asset", "retry-document-asset-preview", "open-document-asset-externally", "retry-background-document-diff"].includes(actionId)) return "readback";
   return "none";

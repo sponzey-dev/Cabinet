@@ -2,15 +2,19 @@ use std::{collections::BTreeMap, path::Path, sync::Mutex};
 
 use cabinet_domain::{
     access_context::TrustedAccessContext,
-    asset::{AssetCatalogRecord, AssetFileName, AssetId, AssetLifecycleState, AssetMediaType},
+    asset::{
+        AssetCatalogRecord, AssetFileName, AssetId, AssetLifecycleState, AssetMediaType,
+        AssetMetadata,
+    },
     document::{DocumentId, DocumentPath, DocumentTitle},
     tool::ToolScope,
     workspace::WorkspaceId,
 };
 use cabinet_ports::{
     asset_search_index::{
-        AssetSearchError, AssetSearchIndex, AssetSearchPage, AssetSearchProjectionWriter,
-        AssetSearchQuery, AssetSearchResult,
+        AssetSearchError, AssetSearchIndex, AssetSearchPage, AssetSearchProjectionPresenceReader,
+        AssetSearchProjectionRecordReader, AssetSearchProjectionWriter, AssetSearchQuery,
+        AssetSearchResult,
     },
     knowledge_search::{
         KnowledgeCitationAnchor, KnowledgePresentationTitle, KnowledgeResourceHandle,
@@ -96,7 +100,80 @@ impl CursorRegistry {
 }
 
 impl Fts5SearchIndex {
+    /// Opens a previously admitted initialized index for scoped projection effects.
+    /// No schema/backfill and no file creation: the caller must retain exact store/
+    /// workspace authority through effects/readback and have completed key readiness.
+    /// Recovery/WAL evidence is rejected rather than implicitly repaired by this path.
+    pub fn open_initialized_writer(path: &Path) -> Result<Self, SearchIndexError> {
+        drop(Self::open_read_only(path)?);
+        let connection = rusqlite::Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )
+        .map_err(|_| SearchIndexError::StorageUnavailable)?;
+        Ok(Self::from_initialized_connection(connection))
+    }
+
+    /// Read-only startup readiness check; does not insert missing row locators.
+    /// A true result requires whole-store schema/backfill authority before writer use.
+    /// This is not a user-facing search or proof of canonical projection freshness.
+    pub fn needs_key_backfill(&self) -> Result<bool, SearchIndexError> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM search_fts f WHERE NOT EXISTS \
+             (SELECT 1 FROM document_projection_keys k WHERE k.workspace=f.workspace AND k.document=f.document)) \
+             OR EXISTS(SELECT 1 FROM asset_search_fts f WHERE NOT EXISTS \
+             (SELECT 1 FROM asset_projection_keys k WHERE k.workspace=f.workspace AND k.asset=f.asset))",
+            [], |row| row.get(0),
+        ).map_err(|_| SearchIndexError::StorageUnavailable)
+    }
+
+    /// Opens an initialized rollback-journal index without DDL, key backfill or writes.
+    /// Missing/incomplete files, redirected leaves and journal/WAL recovery evidence
+    /// fail closed. A read-only handle cannot be used as a projection writer. Callers
+    /// still own app-root admission and synchronization; this is not mutation authority.
+    pub fn open_read_only(path: &Path) -> Result<Self, SearchIndexError> {
+        use std::io::Read;
+        let unavailable = || SearchIndexError::StorageUnavailable;
+        let metadata = std::fs::symlink_metadata(path).map_err(|_| unavailable())?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err(unavailable());
+        }
+        let mut header = [0u8; 100];
+        std::fs::File::open(path)
+            .map_err(|_| unavailable())?
+            .read_exact(&mut header)
+            .map_err(|_| unavailable())?;
+        // A read-only SQLite WAL opener may create shared-memory state. This
+        // selected warm path instead refuses modes requiring recovery or sidecars.
+        if &header[..16] != b"SQLite format 3\0" || header[18] != 1 || header[19] != 1 {
+            return Err(unavailable());
+        }
+        for suffix in ["-journal", "-wal", "-shm"] {
+            let mut sidecar = path.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            match std::fs::symlink_metadata(std::path::PathBuf::from(sidecar)) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                _ => return Err(unavailable()),
+            }
+        }
+        let connection =
+            rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(|_| unavailable())?;
+        for query in [
+            "SELECT workspace, document, title, path, body, tags FROM search_fts LIMIT 0",
+            "SELECT workspace, asset, file_name, media_type, byte_size FROM asset_search_fts LIMIT 0",
+            "SELECT workspace, document, rowid FROM document_projection_keys LIMIT 0",
+            "SELECT workspace, asset, rowid FROM asset_projection_keys LIMIT 0",
+            "SELECT workspace, source_kind, source_id, resource FROM knowledge_resource_map LIMIT 0",
+        ] {
+            connection.prepare(query).map_err(|_| unavailable())?;
+        }
+        Ok(Self::from_initialized_connection(connection))
+    }
+
     /// Opens or initializes the durable local selected-search projection.
+    /// Runs schema/backfill writes even for an existing file; the caller must retain
+    /// mutation authority. Use `open_read_only` for nonmutating warm queries.
     pub fn open(path: &Path) -> Result<Self, SearchIndexError> {
         let connection =
             rusqlite::Connection::open(path).map_err(|_| SearchIndexError::StorageUnavailable)?;
@@ -133,14 +210,18 @@ impl Fts5SearchIndex {
                 [],
             )
             .map_err(|_| SearchIndexError::StorageUnavailable)?;
-        Ok(Self {
+        Ok(Self::from_initialized_connection(connection))
+    }
+
+    fn from_initialized_connection(connection: rusqlite::Connection) -> Self {
+        Self {
             connection,
             workspace_revisions: BTreeMap::new(),
             cursors: Mutex::new(CursorRegistry {
                 next_sequence: 0,
                 states: BTreeMap::new(),
             }),
-        })
+        }
     }
 
     fn increment_revision(&mut self, workspace: &WorkspaceId) {
@@ -691,7 +772,7 @@ impl Fts5SearchIndex {
     ) -> Result<(), AssetSearchError> {
         self.connection
             .execute(
-                "DELETE FROM asset_search_fts WHERE rowid = (SELECT rowid FROM asset_projection_keys WHERE workspace = ?1 AND asset = ?2)",
+                "DELETE FROM asset_search_fts WHERE rowid = (SELECT rowid FROM asset_projection_keys WHERE workspace = ?1 AND asset = ?2) AND workspace = ?1 AND asset = ?2",
                 rusqlite::params![workspace.as_str(), asset.as_str()],
             )
             .map_err(|_| AssetSearchError::StorageUnavailable)?;
@@ -926,6 +1007,76 @@ impl SearchIndex for Fts5SearchIndex {
     }
 }
 
+impl AssetSearchProjectionPresenceReader for Fts5SearchIndex {
+    /// Exact target readback checks the FTS row, keyed locator and public resource mapping.
+    /// Any residual component is presence; a broken/unreadable component is an error, never
+    /// absence. Text MATCH/ranking, metadata catalog and archived filters are not involved.
+    fn contains_asset_projection(
+        &self,
+        workspace: &WorkspaceId,
+        asset: &AssetId,
+    ) -> Result<bool, AssetSearchError> {
+        self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM asset_projection_keys WHERE workspace=?1 AND asset=?2) \
+             OR EXISTS(SELECT 1 FROM knowledge_resource_map WHERE workspace=?1 AND source_kind='asset_metadata' AND source_id=?2) \
+             OR EXISTS(SELECT 1 FROM asset_search_fts WHERE workspace=?1 AND asset=?2)",
+            rusqlite::params![workspace.as_str(), asset.as_str()],
+            |row| row.get::<_, bool>(0),
+        ).map_err(|_| AssetSearchError::StorageUnavailable)
+    }
+}
+
+impl AssetSearchProjectionRecordReader for Fts5SearchIndex {
+    fn read_asset_projection(
+        &self,
+        workspace: &WorkspaceId,
+        asset: &AssetId,
+    ) -> Result<Option<AssetMetadata>, AssetSearchError> {
+        let resource = resource_handle(
+            workspace,
+            KnowledgeSourceKind::AssetMetadata,
+            asset.as_str(),
+        )
+        .map_err(map_search_to_asset_error)?;
+        let counts: (i64, i64, i64, i64) = self.connection.query_row(
+            "SELECT (SELECT COUNT(*) FROM asset_search_fts WHERE workspace=?1 AND asset=?2), \
+             (SELECT COUNT(*) FROM asset_projection_keys WHERE workspace=?1 AND asset=?2), \
+             (SELECT COUNT(*) FROM knowledge_resource_map WHERE workspace=?1 AND source_kind='asset_metadata' AND source_id=?2), \
+             (SELECT COUNT(*) FROM asset_search_fts f JOIN asset_projection_keys k ON k.rowid=f.rowid AND k.workspace=f.workspace AND k.asset=f.asset \
+              JOIN knowledge_resource_map m ON m.workspace=f.workspace AND m.source_id=f.asset AND m.source_kind='asset_metadata' AND m.resource=?3 \
+              WHERE f.workspace=?1 AND f.asset=?2)",
+            rusqlite::params![workspace.as_str(), asset.as_str(), resource.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        ).map_err(|_| AssetSearchError::StorageUnavailable)?;
+        if counts == (0, 0, 0, 0) {
+            return Ok(None);
+        }
+        if counts != (1, 1, 1, 1) {
+            return Err(AssetSearchError::CorruptedIndex);
+        }
+        let (name, media, size): (Option<String>, Option<String>, i64) = self.connection.query_row(
+            "SELECT CASE WHEN length(CAST(file_name AS BLOB))<=65536 THEN file_name ELSE NULL END, \
+             CASE WHEN length(CAST(media_type AS BLOB))<=65536 THEN media_type ELSE NULL END, byte_size \
+             FROM asset_search_fts WHERE workspace=?1 AND asset=?2",
+            rusqlite::params![workspace.as_str(), asset.as_str()],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).map_err(|_| AssetSearchError::CorruptedIndex)?;
+        let name = name.ok_or(AssetSearchError::CorruptedIndex)?;
+        let media = media.ok_or(AssetSearchError::CorruptedIndex)?;
+        let record = AssetMetadata::new(
+            asset.clone(),
+            AssetFileName::new(&name).map_err(|_| AssetSearchError::CorruptedIndex)?,
+            AssetMediaType::new(&media).map_err(|_| AssetSearchError::CorruptedIndex)?,
+            u64::try_from(size).map_err(|_| AssetSearchError::CorruptedIndex)?,
+        )
+        .map_err(|_| AssetSearchError::CorruptedIndex)?;
+        if record.file_name().as_str() != name || record.media_type().as_str() != media {
+            return Err(AssetSearchError::CorruptedIndex);
+        }
+        Ok(Some(record))
+    }
+}
+
 impl AssetSearchProjectionWriter for Fts5SearchIndex {
     fn upsert_asset_projection(
         &mut self,
@@ -975,6 +1126,14 @@ impl AssetSearchProjectionWriter for Fts5SearchIndex {
         asset_id: &AssetId,
     ) -> Result<(), AssetSearchError> {
         self.delete_asset_projection_row(workspace, asset_id)?;
+        // A missing/mismatched locator or duplicate row must not leave a searchable orphan.
+        // Keep ordinary upserts on their keyed fast path; complete cleanup is delete-only.
+        self.connection
+            .execute(
+                "DELETE FROM asset_search_fts WHERE workspace = ?1 AND asset = ?2",
+                rusqlite::params![workspace.as_str(), asset_id.as_str()],
+            )
+            .map_err(|_| AssetSearchError::StorageUnavailable)?;
         self.delete_resource(
             workspace,
             KnowledgeSourceKind::AssetMetadata,

@@ -70,6 +70,29 @@ fn unlink_preserves_other_references_and_known_empty_semantics() {
 }
 
 #[test]
+fn resolving_unknown_metadata_changes_snapshot_even_when_relation_delta_is_unchanged() {
+    let promoted = transition_attachment_snapshot(
+        &AttachmentSnapshotState::legacy_unknown(),
+        AttachmentSnapshotMutation::Unlink(asset_id('a')),
+        Some(Vec::new()),
+    )
+    .unwrap();
+    assert_eq!(promoted.delta(), AttachmentSnapshotDelta::Unchanged);
+    assert!(
+        promoted.changed(),
+        "Unknown and Known-empty are different canonical states"
+    );
+    let repeated = transition_attachment_snapshot(
+        promoted.state(),
+        AttachmentSnapshotMutation::Unlink(asset_id('a')),
+        None,
+    )
+    .unwrap();
+    assert_eq!(repeated.delta(), AttachmentSnapshotDelta::Unchanged);
+    assert!(!repeated.changed());
+}
+
+#[test]
 fn legacy_unknown_requires_explicit_baseline_and_preserves_it() {
     let legacy = AttachmentSnapshotState::legacy_unknown();
     let error = transition_attachment_snapshot(

@@ -1,3 +1,7 @@
+//! Whole-store initialization and legacy tree/revision migration share the local store gate.
+//! Actual effects retain exclusive store and bounded reservation-journal gates; warm
+//! read-only bootstrap checks do not prevent pending deletion recovery from starting.
+
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -6,12 +10,16 @@ use cabinet_domain::document::{DocumentBodyPolicy, DocumentId};
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
 
+use crate::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
 use crate::local_atomic_file::write_text_atomically;
 use crate::local_create_document_revision_runtime::{
     LOCAL_DOCUMENT_POINTER_ROOT, LOCAL_DOCUMENT_VERSION_ROOT,
 };
 use crate::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
-use crate::local_version_store::LocalVersionStore;
+use crate::local_version_store::{LocalVersionStore, RevisionNumberMigrationReport};
+use crate::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepositoryError;
+use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimError;
 
 pub const LEGACY_DOCUMENT_VERSION_ROOT: &str = "authoring-versions";
 pub const LEGACY_DOCUMENT_POINTER_ROOT: &str = "authoring-current-version";
@@ -54,6 +62,7 @@ pub struct LocalDocumentStoreMigration {
 }
 
 impl LocalDocumentStoreMigration {
+    /// Owns immutable bootstrap root/body policy; construction performs no I/O.
     pub fn new(app_data_root: PathBuf, body_policy: DocumentBodyPolicy) -> Self {
         Self {
             app_data_root,
@@ -61,7 +70,95 @@ impl LocalDocumentStoreMigration {
         }
     }
 
+    /// Completed or already initialized bootstrap validation is read-only and remains
+    /// available for recovery while reservations exist. Every actual initialization,
+    /// staging and tree publication instead holds exclusive store/journal authority.
     pub fn execute(
+        &self,
+    ) -> Result<LocalDocumentStoreMigrationOutcome, LocalDocumentStoreMigrationError> {
+        if self.app_data_root.as_os_str().is_empty() {
+            return Err(LocalDocumentStoreMigrationError::StorageUnavailable);
+        }
+        if let Some(outcome) = self.read_only_bootstrap_outcome()? {
+            return Ok(outcome);
+        }
+        self.with_store_authority(|| self.execute_protected())
+    }
+
+    fn read_only_bootstrap_outcome(
+        &self,
+    ) -> Result<Option<LocalDocumentStoreMigrationOutcome>, LocalDocumentStoreMigrationError> {
+        if self.has_completed_marker()? {
+            self.validate_authoritative_roots()?;
+            return Ok(Some(LocalDocumentStoreMigrationOutcome::AlreadyMigrated));
+        }
+        let legacy_exists =
+            path_entry_exists(&self.app_data_root.join(LEGACY_DOCUMENT_VERSION_ROOT))?
+                || path_entry_exists(&self.app_data_root.join(LEGACY_DOCUMENT_POINTER_ROOT))?;
+        if !legacy_exists
+            && path_entry_exists(&self.app_data_root.join(LOCAL_DOCUMENT_VERSION_ROOT))?
+            && path_entry_exists(&self.app_data_root.join(LOCAL_DOCUMENT_POINTER_ROOT))?
+        {
+            self.validate_authoritative_roots()?;
+            return Ok(Some(LocalDocumentStoreMigrationOutcome::NoLegacyData));
+        }
+        Ok(None)
+    }
+
+    /// Performs revision metadata migration only for an admitted local version root,
+    /// while every workspace writer and deletion-journal writer is excluded.
+    /// Reservations and incomplete/corrupt evidence fail before version entry writes.
+    pub fn migrate_revision_numbers(
+        &self,
+        version_root: &str,
+    ) -> Result<RevisionNumberMigrationReport, LocalDocumentStoreMigrationError> {
+        if ![LEGACY_DOCUMENT_VERSION_ROOT, LOCAL_DOCUMENT_VERSION_ROOT].contains(&version_root) {
+            return Err(LocalDocumentStoreMigrationError::CorruptedLegacy);
+        }
+        self.with_store_authority(|| {
+            LocalVersionStore::with_body_policy(
+                self.app_data_root.join(version_root),
+                self.body_policy,
+            )
+            .migrate_revision_numbers()
+            .map_err(|_| LocalDocumentStoreMigrationError::CorruptedLegacy)
+        })
+    }
+
+    fn with_store_authority<T>(
+        &self,
+        effect: impl FnOnce() -> Result<T, LocalDocumentStoreMigrationError>,
+    ) -> Result<T, LocalDocumentStoreMigrationError> {
+        if self.app_data_root.as_os_str().is_empty() {
+            return Err(LocalDocumentStoreMigrationError::StorageUnavailable);
+        }
+        let claims = LocalWorkspaceMutationClaim::new(self.app_data_root.clone());
+        let root_guard = claims
+            .acquire_store_exclusive()
+            .map_err(|error| match error {
+                WorkspaceMutationClaimError::Conflict => LocalDocumentStoreMigrationError::Conflict,
+                WorkspaceMutationClaimError::CorruptedLock => {
+                    LocalDocumentStoreMigrationError::CorruptedLegacy
+                }
+                _ => LocalDocumentStoreMigrationError::StorageUnavailable,
+            })?;
+        let _reservations =
+            DurableAssetOriginalDeletionOperationRepository::new(self.app_data_root.clone())
+                .acquire_store_snapshot_guard(&root_guard, 10_000)
+                .map_err(|error| match error {
+                    AssetOriginalDeletionOperationRepositoryError::Conflict
+                    | AssetOriginalDeletionOperationRepositoryError::AssetReserved => {
+                        LocalDocumentStoreMigrationError::Conflict
+                    }
+                    AssetOriginalDeletionOperationRepositoryError::StorageUnavailable => {
+                        LocalDocumentStoreMigrationError::StorageUnavailable
+                    }
+                    _ => LocalDocumentStoreMigrationError::CorruptedLegacy,
+                })?;
+        effect()
+    }
+
+    fn execute_protected(
         &self,
     ) -> Result<LocalDocumentStoreMigrationOutcome, LocalDocumentStoreMigrationError> {
         if self.has_completed_marker()? {
@@ -70,7 +167,7 @@ impl LocalDocumentStoreMigration {
         }
         let legacy_versions = self.app_data_root.join(LEGACY_DOCUMENT_VERSION_ROOT);
         let legacy_pointers = self.app_data_root.join(LEGACY_DOCUMENT_POINTER_ROOT);
-        if !legacy_versions.exists() && !legacy_pointers.exists() {
+        if !path_entry_exists(&legacy_versions)? && !path_entry_exists(&legacy_pointers)? {
             self.initialize_authoritative_roots()?;
             return Ok(LocalDocumentStoreMigrationOutcome::NoLegacyData);
         }
@@ -168,6 +265,14 @@ impl LocalDocumentStoreMigration {
         } else {
             Ok(LocalDocumentStoreMigrationOutcome::Migrated)
         }
+    }
+}
+
+fn path_entry_exists(path: &Path) -> Result<bool, LocalDocumentStoreMigrationError> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(LocalDocumentStoreMigrationError::StorageUnavailable),
     }
 }
 

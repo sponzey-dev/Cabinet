@@ -11,8 +11,9 @@ use cabinet_desktop_shell::{
     DesktopDocumentAttachmentMutationRequestDto, DesktopDocumentAttachmentMutationRuntime,
     DesktopDocumentAuthoringRequestDto, DesktopDocumentAuthoringRuntime,
     DesktopDocumentMutationRequestDto, DesktopDocumentMutationRuntime,
-    DesktopDocumentQueryRequestDto, DesktopDocumentQueryRuntime, DesktopLocalCommandPayloadDto,
-    DesktopLocalCommandRequestDto, DesktopProjectionRuntime, DesktopRestoreConfirmRequestDto,
+    DesktopDocumentQueryRequestDto, DesktopDocumentQueryRuntime, DesktopDocumentSearchRequestDto,
+    DesktopDocumentSearchRuntime, DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto,
+    DesktopProjectionRuntime, DesktopRestoreConfirmRequestDto,
     DesktopRevisionGuardedAssetImportRequestDto,
 };
 use cabinet_domain::document::{DocumentBodyPolicy, DocumentId};
@@ -227,6 +228,22 @@ fn shared_attachment_survives_unlink_restore_backup_restore_and_restart() {
     );
     assert_eq!(restored_workspace.state, "Completed");
     drop(reopened_backup);
+
+    let reopened_search = DesktopDocumentSearchRuntime::new(
+        app.path.clone(),
+        DocumentBodyPolicy::new(BODY_LIMIT).expect("search body policy"),
+    )
+    .expect("reopened search runtime");
+    let search = reopened_search.execute(DesktopDocumentSearchRequestDto {
+        workspace_id: WORKSPACE.into(),
+        text: "history".into(),
+        limit: 20,
+    });
+    assert!(search.ok, "restored search={search:?}");
+    let search_results = search.data.expect("restored search data").results;
+    assert_eq!(search_results.len(), 1);
+    assert_eq!(search_results[0].document_id, DOCUMENT_ONE);
+    assert_eq!(search_results[0].title, "First document");
 
     let reopened_query = DesktopDocumentQueryRuntime::new(app.path.clone(), BODY_LIMIT)
         .expect("reopened query runtime");

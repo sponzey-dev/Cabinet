@@ -119,8 +119,8 @@ function validStageOutput(stage, output) {
     && exact("canvas_text_restart_readback_verified=true")
     && exact("quick_capture_document_restart_readback_verified=true")
     && exact("inbox_empty_restart_readback_verified=true") && exact("error_count=0");
-  if (stage === "PRESERVATION") return exact("packaged_data_preservation=passed fixture_fingerprint=shared-attachment-restore-backup-v1");
-  if (stage === "PRESERVATION_RESTART") return exact("packaged_data_preservation_restart=passed fixture_fingerprint=shared-attachment-restore-backup-v1");
+  if (stage === "PRESERVATION") return exact("packaged_data_preservation=passed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true");
+  if (stage === "PRESERVATION_RESTART") return exact("packaged_data_preservation_restart=passed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true");
   return lines.filter(line => /^packaged_local_rest_smoke=passed fixture_fingerprint=[a-zA-Z0-9-]+ operations=enable,search,read,disable external_runtime_required=false$/.test(line)).length === 1;
 }
 

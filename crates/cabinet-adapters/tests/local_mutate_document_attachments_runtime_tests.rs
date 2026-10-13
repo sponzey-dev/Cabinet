@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cabinet_adapters::durable_asset_association_catalog::DurableAssetAssociationCatalog;
+use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
 use cabinet_adapters::local_create_document_revision_runtime::{
     LOCAL_DOCUMENT_JOURNAL_ROOT, LOCAL_DOCUMENT_POINTER_ROOT, LOCAL_DOCUMENT_VERSION_ROOT,
 };
@@ -10,13 +11,18 @@ use cabinet_adapters::local_current_document_revision_projection::{
     LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT, LOCAL_CURRENT_DOCUMENT_REVISION_IDENTITY_ROOT,
     LocalCurrentDocumentRevisionProjectionWriter,
 };
+use cabinet_adapters::local_current_document_attachment_projection::LocalCurrentDocumentAttachmentProjection;
 use cabinet_adapters::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
 use cabinet_adapters::local_document_operation_journal::LocalDocumentOperationJournal;
 use cabinet_adapters::local_document_repository::LocalDocumentRepository;
 use cabinet_adapters::local_imported_asset_document_revision_linker::LocalImportedAssetDocumentRevisionLinker;
 use cabinet_adapters::local_mutate_document_attachments_runtime::LocalMutateDocumentAttachmentsRuntime;
 use cabinet_adapters::local_version_store::LocalVersionStore;
+use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
 use cabinet_domain::asset::{AssetAssociation, AssetId, AssetReference};
+use cabinet_domain::asset_original_deletion_operation::{
+    AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId, AssetOriginalDeletionState,
+};
 use cabinet_domain::attachment_snapshot_mutation::AttachmentSnapshotDelta;
 use cabinet_domain::document::{DocumentBody, DocumentBodyPolicy, DocumentId};
 use cabinet_domain::document_revision::DocumentOperationId;
@@ -26,8 +32,12 @@ use cabinet_domain::version::{
 };
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_association_catalog::AssetAssociationCatalog;
+use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
 use cabinet_ports::committed_version_record_reader::CommittedVersionRecordReader;
 use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
+use cabinet_ports::current_document_attachment_projection::{
+    CurrentDocumentAttachmentProjectionRequest, CurrentDocumentAttachmentProjectionWriter,
+};
 use cabinet_ports::document_repository::DocumentRepository;
 use cabinet_ports::document_revision_commit::{
     DocumentOperationJournalPort, DocumentOperationJournalState,
@@ -38,6 +48,7 @@ use cabinet_ports::imported_asset_document_link::{
 use cabinet_ports::version_store::{
     HistoryPageRequest, VersionRecord, VersionSnapshot, VersionStore,
 };
+use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
 use cabinet_usecases::mutate_document_attachments::{
     MutateDocumentAttachmentsError, MutateDocumentAttachmentsInput,
     MutateDocumentAttachmentsOutcomeKind,
@@ -45,6 +56,83 @@ use cabinet_usecases::mutate_document_attachments::{
 use cabinet_usecases::project_current_document_revision::{
     ProjectCurrentDocumentRevisionInput, ProjectCurrentDocumentRevisionUsecase,
 };
+
+#[test]
+fn saturated_legacy_page_is_not_complete_but_explicit_complete_baseline_is_supported() {
+    let temp = TempRoot::new("legacy-saturated-complete");
+    seed_current(&temp, AttachmentSnapshotState::legacy_unknown());
+    let references = (0..500)
+        .map(|index| {
+            AssetReference::new(
+                AssetId::from_sha256_hex(&format!("{index:064x}")).unwrap(),
+                "Fixture",
+            )
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    let mut associations = DurableAssetAssociationCatalog::new(temp.path.clone());
+    for reference in &references {
+        associations
+            .link(
+                &workspace(),
+                AssetAssociation::new(reference.asset_id().clone(), document(), reference.label())
+                    .unwrap(),
+            )
+            .unwrap();
+    }
+    let command = unlink_input("operation-resolve-500", "version-1", 'a');
+    assert_eq!(
+        runtime(&temp).execute(command.clone()).unwrap_err(),
+        MutateDocumentAttachmentsError::LegacyBaselineRequired
+    );
+    assert_eq!(history_count(&temp), 1);
+    let result = runtime(&temp)
+        .execute(command.with_legacy_attachment_baseline(references.clone()))
+        .unwrap();
+    assert_eq!(result.kind(), MutateDocumentAttachmentsOutcomeKind::Fresh);
+    assert_eq!(result.delta(), AttachmentSnapshotDelta::Unchanged);
+    assert_eq!(
+        current_record(&temp)
+            .snapshot()
+            .attachment_state()
+            .references(),
+        Some(references.as_slice())
+    );
+    assert_eq!(history_count(&temp), 2);
+}
+
+#[test]
+fn over_capacity_link_fails_before_changing_current_or_history() {
+    let temp = TempRoot::new("known-snapshot-over-capacity");
+    let references = (0..500)
+        .map(|index| {
+            AssetReference::new(
+                AssetId::from_sha256_hex(&format!("{index:064x}")).unwrap(),
+                "Fixture",
+            )
+            .unwrap()
+        })
+        .collect::<Vec<_>>();
+    seed_current(&temp, known(references.clone()));
+    let result = runtime(&temp).execute(link_input(
+        "operation-over-limit",
+        "version-1",
+        'a',
+        "Extra",
+    ));
+    assert_eq!(
+        result.unwrap_err(),
+        MutateDocumentAttachmentsError::InvalidInput
+    );
+    assert_eq!(history_count(&temp), 1);
+    assert_eq!(
+        current_record(&temp)
+            .snapshot()
+            .attachment_state()
+            .references(),
+        Some(references.as_slice())
+    );
+}
 
 #[test]
 fn local_link_survives_restart_and_same_operation_replays_without_duplicate_history() {
@@ -79,6 +167,42 @@ fn local_link_survives_restart_and_same_operation_replays_without_duplicate_hist
             .state(),
         DocumentOperationJournalState::Committed
     );
+}
+
+#[test]
+fn oversized_association_label_is_rejected_before_current_or_history_mutation() {
+    let temp = TempRoot::new("oversized-association-label");
+    seed_current(&temp, known(Vec::new()));
+    let before = current_record(&temp);
+    let result = runtime(&temp).execute(link_input("operation-oversized-label", "version-1", 'a', &"L".repeat(16 * 1024)));
+    assert_eq!(result.err(), Some(MutateDocumentAttachmentsError::InvalidInput));
+    assert_eq!(current_record(&temp), before);
+    assert_eq!(history_count(&temp), 1);
+    assert_associations(&temp, &[]);
+}
+
+#[test]
+fn aggregate_marker_over_budget_is_rejected_before_current_or_history_mutation() {
+    let temp = TempRoot::new("aggregate-marker-precommit");
+    let references = (0..138).map(|index| {
+        AssetReference::new(AssetId::from_sha256_hex(&format!("{index:064x}")).unwrap(), &"L".repeat(7500)).unwrap()
+    }).collect::<Vec<_>>();
+    seed_current(&temp, known(references.clone()));
+    LocalCurrentDocumentAttachmentProjection::new(temp.path.clone())
+        .replace_current_document_attachments(CurrentDocumentAttachmentProjectionRequest::new(
+            workspace(), document(), DocumentRevisionNumber::new(1).unwrap(), references.clone(),
+        ).unwrap()).unwrap();
+    let marker = temp.path.join("current-document-attachment-projections")
+        .join(hex("workspace-1")).join(hex("doc-1")).join("current.json");
+    let marker_before = fs::read(&marker).unwrap();
+    assert!(marker_before.len() <= 1024 * 1024, "baseline must fit existing reader");
+    let before = current_record(&temp);
+    let result = runtime(&temp).execute(link_input("operation-aggregate-over-budget", "version-1", 'a', &"L".repeat(7500)));
+    assert_eq!(result.err(), Some(MutateDocumentAttachmentsError::InvalidInput));
+    assert_eq!(current_record(&temp), before);
+    assert_eq!(history_count(&temp), 1);
+    assert_eq!(fs::read(marker).unwrap(), marker_before);
+    assert_eq!(DurableAssetAssociationCatalog::new(temp.path.clone()).list_assets(&workspace(), &document(), 500).unwrap().len(), references.len());
 }
 
 #[test]
@@ -248,6 +372,289 @@ fn startup_recovery_skips_stale_attachment_candidate_and_reapplies_current_unlin
 }
 
 #[test]
+fn startup_recovery_reaches_current_attachment_beyond_a_saturated_stale_page() {
+    let temp = TempRoot::new("startup-saturated-stale-prefix");
+    seed_current(&temp, known(Vec::new()));
+    let linked = runtime(&temp)
+        .execute(link_input("operation-link", "version-1", 'a', "A"))
+        .unwrap();
+    let unlinked = runtime(&temp)
+        .execute(unlink_input("operation-unlink", linked.version_id().as_str(), 'a'))
+        .unwrap();
+    let journal = LocalDocumentOperationJournal::new(temp.path.join(LOCAL_DOCUMENT_JOURNAL_ROOT));
+    let operations = ["operation-link", "operation-unlink"]
+        .map(|value| DocumentOperationId::new(value).unwrap());
+    let before = operations.each_ref().map(|operation| journal.load_operation(operation).unwrap());
+    DurableAssetAssociationCatalog::new(temp.path.clone())
+        .link(&workspace(), AssetAssociation::new(asset_id('a'), document(), "stale").unwrap())
+        .unwrap();
+    // Each call constructs a fresh runtime, just as restart does. The terminal journal
+    // must be retained, but it must not indefinitely hide the later current mutation.
+    let mut handed_off = Vec::new();
+    for _ in 0..2 {
+        let output = runtime(&temp).recover_committed_with_handoff(1, |candidate, _| {
+            handed_off.push(candidate.version_id().clone());
+            Ok(())
+        }).unwrap();
+        assert_eq!(output.skipped_stale_count(), 1);
+        assert_eq!(output.recovered().len(), 1);
+        assert_eq!(output.deferred_count(), 0);
+    }
+    assert!(handed_off.contains(unlinked.version_id()),
+        "the current unlink must be discovered beyond the stale first page");
+    assert_associations(&temp, &[]);
+    assert_eq!(history_count(&temp), 3);
+    assert_current_snapshot(&temp, unlinked.version_id(), &[], 3);
+    assert_eq!(operations.each_ref().map(|operation| journal.load_operation(operation).unwrap()), before);
+}
+
+#[test]
+fn multiple_stale_pages_reach_current_handoff_and_retry_failure_after_restart() {
+    use cabinet_adapters::local_mutate_document_attachments_runtime::LocalAttachmentMutationProjectionRecoveryError as Error;
+    let temp = TempRoot::new("startup-multiple-stale-pages");
+    seed_current(&temp, known(Vec::new()));
+    let mut version = "version-1".to_owned();
+    let operation_names = ["operation-01", "operation-02", "operation-03", "operation-04"];
+    for (index, operation) in operation_names.iter().enumerate() {
+        let command = if index % 2 == 0 {
+            link_input(operation, &version, 'a', "A")
+        } else {
+            unlink_input(operation, &version, 'a')
+        };
+        version = runtime(&temp).execute(command).unwrap().version_id().as_str().to_owned();
+    }
+    let expected = VersionId::new(&version).unwrap();
+    let journal = LocalDocumentOperationJournal::new(temp.path.join(LOCAL_DOCUMENT_JOURNAL_ROOT));
+    let operations = operation_names.map(|value| DocumentOperationId::new(value).unwrap());
+    let before = operations.each_ref().map(|operation| journal.load_operation(operation).unwrap());
+    DurableAssetAssociationCatalog::new(temp.path.clone())
+        .link(&workspace(), AssetAssociation::new(asset_id('a'), document(), "stale").unwrap())
+        .unwrap();
+    let claims = LocalWorkspaceMutationClaim::new(temp.path.clone());
+    let mut failed_calls = 0;
+    let failed = runtime(&temp).recover_committed_with_handoff(1, |candidate, lease| {
+        failed_calls += 1;
+        assert_eq!(candidate.version_id(), &expected);
+        assert_eq!(lease.workspace_id(), &workspace());
+        assert!(claims.acquire(&workspace()).is_err(), "handoff retains Root authority");
+        Err(Error::RecoveryRequired)
+    });
+    assert_eq!(failed, Err(Error::RecoveryRequired));
+    assert_eq!(failed_calls, 1);
+    let mut resumed_calls = 0;
+    let resumed = runtime(&temp).recover_committed_with_handoff(1, |candidate, _| {
+        resumed_calls += 1;
+        assert_eq!(candidate.version_id(), &expected);
+        Ok(())
+    }).unwrap();
+    assert_eq!(resumed_calls, 1);
+    assert_eq!(resumed.skipped_stale_count(), 3);
+    assert_eq!(resumed.recovered().len(), 1);
+    assert_eq!(resumed.deferred_count(), 0);
+    assert_associations(&temp, &[]);
+    assert_current_snapshot(&temp, &expected, &[], 5);
+    assert_eq!(history_count(&temp), 5);
+    assert_eq!(operations.each_ref().map(|operation| journal.load_operation(operation).unwrap()), before);
+}
+
+#[test]
+fn attachment_recovery_rejects_invalid_page_limits_before_handoff() {
+    use cabinet_adapters::local_mutate_document_attachments_runtime::LocalAttachmentMutationProjectionRecoveryError;
+    let temp = TempRoot::new("startup-invalid-page-limit");
+    for limit in [0, 1001] {
+        assert_eq!(runtime(&temp).recover_committed_with_handoff(limit, |_, _| {
+            panic!("invalid limit must not admit handoff")
+        }), Err(LocalAttachmentMutationProjectionRecoveryError::InvalidPolicy));
+        assert!(!temp.path.join(LOCAL_DOCUMENT_JOURNAL_ROOT).exists());
+    }
+}
+
+#[test]
+fn startup_attachment_recovery_root_contention_defers_projection_without_writes() {
+    let temp = TempRoot::new("startup-root-contention");
+    seed_current(&temp, known(Vec::new()));
+    let linked = runtime(&temp)
+        .execute(link_input("operation-link", "version-1", 'a', "A"))
+        .unwrap();
+    runtime(&temp)
+        .execute(unlink_input(
+            "operation-unlink",
+            linked.version_id().as_str(),
+            'a',
+        ))
+        .unwrap();
+    DurableAssetAssociationCatalog::new(temp.path.clone())
+        .link(
+            &workspace(),
+            AssetAssociation::new(asset_id('a'), document(), "pending old relation").unwrap(),
+        )
+        .unwrap();
+    let claims = LocalWorkspaceMutationClaim::new(temp.path.clone());
+    let held = claims.acquire(&workspace()).unwrap();
+
+    let outcome = runtime(&temp).recover_committed(1000).unwrap();
+
+    assert_associations(&temp, &[('a', "pending old relation")]);
+    assert!(
+        outcome.recovered().is_empty(),
+        "busy Root cannot authorize projection recovery"
+    );
+    assert_eq!(history_count(&temp), 3);
+    drop(held);
+    let resumed = runtime(&temp).recover_committed(1000).unwrap();
+    assert_eq!(resumed.recovered().len(), 1);
+    assert_associations(&temp, &[]);
+    assert_eq!(history_count(&temp), 3);
+}
+
+#[test]
+fn startup_attachment_recovery_reserves_complete_old_scope_but_allows_independent_asset() {
+    for reserved in ['a', 'b'] {
+        let temp = startup_unlink_recovery_fixture("startup-reserved-old-scope");
+        DurableAssetOriginalDeletionOperationRepository::new(temp.path.clone())
+            .reserve(
+                AssetOriginalDeletionOperation::restore(
+                    AssetOriginalDeletionOperationId::new("reserved-startup").unwrap(),
+                    workspace(),
+                    asset_id(reserved),
+                    1,
+                    AssetOriginalDeletionState::Reserving,
+                    None,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let recovered = runtime(&temp).recover_committed(1000).unwrap();
+        if reserved == 'a' {
+            assert!(recovered.recovered().is_empty());
+            assert_eq!(recovered.deferred_count(), 1);
+            assert_associations(&temp, &[('a', "pending old relation")]);
+        } else {
+            assert_eq!(recovered.recovered().len(), 1);
+            assert_eq!(recovered.deferred_count(), 0);
+            assert_associations(&temp, &[]);
+        }
+        assert_eq!(history_count(&temp), 3);
+    }
+}
+
+#[test]
+fn startup_attachment_recovery_corrupt_reservations_defer_then_retry() {
+    let temp = startup_unlink_recovery_fixture("startup-corrupt-reservations");
+    fs::create_dir_all(temp.path.join("operations")).unwrap();
+    let corrupted = temp.path.join("operations/asset-original-deletion");
+    fs::write(&corrupted, "invalid namespace").unwrap();
+    let recovered = runtime(&temp).recover_committed(1000).unwrap();
+    assert!(recovered.recovered().is_empty());
+    assert_eq!(recovered.deferred_count(), 2);
+    assert_associations(&temp, &[('a', "pending old relation")]);
+    fs::remove_file(corrupted).unwrap();
+    assert_eq!(
+        runtime(&temp)
+            .recover_committed(1000)
+            .unwrap()
+            .recovered()
+            .len(),
+        1
+    );
+    assert_associations(&temp, &[]);
+    assert_eq!(history_count(&temp), 3);
+}
+
+#[test]
+fn startup_attachment_recovery_handoff_retains_root_and_failure_retries_without_history_append() {
+    use cabinet_adapters::local_mutate_document_attachments_runtime::LocalAttachmentMutationProjectionRecoveryError as Error;
+    let temp = startup_unlink_recovery_fixture("startup-leased-handoff");
+    let claims = LocalWorkspaceMutationClaim::new(temp.path.clone());
+    let mut calls = 0;
+    let failed = runtime(&temp).recover_committed_with_handoff(1000, |_, lease| {
+        calls += 1;
+        assert_eq!(lease.workspace_id(), &workspace());
+        assert!(
+            claims.acquire(&workspace()).is_err(),
+            "handoff must retain Root authority"
+        );
+        Err(Error::RecoveryRequired)
+    });
+    assert_eq!(failed.unwrap_err(), Error::RecoveryRequired);
+    assert_eq!(calls, 1);
+    assert_eq!(history_count(&temp), 3);
+    let resumed = runtime(&temp)
+        .recover_committed_with_handoff(1000, |_, _| {
+            assert!(claims.acquire(&workspace()).is_err());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(resumed.recovered().len(), 1);
+    assert_eq!(history_count(&temp), 3);
+    assert!(claims.acquire(&workspace()).is_ok());
+}
+
+#[test]
+fn startup_attachment_recovery_missing_target_original_is_no_write_deferred() {
+    let temp = TempRoot::new("startup-missing-original");
+    seed_current(&temp, known(Vec::new()));
+    runtime(&temp)
+        .execute(link_input("operation-link", "version-1", 'a', "A"))
+        .unwrap();
+    DurableAssetAssociationCatalog::new(temp.path.clone())
+        .unlink(&workspace(), &asset_id('a'), &document())
+        .unwrap();
+    let recovered = runtime(&temp).recover_committed(1000).unwrap();
+    assert!(recovered.recovered().is_empty());
+    assert_eq!(recovered.deferred_count(), 1);
+    assert_associations(&temp, &[]);
+    assert_eq!(history_count(&temp), 2);
+}
+
+#[test]
+fn startup_attachment_recovery_does_not_recreate_deleted_current_from_version_pointer() {
+    let temp = startup_unlink_recovery_fixture("startup-deleted-current");
+    LocalDocumentRepository::with_body_policy(
+        temp.path.join(LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT),
+        body_policy(),
+    )
+    .delete_current(&workspace(), &document())
+    .unwrap();
+    let recovered = runtime(&temp).recover_committed(1000).unwrap();
+    assert!(recovered.recovered().is_empty());
+    assert_eq!(recovered.deferred_count(), 1);
+    assert_associations(&temp, &[('a', "pending old relation")]);
+    assert!(
+        LocalDocumentRepository::with_body_policy(
+            temp.path.join(LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT),
+            body_policy()
+        )
+        .get_current_by_id(&workspace(), &document())
+        .unwrap()
+        .is_none()
+    );
+    assert_eq!(history_count(&temp), 3);
+}
+
+fn startup_unlink_recovery_fixture(name: &str) -> TempRoot {
+    let temp = TempRoot::new(name);
+    seed_current(&temp, known(Vec::new()));
+    let linked = runtime(&temp)
+        .execute(link_input("operation-link", "version-1", 'a', "A"))
+        .unwrap();
+    runtime(&temp)
+        .execute(unlink_input(
+            "operation-unlink",
+            linked.version_id().as_str(),
+            'a',
+        ))
+        .unwrap();
+    DurableAssetAssociationCatalog::new(temp.path.clone())
+        .link(
+            &workspace(),
+            AssetAssociation::new(asset_id('a'), document(), "pending old relation").unwrap(),
+        )
+        .unwrap();
+    temp
+}
+
+#[test]
 fn imported_asset_linker_commits_once_replays_and_rejects_stale_current() {
     let temp = TempRoot::new("imported-linker");
     seed_current(&temp, known(Vec::new()));
@@ -292,6 +699,103 @@ fn imported_asset_linker_commits_once_replays_and_rejects_stale_current() {
     );
     assert_eq!(history_count(&temp), 2);
     assert_associations(&temp, &[('a', "Imported spec")]);
+}
+
+#[test]
+fn imported_linker_uses_borrowed_guards_and_rejects_foreign_workspace_without_writes() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_adapters::local_document_mutation_lock::LocalDocumentMutationLock;
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_usecases::workspace_asset_mutation_guard::{
+        AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationScope,
+    };
+    let temp = TempRoot::new("imported-borrowed-authority");
+    seed_current(&temp, AttachmentSnapshotState::legacy_unknown());
+    let claims = LocalWorkspaceMutationClaim::new(temp.path.clone());
+    let operations = DurableAssetOriginalDeletionOperationRepository::new(temp.path.clone());
+    let lease = AcquireWorkspaceAssetMutationGuardUsecase::new()
+        .execute(
+            &workspace(),
+            WorkspaceAssetMutationScope::Targets(&[asset_id('a')]),
+            &claims,
+            &operations,
+        )
+        .unwrap();
+    let lock = LocalDocumentMutationLock::new(temp.path.clone());
+    let document_guard = lock.acquire(&workspace(), &document()).unwrap();
+    let association = AssetAssociation::new(asset_id('a'), document(), "Guarded").unwrap();
+    let mut linker = LocalImportedAssetDocumentRevisionLinker::new(
+        runtime(&temp),
+        "operation-guarded-import",
+        "version-1",
+        "local-user",
+        "Guarded",
+    )
+    .with_guards(&document_guard, &lease, Vec::new());
+    assert_eq!(
+        linker
+            .link_imported_asset(&workspace(), association.clone())
+            .unwrap(),
+        ImportedAssetDocumentLinkOutcome::Linked
+    );
+    assert_eq!(
+        linker
+            .link_imported_asset(&workspace(), association.clone())
+            .unwrap(),
+        ImportedAssetDocumentLinkOutcome::AlreadyLinked
+    );
+    assert_eq!(history_count(&temp), 2);
+    drop(linker);
+    let foreign = WorkspaceId::new("workspace-foreign").unwrap();
+    let foreign_lease = AcquireWorkspaceAssetMutationGuardUsecase::new()
+        .execute(
+            &foreign,
+            WorkspaceAssetMutationScope::Targets(&[]),
+            &claims,
+            &operations,
+        )
+        .unwrap();
+    let mut wrong = LocalImportedAssetDocumentRevisionLinker::new(
+        runtime(&temp),
+        "operation-foreign-import",
+        "version-1",
+        "local-user",
+        "Guarded",
+    )
+    .with_guards(&document_guard, &foreign_lease, Vec::new());
+    assert_eq!(
+        wrong
+            .link_imported_asset(&workspace(), association)
+            .unwrap_err(),
+        ImportedAssetDocumentLinkError::InvalidInput
+    );
+    assert_eq!(history_count(&temp), 2);
+    assert_associations(&temp, &[('a', "Guarded")]);
+}
+
+#[test]
+fn imported_legacy_already_linked_resolves_metadata_without_reporting_corruption() {
+    let temp = TempRoot::new("imported-legacy-existing");
+    seed_current(&temp, AttachmentSnapshotState::legacy_unknown());
+    let association = AssetAssociation::new(asset_id('a'), document(), "Existing").unwrap();
+    DurableAssetAssociationCatalog::new(temp.path.clone())
+        .link(&workspace(), association.clone())
+        .unwrap();
+    let mut linker = LocalImportedAssetDocumentRevisionLinker::new(
+        runtime(&temp),
+        "operation-import-existing",
+        "version-1",
+        "local-user",
+        "Existing",
+    );
+    assert_eq!(
+        linker
+            .link_imported_asset(&workspace(), association)
+            .unwrap(),
+        ImportedAssetDocumentLinkOutcome::AlreadyLinked
+    );
+    assert_eq!(history_count(&temp), 2);
+    assert_associations(&temp, &[('a', "Existing")]);
 }
 
 fn runtime(temp: &TempRoot) -> LocalMutateDocumentAttachmentsRuntime {

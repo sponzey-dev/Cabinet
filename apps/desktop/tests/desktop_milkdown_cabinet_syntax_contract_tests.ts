@@ -198,6 +198,28 @@ test("Milkdown Cabinet syntax contract routes unsafe source to explicit source e
   assert.doesNotMatch(presentation.fallbacks.map((fallback) => fallback.userFacingMarkup).join("\n"), /\[!NOTE\]|<div>|raw/u);
 });
 
+test("Milkdown Cabinet syntax contract routes code and blockquote blocks to safe source fallbacks", () => {
+  const source = [
+    "```rust",
+    "fn privateImplementation() {}",
+    "```",
+    "",
+    "> ordinary quotation text",
+  ].join("\n");
+  const presentation = createMilkdownCabinetSyntaxPresentation({
+    source,
+    resolveDocumentLabel() {
+      return { state: "Missing", label: "찾을 수 없는 문서" };
+    },
+    resolveAssetLabel() {
+      return { state: "Missing", label: "찾을 수 없는 첨부" };
+    },
+  });
+
+  assert.deepEqual(presentation.fallbacks.map((fallback) => fallback.reason), ["code_block", "blockquote"]);
+  assert.doesNotMatch(presentation.fallbacks.map((fallback) => fallback.userFacingMarkup).join("\n"), /privateImplementation|ordinary quotation/u);
+});
+
 test("Milkdown Cabinet syntax contract has no hidden configuration logging or external I/O", async () => {
   const source = await readFile(new URL("../src/milkdown_cabinet_syntax_contract.ts", import.meta.url), "utf8");
 

@@ -1,6 +1,8 @@
+//! Guarded queue execution retains per-asset admission across live reload and durable
+//! terminal readback. Rejected admission performs no queue, metadata or index effects.
 use cabinet_domain::asset::AssetLifecycleState;
 use cabinet_domain::asset_search_projection_work::{
-    AssetSearchProjectionChange, AssetSearchProjectionWorkEvent, AssetSearchProjectionWorkState,
+    AssetSearchProjectionWorkEvent, AssetSearchProjectionWorkState,
 };
 use cabinet_ports::asset_metadata_catalog::{AssetMetadataCatalog, AssetMetadataCatalogError};
 use cabinet_ports::asset_search_index::{AssetSearchError, AssetSearchProjectionWriter};
@@ -41,9 +43,14 @@ pub struct AssetSearchProjectionWorkerOutput {
     ready: usize,
     retry_scheduled: usize,
     failed: usize,
+    deferred: usize,
 }
 
 impl AssetSearchProjectionWorkerOutput {
+    /// No admission or no longer resumable: no attempt was consumed.
+    pub const fn deferred_count(self) -> usize {
+        self.deferred
+    }
     pub const fn ready_count(self) -> usize {
         self.ready
     }
@@ -75,11 +82,47 @@ impl RunAssetSearchProjectionWorkerUsecase {
         M: AssetMetadataCatalog,
         W: AssetSearchProjectionWriter,
     {
+        self.execute_guarded(repository, metadata, writer, |_| Some(()))
+    }
+
+    /// The composing boundary supplies an authority lease after complete target scope
+    /// validation, or None for no-write deferral. Discovery is advisory; live work is
+    /// reloaded under that lease, which remains held through index effects and queue
+    /// readback. Unguarded execute requires independently retained authority.
+    pub fn execute_guarded<R, M, W, L>(
+        &self,
+        repository: &mut R,
+        metadata: &M,
+        writer: &mut W,
+        mut admit: impl FnMut(
+            &cabinet_domain::asset_search_projection_work::AssetSearchProjectionWork,
+        ) -> Option<L>,
+    ) -> Result<AssetSearchProjectionWorkerOutput, AssetSearchProjectionWorkerError>
+    where
+        R: AssetSearchProjectionWorkRepository,
+        M: AssetMetadataCatalog,
+        W: AssetSearchProjectionWriter,
+    {
         let works = repository
             .list_resumable(self.policy.batch_limit)
             .map_err(map_repository_error)?;
         let mut output = AssetSearchProjectionWorkerOutput::default();
-        for mut work in works {
+        for discovered in works {
+            let Some(_lease) = admit(&discovered) else {
+                output.deferred += 1;
+                continue;
+            };
+            let Some(mut work) = repository.get(&discovered).map_err(map_repository_error)? else {
+                output.deferred += 1;
+                continue;
+            };
+            if work.idempotency_key() != discovered.idempotency_key() {
+                return Err(AssetSearchProjectionWorkerError::RepositoryFailure);
+            }
+            if !work.state().is_resumable() {
+                output.deferred += 1;
+                continue;
+            }
             if work.state() == AssetSearchProjectionWorkState::Indexing {
                 let recovered = work
                     .transition(AssetSearchProjectionWorkEvent::Interrupted)
@@ -121,8 +164,11 @@ impl RunAssetSearchProjectionWorkerUsecase {
                 .transition(event)
                 .map_err(|_| AssetSearchProjectionWorkerError::InvalidTransition)?;
             repository
-                .replace(final_work, AssetSearchProjectionWorkState::Indexing)
+                .replace(final_work.clone(), AssetSearchProjectionWorkState::Indexing)
                 .map_err(map_repository_error)?;
+            if repository.get(&final_work).map_err(map_repository_error)? != Some(final_work) {
+                return Err(AssetSearchProjectionWorkerError::RepositoryFailure);
+            }
         }
         Ok(output)
     }
@@ -139,22 +185,17 @@ fn process<M: AssetMetadataCatalog, W: AssetSearchProjectionWriter>(
     metadata: &M,
     writer: &mut W,
 ) -> ProcessResult {
-    let result = match work.change() {
-        AssetSearchProjectionChange::Delete(_) => {
-            writer.delete_asset_projection(work.workspace_id(), work.asset_id())
+    // Queue changes are advisory invalidations, not deletion authority. A delayed
+    // tombstone must not remove the projection of a newly reimported same-hash asset.
+    let result = match metadata.get(work.workspace_id(), work.asset_id()) {
+        Ok(Some(record))
+            if record.lifecycle() != AssetLifecycleState::Archived
+                && record.lifecycle() != AssetLifecycleState::Missing =>
+        {
+            writer.upsert_asset_projection(work.workspace_id(), record)
         }
-        AssetSearchProjectionChange::Upsert(_) => {
-            match metadata.get(work.workspace_id(), work.asset_id()) {
-                Ok(Some(record))
-                    if record.lifecycle() != AssetLifecycleState::Archived
-                        && record.lifecycle() != AssetLifecycleState::Missing =>
-                {
-                    writer.upsert_asset_projection(work.workspace_id(), record)
-                }
-                Ok(_) => writer.delete_asset_projection(work.workspace_id(), work.asset_id()),
-                Err(error) => return map_metadata_error(error),
-            }
-        }
+        Ok(_) => writer.delete_asset_projection(work.workspace_id(), work.asset_id()),
+        Err(error) => return map_metadata_error(error),
     };
     map_writer_error(result)
 }

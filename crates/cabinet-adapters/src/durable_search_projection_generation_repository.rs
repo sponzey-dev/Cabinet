@@ -1,5 +1,8 @@
+//! Bounded generation-state codec and non-redirected local namespace persistence.
+//! Mutating callers must retain whole-store/journal authority; path checks and CAS
+//! do not acquire that authority or certify a rebuilt index.
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use cabinet_ports::search_projection_generation::SearchProjectionGeneration;
@@ -11,6 +14,7 @@ use cabinet_ports::search_projection_generation_repository::{
 use crate::local_atomic_file::write_text_atomically;
 
 const SCHEMA: &str = "schema\t1";
+const MAX_RECORD_BYTES: usize = 8192;
 
 #[derive(Debug, Clone)]
 pub struct DurableSearchProjectionGenerationRepository {
@@ -18,6 +22,7 @@ pub struct DurableSearchProjectionGenerationRepository {
 }
 
 impl DurableSearchProjectionGenerationRepository {
+    /// Receives the bootstrap-owned root without I/O; record payloads are capped at 8KiB.
     pub fn new(root: PathBuf) -> Self {
         Self { root }
     }
@@ -25,12 +30,36 @@ impl DurableSearchProjectionGenerationRepository {
     fn record_path(&self) -> PathBuf {
         self.root.join("search-projection-generation/state.record")
     }
+
+    fn validate_namespace(&self) -> Result<(), SearchProjectionGenerationRepositoryError> {
+        use SearchProjectionGenerationRepositoryError as Error;
+        if self.root.as_os_str().is_empty() {
+            return Err(Error::StorageUnavailable);
+        }
+        for path in [&self.root, &self.root.join("search-projection-generation")] {
+            match fs::symlink_metadata(path) {
+                Ok(metadata) if metadata.is_dir() && !metadata.file_type().is_symlink() => (),
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+                Ok(_) => return Err(Error::CorruptedRecord),
+                Err(_) => return Err(Error::StorageUnavailable),
+            }
+        }
+        match fs::symlink_metadata(self.record_path()) {
+            Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => Ok(()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            Ok(_) => Err(Error::CorruptedRecord),
+            Err(_) => Err(Error::StorageUnavailable),
+        }
+    }
 }
 
 impl SearchProjectionGenerationRepository for DurableSearchProjectionGenerationRepository {
+    /// Missing plain records are None; redirect, malformed and over-8KiB records
+    /// remain errors. Performs no initialization or recovery writes.
     fn get(
         &self,
     ) -> Result<Option<SearchProjectionGeneration>, SearchProjectionGenerationRepositoryError> {
+        self.validate_namespace()?;
         match read_generation(&self.record_path()) {
             Ok(value) => Ok(Some(value)),
             Err(ReadError::NotFound) => Ok(None),
@@ -38,6 +67,8 @@ impl SearchProjectionGenerationRepository for DurableSearchProjectionGenerationR
         }
     }
 
+    /// The caller owns whole-store/journal exclusion. New records must round-trip
+    /// under schema1 within 8KiB; invalid payloads authorize no publication.
     fn create(
         &mut self,
         generation: SearchProjectionGeneration,
@@ -52,6 +83,8 @@ impl SearchProjectionGenerationRepository for DurableSearchProjectionGenerationR
         }
     }
 
+    /// Exact expected-state replacement under caller-held authority; namespace,
+    /// payload and stale-state failures preserve the record. CAS is not a lease.
     fn replace(
         &mut self,
         generation: SearchProjectionGeneration,
@@ -70,7 +103,38 @@ fn write_generation(
     path: &Path,
     generation: &SearchProjectionGeneration,
 ) -> Result<(), SearchProjectionGenerationRepositoryError> {
-    write_text_atomically(path, encode(generation))
+    use SearchProjectionGeneration as State;
+    let values: Vec<&str> = match generation {
+        State::Absent => vec![],
+        State::Active(active) | State::Degraded { active } => vec![active.as_str()],
+        State::Building { active, shadow }
+        | State::ShadowReady { active, shadow }
+        | State::Validating { active, shadow } => active
+            .as_deref()
+            .into_iter()
+            .chain([shadow.as_str()])
+            .collect(),
+        State::Rebuilding { active, shadow } => vec![active.as_str(), shadow.as_str()],
+        State::RecoveryRequired {
+            active,
+            failed_shadow,
+        } => active
+            .as_deref()
+            .into_iter()
+            .chain([failed_shadow.as_str()])
+            .collect(),
+    };
+    if values
+        .iter()
+        .any(|value| value.len() > MAX_RECORD_BYTES / 2)
+    {
+        return Err(SearchProjectionGenerationRepositoryError::CorruptedRecord);
+    }
+    let text = encode(generation);
+    if text.len() > MAX_RECORD_BYTES || decode(&text)? != *generation {
+        return Err(SearchProjectionGenerationRepositoryError::CorruptedRecord);
+    }
+    write_text_atomically(path, text)
         .map(|_| ())
         .map_err(|_| SearchProjectionGenerationRepositoryError::StorageUnavailable)
 }
@@ -81,12 +145,37 @@ enum ReadError {
 }
 
 fn read_generation(path: &Path) -> Result<SearchProjectionGeneration, ReadError> {
-    let text = fs::read_to_string(path).map_err(|error| {
+    let metadata = fs::symlink_metadata(path).map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
             ReadError::NotFound
         } else {
             ReadError::Repository(SearchProjectionGenerationRepositoryError::StorageUnavailable)
         }
+    })?;
+    if !metadata.is_file()
+        || metadata.file_type().is_symlink()
+        || metadata.len() > MAX_RECORD_BYTES as u64
+    {
+        return Err(ReadError::Repository(
+            SearchProjectionGenerationRepositoryError::CorruptedRecord,
+        ));
+    }
+    let file = fs::File::open(path).map_err(|_| {
+        ReadError::Repository(SearchProjectionGenerationRepositoryError::StorageUnavailable)
+    })?;
+    let mut bytes = Vec::new();
+    file.take(MAX_RECORD_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| {
+            ReadError::Repository(SearchProjectionGenerationRepositoryError::StorageUnavailable)
+        })?;
+    if bytes.len() > MAX_RECORD_BYTES {
+        return Err(ReadError::Repository(
+            SearchProjectionGenerationRepositoryError::CorruptedRecord,
+        ));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| {
+        ReadError::Repository(SearchProjectionGenerationRepositoryError::CorruptedRecord)
     })?;
     decode(&text).map_err(ReadError::Repository)
 }

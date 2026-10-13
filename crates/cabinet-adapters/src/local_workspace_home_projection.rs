@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cabinet_domain::document::{DocumentId, DocumentPath, DocumentTitle};
 use cabinet_domain::workspace::WorkspaceId;
@@ -15,6 +15,262 @@ use cabinet_ports::workspace_home::{
 use crate::local_atomic_file::write_text_atomically;
 
 const SCHEMA_HEADER: &str = "schema\t1";
+// Approved cache envelope only; document bodies, asset bytes and item counts
+// are not restricted by this adapter's read/publication budget.
+const MAX_HOME_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+
+#[cfg(test)]
+mod cache_size_tests {
+    use super::*;
+
+    #[test]
+    fn oversized_valid_home_cache_is_rejected_without_mutation_and_can_be_explicitly_replaced() {
+        struct Profile(PathBuf);
+        impl Drop for Profile { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+        let profile = Profile(std::env::temp_dir().join(format!("cabinet-home-size-{}", uuid::Uuid::new_v4())));
+        let mut store = LocalWorkspaceHomeProjectionStore::new(profile.0.clone());
+        let workspace = WorkspaceId::new("workspace-1").unwrap();
+        let empty = WorkspaceHomeProjection::empty(WorkspaceHomeBackupStatus::NeverCreated,
+            WorkspaceHomeHealthStatus::Healthy);
+        store.replace_projection(&workspace, &empty).unwrap();
+        let path = store.projection_path(&workspace);
+        // Valid legacy numeric text with leading zeros; one metadata item, not
+        // a fixture that allocates a directory-sized list of domain objects.
+        let mut encoded = String::from("schema\t1\nbackup\tNeverCreated\nhealth\tHealthy\nsummary\t");
+        let tail = "1\t0\t0\n";
+        encoded.extend(std::iter::repeat_n('0', 64 * 1024 * 1024 + 1 - encoded.len() - tail.len()));
+        encoded.push_str(tail);
+        assert_eq!(encoded.len(), 67_108_865);
+        assert_eq!(decode_projection(&encoded).unwrap().summary().document_count(), 1);
+        fs::write(&path, &encoded).unwrap();
+        let limits = WorkspaceHomeProjectionLimits::new(1, 1, 1, 1, 1).unwrap();
+        let error = store.load_workspace_home(&workspace, limits).unwrap_err();
+        assert_eq!(error.code(), "workspace_home_projection.cache_limit_exceeded");
+        let error = store.apply_document_mutation(&workspace,
+            WorkspaceHomeDocumentMutation::RemoveDocument { document_id: DocumentId::new("absent").unwrap() }, 1).unwrap_err();
+        assert_eq!(error.code(), "workspace_home_projection.cache_limit_exceeded");
+        assert_eq!(fs::read(&path).unwrap(), encoded.as_bytes());
+        assert_eq!(store.write_projection_after_barrier(&path, &encoded,
+            || panic!("over-budget publication must not reach its barrier")),
+            Err(WorkspaceHomeProjectionError::CacheLimitExceeded));
+        assert_eq!(fs::read(&path).unwrap(), encoded.as_bytes());
+        // Remove only a redundant numeric leading zero, preserving the same
+        // valid metadata and exercising exact physical byte boundaries.
+        let zero = encoded.find("summary\t").unwrap() + "summary\t".len();
+        for expected_size in [67_108_864, 67_108_863] {
+            encoded.remove(zero);
+            assert_eq!(encoded.len(), expected_size);
+            fs::write(&path, &encoded).unwrap();
+            assert_eq!(store.load_workspace_home(&workspace, limits).unwrap().summary().document_count(), 1);
+            assert_eq!(fs::read(&path).unwrap(), encoded.as_bytes());
+        }
+        store.replace_projection(&workspace, &empty).unwrap();
+        let reopened = LocalWorkspaceHomeProjectionStore::new(profile.0.clone());
+        assert_eq!(reopened.load_workspace_home(&workspace, limits).unwrap(), empty);
+    }
+}
+
+#[cfg(test)]
+mod authoritative_mutation_tests {
+    use super::*;
+
+    struct Profile(PathBuf);
+    impl Drop for Profile { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+
+    fn seeded() -> (Profile, LocalWorkspaceHomeProjectionStore, WorkspaceId, WorkspaceHomeProjection) {
+        let profile = Profile(std::env::temp_dir().join(format!("cabinet-home-authority-{}", uuid::Uuid::new_v4())));
+        let store = LocalWorkspaceHomeProjectionStore::new(profile.0.clone());
+        let workspace = WorkspaceId::new("workspace").unwrap();
+        let documents: Vec<_> = (0..101).map(|index| WorkspaceHomeDocumentProjection::new(
+            DocumentId::new(&format!("doc-{index}")).unwrap(), DocumentTitle::new("Title").unwrap(),
+            DocumentPath::new(&format!("notes/{index}.md")).unwrap(),
+        )).collect();
+        let projection = WorkspaceHomeProjection::new(documents.clone(), documents,
+            (0..101).map(|index| WorkspaceHomeTagProjection::new(&format!("tag-{index}"), 1).unwrap()).collect(),
+            (0..101).map(|index| WorkspaceHomeChangeProjection::new(DocumentId::new(&format!("doc-{index}")).unwrap(), "Changed").unwrap()).collect(),
+            (0..101).map(|index| WorkspaceHomeUnfinishedProjection::new(DocumentId::new(&format!("doc-{index}")).unwrap(), "Review").unwrap()).collect(),
+            WorkspaceHomeBackupStatus::Fresh, WorkspaceHomeHealthStatus::Degraded,
+        ).with_summary(WorkspaceHomeSummaryProjection::new(101, 12, 3));
+        store.replace_projection(&workspace, &projection).unwrap();
+        (profile, store, workspace, projection)
+    }
+
+    #[test]
+    fn home_authoritative_upsert_preserves_lists_beyond_query_limit() {
+        let (_profile, mut store, workspace, before) = seeded();
+        let limits = WorkspaceHomeProjectionLimits::new(1, 1, 1, 1, 1).unwrap();
+        assert_eq!(store.load_workspace_home(&workspace, limits).unwrap().favorites().len(), 1);
+        store.apply_document_mutation(&workspace, WorkspaceHomeDocumentMutation::UpsertRecent {
+            document: WorkspaceHomeDocumentProjection::new(DocumentId::new("new-doc").unwrap(),
+                DocumentTitle::new("New").unwrap(), DocumentPath::new("notes/new.md").unwrap()),
+            change_summary: "Created".to_string(),
+        }, 1).unwrap();
+        let persisted = decode_projection(&fs::read_to_string(store.projection_path(&workspace)).unwrap()).unwrap();
+        assert_eq!(persisted.favorites(), before.favorites());
+        assert_eq!(persisted.tags(), before.tags());
+        assert_eq!(persisted.unfinished_items(), before.unfinished_items());
+        assert_eq!(persisted.summary(), before.summary());
+        assert_eq!(persisted.recent_documents().len(), 1);
+        assert_eq!(persisted.recent_changes().len(), 1);
+    }
+
+    #[test]
+    fn home_authoritative_remove_only_removes_target_without_truncating_other_entries() {
+        let (_profile, mut store, workspace, before) = seeded();
+        store.apply_document_mutation(&workspace, WorkspaceHomeDocumentMutation::RemoveDocument {
+            document_id: DocumentId::new("doc-0").unwrap(),
+        }, 100).unwrap();
+        let persisted = decode_projection(&fs::read_to_string(store.projection_path(&workspace)).unwrap()).unwrap();
+        assert_eq!(persisted.recent_documents(), &before.recent_documents()[1..]);
+        assert_eq!(persisted.favorites(), &before.favorites()[1..]);
+        assert_eq!(persisted.recent_changes(), &before.recent_changes()[1..]);
+        assert_eq!(persisted.unfinished_items(), &before.unfinished_items()[1..]);
+        assert_eq!(persisted.tags(), before.tags());
+        assert_eq!(persisted.summary(), before.summary());
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sync_home_directory_devices(
+    devices: &[u64],
+    mut sync: impl FnMut(usize, bool) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    for index in 0..devices.len() { sync(index, false)?; }
+    for (index, device) in devices.iter().enumerate() {
+        if !devices[index + 1..].contains(device) { sync(index, true)?; }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn sync_home_directory_metadata(file: &fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    loop {
+        // SAFETY: File owns a live descriptor throughout this synchronous call;
+        // fsync does not retain or close it.
+        if unsafe { libc::fsync(file.as_raw_fd()) } == 0 { return Ok(()); }
+        let error = std::io::Error::last_os_error();
+        if error.kind() != ErrorKind::Interrupted { return Err(error); }
+    }
+}
+
+#[cfg(test)]
+mod namespace_latency_tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn home_directory_device_policy_syncs_all_metadata_before_last_full_per_device() {
+        for (devices, expected) in [
+            (vec![7, 7], vec![(0, false), (1, false), (1, true)]),
+            (vec![7, 8, 7], vec![(0, false), (1, false), (2, false), (1, true), (2, true)]),
+            (vec![7, 8], vec![(0, false), (1, false), (0, true), (1, true)]),
+        ] {
+            let mut calls = Vec::new();
+            sync_home_directory_devices(&devices, |index, full| { calls.push((index, full)); Ok(()) }).unwrap();
+            assert_eq!(calls, expected);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn home_directory_device_policy_stops_at_every_failed_barrier() {
+        let expected = [(0, false), (1, false), (0, true), (1, true)];
+        for failure in 0..expected.len() {
+            let mut calls = Vec::new();
+            let result = sync_home_directory_devices(&[7, 8], |index, full| {
+                calls.push((index, full));
+                if calls.len() == failure + 1 { Err(std::io::Error::from(ErrorKind::PermissionDenied)) }
+                else { Ok(()) }
+            });
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::PermissionDenied);
+            assert_eq!(calls, expected[..=failure]);
+        }
+    }
+
+    #[test]
+    fn home_publication_after_barrier_readback_failures_preserve_drift() {
+        struct Fixture(PathBuf);
+        impl Drop for Fixture { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+        for mode in ["corrupt", "drift", "extra", "missing"] {
+            let fixture = Fixture(std::env::temp_dir().join(format!("cabinet-home-readback-{}", uuid::Uuid::new_v4())));
+            let store = LocalWorkspaceHomeProjectionStore::new(fixture.0.clone());
+            let workspace = WorkspaceId::new("workspace").unwrap();
+            let path = store.projection_path(&workspace);
+            let encoded = encode_projection(&WorkspaceHomeProjection::empty(WorkspaceHomeBackupStatus::NeverCreated, WorkspaceHomeHealthStatus::Healthy));
+            let changed = match mode {
+                "corrupt" => b"{broken".to_vec(),
+                "drift" => encode_projection(&WorkspaceHomeProjection::empty(WorkspaceHomeBackupStatus::Fresh, WorkspaceHomeHealthStatus::Healthy)).into_bytes(),
+                "extra" => format!("{encoded}\n").into_bytes(),
+                "missing" => Vec::new(),
+                _ => unreachable!(),
+            };
+            let result = store.write_projection_after_barrier(&path, &encoded, || {
+                if mode == "missing" { fs::remove_file(&path).unwrap(); }
+                else { fs::write(&path, &changed).unwrap(); }
+            });
+            if mode == "missing" {
+                assert_eq!(result, Err(WorkspaceHomeProjectionError::StorageUnavailable));
+                assert!(!path.exists());
+            } else {
+                assert_eq!(result, Err(WorkspaceHomeProjectionError::CorruptedProjection));
+                assert_eq!(fs::read(path).unwrap(), changed, "no rollback or cleanup of replacement bytes");
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn home_publication_readback_redirect_preserves_foreign_bytes() {
+        struct Fixture(PathBuf);
+        impl Drop for Fixture { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+        let fixture = Fixture(std::env::temp_dir().join(format!("cabinet-home-readback-redirect-{}", uuid::Uuid::new_v4())));
+        fs::create_dir_all(&fixture.0).unwrap();
+        let store = LocalWorkspaceHomeProjectionStore::new(fixture.0.join("app"));
+        let path = store.projection_path(&WorkspaceId::new("workspace").unwrap());
+        let foreign = fixture.0.join("foreign");
+        fs::write(&foreign, b"foreign sentinel").unwrap();
+        let encoded = encode_projection(&WorkspaceHomeProjection::empty(WorkspaceHomeBackupStatus::NeverCreated, WorkspaceHomeHealthStatus::Healthy));
+        let result = store.write_projection_after_barrier(&path, &encoded, || {
+            fs::remove_file(&path).unwrap();
+            std::os::unix::fs::symlink(&foreign, &path).unwrap();
+        });
+        assert_eq!(result, Err(WorkspaceHomeProjectionError::InvalidProjectionText));
+        assert!(fs::symlink_metadata(path).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read(foreign).unwrap(), b"foreign sentinel");
+    }
+
+    #[test]
+    fn home_namespace_guard_and_query_latency_are_measured_separately() {
+        struct Fixture(PathBuf);
+        impl Drop for Fixture {
+            fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+        }
+        let fixture = Fixture(std::env::temp_dir().join(format!("cabinet-home-latency-{}", uuid::Uuid::new_v4())));
+        let store = LocalWorkspaceHomeProjectionStore::new(fixture.0.clone());
+        let workspace = WorkspaceId::new("workspace").unwrap();
+        let projection = WorkspaceHomeProjection::empty(WorkspaceHomeBackupStatus::NeverCreated, WorkspaceHomeHealthStatus::Healthy);
+        store.replace_projection(&workspace, &projection).unwrap();
+        let path = store.projection_path(&workspace);
+        let limits = WorkspaceHomeProjectionLimits::new(100,100,100,100,100).unwrap();
+        let mut guard = Vec::with_capacity(200);
+        let mut query = Vec::with_capacity(200);
+        for iteration in 0..220 {
+            let started = Instant::now();
+            assert_eq!(store.validate_projection_path(&path), Ok(true));
+            let guard_ns = started.elapsed().as_nanos();
+            let started = Instant::now();
+            assert_eq!(store.load_workspace_home(&workspace, limits), Ok(projection.clone()));
+            let query_ns = started.elapsed().as_nanos();
+            if iteration >= 20 { guard.push(guard_ns); query.push(query_ns); }
+        }
+        guard.sort_unstable(); query.sort_unstable();
+        // Diagnostic Development Log only; no product data or acceptance exemption.
+        eprintln!("home.namespace.guard_p95_us={} query_p95_us={} guard_max_us={} query_max_us={} warmup=20 samples=200 build=debug",
+            guard[189] / 1000, query[189] / 1000, guard[199] / 1000, query[199] / 1000);
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct LocalWorkspaceHomeProjectionStore {
@@ -32,15 +288,115 @@ impl LocalWorkspaceHomeProjectionStore {
         projection: &WorkspaceHomeProjection,
     ) -> Result<(), WorkspaceHomeProjectionError> {
         let path = self.projection_path(workspace_id);
-        write_text_atomically(&path, encode_projection(projection))
-            .map(|_| ())
-            .map_err(|_| WorkspaceHomeProjectionError::StorageUnavailable)
+        self.write_projection_after_barrier(&path, &encode_projection(projection), || {})
+    }
+
+    fn write_projection_after_barrier(&self, path: &Path, encoded: &str,
+        after_barrier: impl FnOnce()) -> Result<(), WorkspaceHomeProjectionError> {
+        self.validate_projection_path(&path)?;
+        if encoded.len() as u64 > MAX_HOME_CACHE_BYTES {
+            return Err(WorkspaceHomeProjectionError::CacheLimitExceeded);
+        }
+        write_text_atomically(path, encoded)
+            .map_err(|_| WorkspaceHomeProjectionError::StorageUnavailable)?;
+        let mut directory = path.parent().ok_or(WorkspaceHomeProjectionError::InvalidProjectionText)?;
+        #[cfg(target_os = "macos")]
+        let mut chain = Vec::new();
+        loop {
+            crate::local_reference_snapshot_io::validate_directories(&self.root, directory)
+                .map_err(|error| {
+                    if error == cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError::StorageUnavailable {
+                        WorkspaceHomeProjectionError::StorageUnavailable
+                    } else { WorkspaceHomeProjectionError::InvalidProjectionText }
+                })?;
+            let file = fs::File::open(directory)
+                .map_err(|_| WorkspaceHomeProjectionError::StorageUnavailable)?;
+            #[cfg(target_os = "macos")]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let device = file.metadata().map_err(|_| WorkspaceHomeProjectionError::StorageUnavailable)?.dev();
+                chain.push((file, device));
+            }
+            #[cfg(not(target_os = "macos"))]
+            file.sync_all().map_err(|_| WorkspaceHomeProjectionError::StorageUnavailable)?;
+            if directory == self.root { break; }
+            directory = directory.parent().ok_or(WorkspaceHomeProjectionError::InvalidProjectionText)?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let devices: Vec<_> = chain.iter().map(|(_, device)| *device).collect();
+            sync_home_directory_devices(&devices, |index, full| {
+                let file = &chain[index].0;
+                if full { file.sync_all() } else { sync_home_directory_metadata(file) }
+            }).map_err(|_| WorkspaceHomeProjectionError::StorageUnavailable)?;
+        }
+        after_barrier();
+        self.validate_projection_path(path)?;
+        use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError as Error;
+        let actual = crate::local_reference_snapshot_io::read_bounded_text(path, encoded.len() as u64, Error::ProjectionNotReady)
+            .map_err(|error| match error {
+                Error::ProjectionNotReady | Error::StorageUnavailable => WorkspaceHomeProjectionError::StorageUnavailable,
+                _ => WorkspaceHomeProjectionError::CorruptedProjection,
+            })?;
+        if actual != encoded { return Err(WorkspaceHomeProjectionError::CorruptedProjection); }
+        Ok(())
+    }
+
+    fn validate_projection_path(&self, path: &Path) -> Result<bool, WorkspaceHomeProjectionError> {
+        if self.root.as_os_str().is_empty() {
+            return Err(WorkspaceHomeProjectionError::StorageUnavailable);
+        }
+        let parent = path.parent().ok_or(WorkspaceHomeProjectionError::InvalidProjectionText)?;
+        crate::local_reference_snapshot_io::validate_directories(&self.root, parent)
+            .map_err(|error| {
+                if error == cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError::StorageUnavailable {
+                    WorkspaceHomeProjectionError::StorageUnavailable
+                } else {
+                    // The shared validator already checked root on the normal
+                    // path. Inspect it again only to classify a rejected plain
+                    // file root without following a redirect.
+                    match fs::symlink_metadata(&self.root) {
+                        Ok(metadata) if !metadata.is_dir() && !metadata.file_type().is_symlink() => WorkspaceHomeProjectionError::StorageUnavailable,
+                        _ => WorkspaceHomeProjectionError::InvalidProjectionText,
+                    }
+                }
+            })?;
+        match fs::symlink_metadata(path) {
+            Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => Ok(true),
+            Ok(_) => Err(WorkspaceHomeProjectionError::InvalidProjectionText),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
+            Err(_) => Err(WorkspaceHomeProjectionError::StorageUnavailable),
+        }
     }
 
     fn projection_path(&self, workspace_id: &WorkspaceId) -> PathBuf {
         self.root
             .join("home-projections")
             .join(format!("{}.snapshot", hex_encode(workspace_id.as_str())))
+    }
+
+    fn load_projection(
+        &self,
+        workspace_id: &WorkspaceId,
+    ) -> Result<WorkspaceHomeProjection, WorkspaceHomeProjectionError> {
+        let path = self.projection_path(workspace_id);
+        self.validate_projection_path(&path)?;
+        use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError as Error;
+        let text = match crate::local_reference_snapshot_io::read_bounded_text(
+            &path, MAX_HOME_CACHE_BYTES, Error::ProjectionNotReady,
+        ) {
+            Ok(text) => text,
+            Err(Error::ProjectionNotReady) => {
+                return Ok(WorkspaceHomeProjection::empty(
+                    WorkspaceHomeBackupStatus::NeverCreated,
+                    WorkspaceHomeHealthStatus::Healthy,
+                ));
+            }
+            Err(Error::LimitExceeded) => return Err(WorkspaceHomeProjectionError::CacheLimitExceeded),
+            Err(Error::StorageUnavailable) => return Err(WorkspaceHomeProjectionError::StorageUnavailable),
+            Err(_) => return Err(WorkspaceHomeProjectionError::CorruptedProjection),
+        };
+        decode_projection(&text)
     }
 }
 
@@ -50,19 +406,7 @@ impl WorkspaceHomeProjectionPort for LocalWorkspaceHomeProjectionStore {
         workspace_id: &WorkspaceId,
         limits: WorkspaceHomeProjectionLimits,
     ) -> Result<WorkspaceHomeProjection, WorkspaceHomeProjectionError> {
-        let path = self.projection_path(workspace_id);
-        let text = match fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(error) if error.kind() == ErrorKind::NotFound => {
-                return Ok(WorkspaceHomeProjection::empty(
-                    WorkspaceHomeBackupStatus::NeverCreated,
-                    WorkspaceHomeHealthStatus::Healthy,
-                ));
-            }
-            Err(_) => return Err(WorkspaceHomeProjectionError::StorageUnavailable),
-        };
-        let projection = decode_projection(&text)?;
-        Ok(apply_limits(projection, limits))
+        self.load_projection(workspace_id).map(|projection| apply_limits(projection, limits))
     }
 }
 
@@ -76,8 +420,9 @@ impl WorkspaceHomeDocumentMutationPort for LocalWorkspaceHomeProjectionStore {
         if capacity == 0 || capacity > 100 {
             return Err(WorkspaceHomeProjectionError::InvalidLimit);
         }
-        let full_limits = WorkspaceHomeProjectionLimits::new(100, 100, 100, 100, 100)?;
-        let current = self.load_workspace_home(workspace_id, full_limits)?;
+        // Query limits are presentation bounds, not storage authority. Preserve
+        // every valid stored item before applying this mutation's own policy.
+        let current = self.load_projection(workspace_id)?;
         let updated = apply_document_mutation(current, mutation, capacity)?;
         self.replace_projection(workspace_id, &updated)
     }

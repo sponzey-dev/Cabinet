@@ -31,6 +31,47 @@ function readySnapshot(): DesktopCanvasSurfaceSnapshot {
   return applyDesktopCanvasResult(loading, loading.generation, readyCanvas(1));
 }
 
+test("Canvas queue wakes a ready draft added while a synchronous rejected drain is settling", async () => {
+  let snapshot = { ...readySnapshot(), state: "Loading" } as DesktopCanvasSurfaceSnapshot;
+  let calls = 0;
+  const queue = createDesktopCanvasMutationQueue({
+    client: { async execute(request) {
+      if (!("operationId" in request)) throw new Error("mutation expected");
+      calls++;
+      return { ...readyCanvas(request.expectedRevision + 1), operationId: request.operationId };
+    } },
+    operationIdSource: () => "ready-operation", readSnapshot: () => snapshot,
+    commitSnapshot: next => { snapshot = next; }, capacity: 4,
+  });
+  queue.enqueue({ kind: "auto_arrange" });
+  snapshot = readySnapshot();
+  assert.equal(queue.enqueue({ kind: "auto_arrange" }), "accepted");
+  await queue.whenIdle();
+  assert.equal(calls, 1);
+  assert.equal(queue.pendingCount(), 0);
+  assert.equal(queue.state(), "Idle");
+  assert.equal(snapshot.canvas?.revision, 2);
+});
+
+test("Canvas queue disposal cancels a ready draft awaiting idle wake-up", async () => {
+  let snapshot = { ...readySnapshot(), state: "Loading" } as DesktopCanvasSurfaceSnapshot;
+  let calls = 0;
+  const queue = createDesktopCanvasMutationQueue({
+    client: { async execute() { calls++; return readyCanvas(2); } },
+    operationIdSource: () => "cancelled-operation", readSnapshot: () => snapshot,
+    commitSnapshot: next => { snapshot = next; }, capacity: 4,
+  });
+  queue.enqueue({ kind: "auto_arrange" });
+  snapshot = readySnapshot();
+  assert.equal(queue.enqueue({ kind: "auto_arrange" }), "accepted");
+  queue.dispose();
+  await queue.whenIdle();
+  assert.equal(calls, 0);
+  assert.equal(queue.pendingCount(), 0);
+  assert.equal(queue.state(), "Disposed");
+  assert.equal(snapshot.canvas?.revision, 1);
+});
+
 test("Canvas mutation queue serializes drafts against each durable acknowledgement", async () => {
   let snapshot = readySnapshot();
   const requests: DesktopCanvasMutationRequest[] = [];

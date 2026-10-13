@@ -33,7 +33,42 @@ export function ReactMilkdownDocumentSurface({
     },
     adapter.lastExportStatus === "Failed" ? renderExportFailure(e, adapter) : null,
     e(MilkdownRuntimeHost, { adapter, body, revision, presentationKey }),
+    adapter.cabinetSyntaxPresentation.fallbacks.map((fallback, index) => e(
+      "div",
+      {
+        key: `${fallback.reason}-${fallback.sourceRange.start}-${index}`,
+        className: "milkdown-source-fallback",
+        "data-cabinet-fallback-reason": fallback.reason,
+      },
+      e("span", null, sourceFallbackLabel(fallback.reason)),
+      e(
+        "button",
+        {
+          type: "button",
+          className: "text-action",
+          "data-action": "edit-unsupported-markdown-source",
+          "aria-label": "원문에서 편집",
+          onClick: () => adapter.handleCabinetSyntaxAction({ action: "OpenSourceEditor", fallback }),
+        },
+        "원문에서 편집",
+      ),
+    )),
   );
+}
+
+function sourceFallbackLabel(reason: string): string {
+  switch (reason) {
+    case "callout":
+      return "지원되지 않는 콜아웃";
+    case "blockquote":
+      return "Markdown 인용 블록";
+    case "code_block":
+      return "Markdown 코드 블록";
+    case "raw_html":
+      return "지원되지 않는 HTML 블록";
+    default:
+      return "지원되지 않는 Markdown 블록";
+  }
 }
 
 function renderExportFailure(

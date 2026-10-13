@@ -270,7 +270,7 @@ export function createAttachmentOperationListElement(
         && Boolean(callbacks.onCancel);
       const StatusIcon = operation.stage === "Completed"
         ? CircleCheck
-        : operation.stage === "Failed" || operation.stage === "Conflict" || operation.stage === "RecoveryRequired"
+        : operation.stage === "Failed" || operation.stage === "Conflict" || operation.stage === "RecoveryRequired" || operation.stage === "CleanupRequired"
           ? CircleAlert
           : LoaderCircle;
       return e(

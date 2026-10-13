@@ -1,4 +1,5 @@
 import {
+  createWysiwygMarkdownPresentationModel,
   findAssetReferenceDecorations,
   findWikilinkDecorations,
   type EditorSourceRange,
@@ -6,7 +7,7 @@ import {
 
 export type MilkdownCabinetReferenceState = "Resolved" | "Missing" | "Failed";
 export type MilkdownCabinetTokenKind = "wikilink" | "asset_reference";
-export type MilkdownCabinetFallbackReason = "callout" | "raw_html" | "uncertain_source";
+export type MilkdownCabinetFallbackReason = "callout" | "blockquote" | "code_block" | "raw_html" | "uncertain_source";
 
 export interface MilkdownCabinetReferenceResolution {
   readonly state: MilkdownCabinetReferenceState;
@@ -195,40 +196,33 @@ function createAssetReferenceTokens(
 }
 
 function findSourceEditFallbacks(source: string): readonly MilkdownCabinetSyntaxFallback[] {
-  return [
-    ...findCalloutFallbacks(source),
-    ...findRawHtmlFallbacks(source),
-  ].sort((left, right) => left.sourceRange.start - right.sourceRange.start);
+  return createWysiwygMarkdownPresentationModel({ source }).blocks.flatMap((block) => {
+    if (block.blockType === "code_block") {
+      return [createSourceEditFallback("code_block", block.sourceRange, "코드 블록")];
+    }
+    if (block.blockType === "blockquote") {
+      const reason = block.calloutKind ? "callout" : "blockquote";
+      return [createSourceEditFallback(reason, block.sourceRange, reason === "callout" ? "콜아웃" : "인용 블록")];
+    }
+    if (block.blockType === "fallback") {
+      const reason = block.fallbackReason === "raw_html" ? "raw_html" : "uncertain_source";
+      return [createSourceEditFallback(reason, block.sourceRange, reason === "raw_html" ? "HTML 블록" : "원문 블록")];
+    }
+    return [];
+  });
 }
 
-function findCalloutFallbacks(source: string): readonly MilkdownCabinetSyntaxFallback[] {
-  const fallbacks: MilkdownCabinetSyntaxFallback[] = [];
-  const pattern = /^>\s*\[![^\]\n]+\][^\n]*/gmu;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(source)) !== null) {
-    fallbacks.push({
-      reason: "callout",
-      sourceRange: { start: match.index, end: match.index + match[0].length },
-      action: "OpenSourceEditor",
-      userFacingMarkup: createFallbackMarkup("콜아웃"),
-    });
-  }
-  return fallbacks;
-}
-
-function findRawHtmlFallbacks(source: string): readonly MilkdownCabinetSyntaxFallback[] {
-  const fallbacks: MilkdownCabinetSyntaxFallback[] = [];
-  const pattern = /<[a-z][\s\S]*?>/giu;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(source)) !== null) {
-    fallbacks.push({
-      reason: "raw_html",
-      sourceRange: { start: match.index, end: match.index + match[0].length },
-      action: "OpenSourceEditor",
-      userFacingMarkup: createFallbackMarkup("원문 블록"),
-    });
-  }
-  return fallbacks;
+function createSourceEditFallback(
+  reason: MilkdownCabinetFallbackReason,
+  sourceRange: EditorSourceRange,
+  label: string,
+): MilkdownCabinetSyntaxFallback {
+  return {
+    reason,
+    sourceRange,
+    action: "OpenSourceEditor",
+    userFacingMarkup: createFallbackMarkup(label),
+  };
 }
 
 function createSafeChipMarkup(

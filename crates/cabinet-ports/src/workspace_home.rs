@@ -378,6 +378,7 @@ pub trait WorkspaceHomeDocumentMutationPort {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceHomeProjectionError {
     InvalidLimit,
+    CacheLimitExceeded,
     InvalidProjectionText,
     StorageUnavailable,
     CorruptedProjection,
@@ -387,6 +388,7 @@ impl WorkspaceHomeProjectionError {
     pub const fn code(self) -> &'static str {
         match self {
             Self::InvalidLimit => "workspace_home_projection.invalid_limit",
+            Self::CacheLimitExceeded => "workspace_home_projection.cache_limit_exceeded",
             Self::InvalidProjectionText => "workspace_home_projection.invalid_text",
             Self::StorageUnavailable => "workspace_home_projection.storage_unavailable",
             Self::CorruptedProjection => "workspace_home_projection.corrupted",

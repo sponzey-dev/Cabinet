@@ -4,6 +4,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cabinet_adapters::durable_local_graph_projection::DurableLocalGraphProjectionStore;
 use cabinet_desktop_shell::{
+    DesktopDocumentAuthoringRequestDto, DesktopDocumentAuthoringRuntime,
+    DesktopKnowledgeGraphCommandResponse,
     DesktopKnowledgeGraphRuntime, DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto,
 };
 use cabinet_domain::document::DocumentId;
@@ -22,13 +24,13 @@ fn bounded_durable_graph_query_p95_is_below_300ms() {
     seed(&temp.path);
     let runtime = DesktopKnowledgeGraphRuntime::new(temp.path.clone());
     for _ in 0..5 {
-        assert!(runtime.execute(request()).ok);
+        assert_populated_graph(runtime.execute(request()));
     }
     let mut samples = (0..SAMPLE_COUNT)
         .map(|_| {
             let started = Instant::now();
             let response = runtime.execute(request());
-            assert!(response.ok);
+            assert_populated_graph(response);
             started.elapsed()
         })
         .collect::<Vec<_>>();
@@ -44,6 +46,34 @@ fn bounded_durable_graph_query_p95_is_below_300ms() {
         "graph p95 {:?} exceeded 300ms",
         p95
     );
+    fs::remove_dir_all(&temp.path).expect("cleanup owned graph fixture");
+    assert!(!temp.path.exists());
+}
+
+fn assert_populated_graph(response: DesktopKnowledgeGraphCommandResponse) {
+    assert!(response.ok, "graph query failed");
+    let data = response.data.expect("populated graph data");
+    assert_eq!(data.center_document_id, "doc-0");
+    assert_eq!(data.freshness_revision, "doc-0-v1");
+    assert_eq!(data.nodes.len(), NODE_COUNT);
+    assert_eq!(data.edges.len(), NODE_COUNT - 1);
+    let mut node_ids = std::collections::HashSet::new();
+    for node in &data.nodes {
+        assert!(node_ids.insert(node.id.clone()), "duplicate node");
+        let index: usize = node.id.strip_prefix("doc-").expect("document id").parse().unwrap();
+        assert!(index < NODE_COUNT);
+        assert_eq!(node.kind, "document");
+        assert_eq!(node.label, format!("Graph document {index}"));
+        assert_eq!(node.availability, "available");
+        assert!(node.can_navigate);
+    }
+    let mut targets = std::collections::HashSet::new();
+    for edge in &data.edges {
+        assert_eq!(edge.source_id, "doc-0");
+        assert_ne!(edge.target_id, "doc-0");
+        assert!(node_ids.contains(&edge.target_id));
+        assert!(targets.insert(edge.target_id.clone()), "duplicate relation");
+    }
 }
 
 fn request() -> DesktopLocalCommandRequestDto {
@@ -62,6 +92,22 @@ fn request() -> DesktopLocalCommandRequestDto {
     }
 }
 fn seed(root: &PathBuf) {
+    let writer = DesktopDocumentAuthoringRuntime::new(root.clone(), 4096).unwrap();
+    for index in 0..NODE_COUNT {
+        let id = format!("doc-{index}");
+        let response = writer.execute(DesktopDocumentAuthoringRequestDto::Create {
+            workspace_id: "workspace-1".into(),
+            document_id: id.clone(),
+            path: format!("notes/{id}.md"),
+            body: format!("# Graph document {index}\nSynthetic current document\n"),
+            version_id: format!("{id}-v1"),
+            snapshot_ref: format!("{id}-s1"),
+            author: "local-user".into(),
+            summary: "Created".into(),
+        });
+        assert!(response.ok, "current document fixture publication failed");
+    }
+    drop(writer);
     let workspace = WorkspaceId::new("workspace-1").unwrap();
     let center_id = DocumentId::new("doc-0").unwrap();
     let nodes = (0..NODE_COUNT)
@@ -84,7 +130,7 @@ fn seed(root: &PathBuf) {
     DurableLocalGraphProjectionStore::new(root.clone())
         .replace_projection(
             &workspace,
-            GraphProjectionRecord::new_with_revision(graph, "version-perf").unwrap(),
+            GraphProjectionRecord::new_with_revision(graph, "doc-0-v1").unwrap(),
         )
         .unwrap();
 }

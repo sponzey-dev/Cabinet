@@ -1,3 +1,8 @@
+//! Workspace-consistent backup snapshots own or borrow exact same-root mutation
+//! authority through source discovery, copy, publication and manifest/payload readback.
+//! Related deletion reservations and redirected source/package parents fail closed.
+//! Existing package schema and restore-facing query contracts remain unchanged.
+
 use std::fs::{self, File};
 use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -15,8 +20,14 @@ use cabinet_ports::backup_package::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
 use crate::local_create_document_revision_runtime::{
     LOCAL_DOCUMENT_POINTER_ROOT, LOCAL_DOCUMENT_VERSION_ROOT,
+};
+use crate::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+use cabinet_usecases::workspace_asset_mutation_guard::{
+    AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationGuard,
+    WorkspaceAssetMutationGuardError, WorkspaceAssetMutationScope,
 };
 
 const MANIFEST_SCHEMA: u16 = 2;
@@ -66,6 +77,29 @@ pub struct LocalBackupPackageStore {
 }
 
 impl LocalBackupPackageStore {
+    /// Borrows exact same-root workspace admission through snapshot and readback.
+    /// The caller retains this view while its usecase writes operation status.
+    pub fn with_snapshot_admission<'a, 'claim>(
+        &'a mut self,
+        guard: &'a WorkspaceAssetMutationGuard<'claim>,
+        origin: &'a LocalWorkspaceMutationClaim,
+    ) -> Result<AdmittedLocalBackupPackageStore<'a, 'claim>, BackupPackageStoreError> {
+        if self.app_data_root.as_os_str().is_empty()
+            || !guard.was_acquired_from(origin)
+            || !LocalWorkspaceMutationClaim::new(self.app_data_root.clone())
+                .shares_authority_with(origin)
+        {
+            return Err(BackupPackageStoreError::Conflict);
+        }
+        guard
+            .authorize_scope(
+                WorkspaceAssetMutationScope::WorkspaceSnapshot,
+                &DurableAssetOriginalDeletionOperationRepository::new(self.app_data_root.clone()),
+            )
+            .map_err(map_snapshot_admission)?;
+        Ok(AdmittedLocalBackupPackageStore { store: self, guard })
+    }
+
     pub fn new(app_data_root: PathBuf, policy: LocalBackupPackagePolicy) -> Self {
         Self {
             app_data_root,
@@ -205,12 +239,29 @@ impl LocalBackupPackageStore {
     }
 }
 
-impl BackupPackageStore for LocalBackupPackageStore {
-    fn build_package(
+impl LocalBackupPackageStore {
+    fn build_admitted_snapshot(
         &mut self,
         workspace_id: &WorkspaceId,
         package_id: &BackupJobId,
     ) -> Result<BackupPackageManifest, BackupPackageStoreError> {
+        // Reject redirected source/destination parents before creating any staging.
+        for source in BackupDataClass::ALL
+            .into_iter()
+            .filter_map(|class| self.source_root(workspace_id, class))
+            .chain([
+                self.app_data_root
+                    .join(LOCAL_DOCUMENT_POINTER_ROOT)
+                    .join(hex(workspace_id.as_str())),
+                self.packages_root(workspace_id),
+            ])
+        {
+            crate::local_reference_snapshot_io::validate_directories(&self.app_data_root, &source)
+                .map_err(|error| match error {
+                    cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError::StorageUnavailable => BackupPackageStoreError::StorageUnavailable,
+                    _ => BackupPackageStoreError::CorruptedPackage,
+                })?;
+        }
         let final_root = self.package_root(workspace_id, package_id);
         let staging = self.staging_root(workspace_id, package_id);
         if final_root.exists() || staging.exists() {
@@ -234,7 +285,108 @@ impl BackupPackageStore for LocalBackupPackageStore {
                 .parent()
                 .ok_or(BackupPackageStoreError::StorageUnavailable)?,
         )?;
+        if self.inspect_manifest(workspace_id, package_id)? != manifest
+            || !self
+                .validate_package(workspace_id, package_id, &manifest)?
+                .is_valid()
+        {
+            return Err(BackupPackageStoreError::CorruptedPackage);
+        }
         Ok(manifest)
+    }
+}
+
+/// Narrow adapter view: one existing store and its retained exact workspace lease.
+/// It cannot be constructed without same-root issuing authority and never reacquires it.
+pub struct AdmittedLocalBackupPackageStore<'a, 'claim> {
+    store: &'a mut LocalBackupPackageStore,
+    guard: &'a WorkspaceAssetMutationGuard<'claim>,
+}
+
+impl AdmittedLocalBackupPackageStore<'_, '_> {
+    fn check_workspace(&self, workspace: &WorkspaceId) -> Result<(), BackupPackageStoreError> {
+        if self.guard.workspace_id() != workspace {
+            return Err(BackupPackageStoreError::Conflict);
+        }
+        Ok(())
+    }
+}
+
+impl BackupPackageStore for AdmittedLocalBackupPackageStore<'_, '_> {
+    fn build_package(
+        &mut self,
+        workspace: &WorkspaceId,
+        package: &BackupJobId,
+    ) -> Result<BackupPackageManifest, BackupPackageStoreError> {
+        self.check_workspace(workspace)?;
+        self.store.build_admitted_snapshot(workspace, package)
+    }
+    fn inspect_manifest(
+        &mut self,
+        workspace: &WorkspaceId,
+        package: &BackupJobId,
+    ) -> Result<BackupPackageManifest, BackupPackageStoreError> {
+        self.check_workspace(workspace)?;
+        self.store.inspect_manifest(workspace, package)
+    }
+    fn discard_package(
+        &mut self,
+        workspace: &WorkspaceId,
+        package: &BackupJobId,
+    ) -> Result<(), BackupPackageStoreError> {
+        self.check_workspace(workspace)?;
+        self.store.discard_package(workspace, package)
+    }
+    fn validate_package(
+        &mut self,
+        workspace: &WorkspaceId,
+        package: &BackupJobId,
+        manifest: &BackupPackageManifest,
+    ) -> Result<BackupPackageValidation, BackupPackageStoreError> {
+        self.check_workspace(workspace)?;
+        self.store.validate_package(workspace, package, manifest)
+    }
+}
+
+fn map_snapshot_admission(error: WorkspaceAssetMutationGuardError) -> BackupPackageStoreError {
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepositoryError;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimError;
+    match error {
+        WorkspaceAssetMutationGuardError::Claim(WorkspaceMutationClaimError::Conflict)
+        | WorkspaceAssetMutationGuardError::AssetReserved
+        | WorkspaceAssetMutationGuardError::ReservationRead(
+            AssetOriginalDeletionOperationRepositoryError::Conflict
+            | AssetOriginalDeletionOperationRepositoryError::AssetReserved,
+        ) => BackupPackageStoreError::Conflict,
+        WorkspaceAssetMutationGuardError::Claim(
+            WorkspaceMutationClaimError::StorageUnavailable,
+        )
+        | WorkspaceAssetMutationGuardError::ReservationRead(
+            AssetOriginalDeletionOperationRepositoryError::StorageUnavailable,
+        ) => BackupPackageStoreError::StorageUnavailable,
+        _ => BackupPackageStoreError::CorruptedPackage,
+    }
+}
+
+impl BackupPackageStore for LocalBackupPackageStore {
+    fn build_package(
+        &mut self,
+        workspace: &WorkspaceId,
+        package: &BackupJobId,
+    ) -> Result<BackupPackageManifest, BackupPackageStoreError> {
+        let claims = LocalWorkspaceMutationClaim::new(self.app_data_root.clone());
+        let reservations =
+            DurableAssetOriginalDeletionOperationRepository::new(self.app_data_root.clone());
+        let guard = AcquireWorkspaceAssetMutationGuardUsecase::new()
+            .execute(
+                workspace,
+                WorkspaceAssetMutationScope::WorkspaceSnapshot,
+                &claims,
+                &reservations,
+            )
+            .map_err(map_snapshot_admission)?;
+        self.with_snapshot_admission(&guard, &claims)?
+            .build_package(workspace, package)
     }
 
     fn inspect_manifest(
@@ -463,8 +615,61 @@ fn copy_tree(
     Ok(())
 }
 
+/// Fingerprints already bounded/preflighted restore slots, distinguishing absence and kind.
+pub(crate) fn fingerprint_restore_slot(root: &Path) -> Result<String, BackupPackageStoreError> {
+    let metadata = match fs::symlink_metadata(root) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok("missing".into()),
+        Err(_) => return Err(BackupPackageStoreError::StorageUnavailable),
+    };
+    if metadata.file_type().is_symlink() {
+        return Err(BackupPackageStoreError::CorruptedPackage);
+    }
+    if metadata.is_dir() {
+        return Ok(format!("d:{}", digest_tree(root)?.checksum));
+    }
+    if !metadata.is_file() {
+        return Err(BackupPackageStoreError::CorruptedPackage);
+    }
+    let mut reader =
+        BufReader::new(File::open(root).map_err(|_| BackupPackageStoreError::StorageUnavailable)?);
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|_| BackupPackageStoreError::StorageUnavailable)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("f:{:x}", hasher.finalize()))
+}
+
 fn digest_tree(root: &Path) -> Result<TreeDigest, BackupPackageStoreError> {
-    let files = list_regular_files(root)?;
+    digest_tree_excluding(root, None)
+}
+
+/// Pointer payload is moved to its separate canonical slot before current documents.
+pub(crate) fn fingerprint_staged_current_documents(
+    root: &Path,
+) -> Result<String, BackupPackageStoreError> {
+    Ok(format!(
+        "d:{}",
+        digest_tree_excluding(root, Some(Path::new(CURRENT_VERSION_POINTERS_PAYLOAD_DIR)))?
+            .checksum
+    ))
+}
+
+fn digest_tree_excluding(
+    root: &Path,
+    excluded: Option<&Path>,
+) -> Result<TreeDigest, BackupPackageStoreError> {
+    let files = list_regular_files(root)?
+        .into_iter()
+        .filter(|(relative, _, _)| excluded.is_none_or(|excluded| !relative.starts_with(excluded)))
+        .collect::<Vec<_>>();
     let mut hasher = Sha256::new();
     let mut byte_count = 0_u64;
     for (relative, path, length) in &files {
@@ -568,7 +773,7 @@ fn encode_document_segment(value: &str) -> String {
     encoded
 }
 
-fn validate_payload_class_names(
+pub(crate) fn validate_payload_class_names(
     payload: &Path,
     schema_version: u16,
 ) -> Result<(), BackupPackageStoreError> {
@@ -608,6 +813,14 @@ pub(crate) fn validate_payload_against_manifest(
     manifest: &BackupPackageManifest,
 ) -> Result<BackupPackageValidation, BackupPackageStoreError> {
     validate_payload_class_names(payload, manifest.schema_version())?;
+    validate_payload_entries_against_manifest(payload, manifest)
+}
+
+/// Prepared legacy restores add an empty Inbox directory, but retain original entry digests.
+pub(crate) fn validate_payload_entries_against_manifest(
+    payload: &Path,
+    manifest: &BackupPackageManifest,
+) -> Result<BackupPackageValidation, BackupPackageStoreError> {
     for entry in manifest.entries() {
         let digest = digest_tree(&payload.join(class_name(entry.data_class())))?;
         if digest.file_count != entry.record_count()

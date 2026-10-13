@@ -355,6 +355,20 @@ span.tree-document-item { cursor: default; }
 .formatting-toolbar { display: flex; min-width: 0; align-items: center; gap: 4px; overflow: hidden; }
 .formatting-command { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; border-radius: 6px; padding: 0; color: var(--ink); }
 .formatting-command:hover:not(:disabled) { color: var(--teal-dark); }
+.source-edit-action { flex: 0 0 auto; gap: 6px; border: 1px solid var(--border); padding: 0 10px; font-size: 11px; font-weight: 700; }
+.milkdown-source-fallback { display: flex; min-height: 40px; align-items: center; justify-content: space-between; gap: 12px; margin: 12px; border: 1px solid var(--border); border-radius: 6px; background: #f7f9f7; padding: 8px 12px; color: var(--muted); font-size: 12px; }
+.milkdown-source-fallback button { min-height: 32px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); padding: 5px 10px; color: var(--teal-dark); font: inherit; font-weight: 700; }
+.document-source-dialog-backdrop { position: fixed; z-index: 130; inset: 0; display: grid; place-items: center; background: rgb(16 28 38 / 38%); padding: 20px; }
+.document-source-dialog { display: grid; width: min(1080px, calc(100vw - 40px)); height: min(780px, calc(100vh - 40px)); min-height: 320px; grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); box-shadow: 0 20px 56px rgb(16 25 35 / 26%); }
+.document-source-dialog-heading { display: grid; gap: 4px; border-bottom: 1px solid var(--border); padding: 16px 20px 12px; }
+.document-source-dialog-heading h2, .document-source-dialog-heading p { margin: 0; }
+.document-source-dialog-heading h2 { font-size: 15px; }
+.document-source-dialog-heading p { color: var(--muted); font-size: 11px; }
+.document-source-code-editor { min-width: 0; min-height: 0; overflow: hidden; }
+.document-source-code-editor > .cm-editor { height: 100%; }
+.document-source-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--border); padding: 10px 16px; }
+.document-source-dialog-actions button { min-height: 36px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); padding: 7px 14px; font: inherit; font-size: 12px; }
+.document-source-dialog-actions .primary-action { border-color: var(--teal); background: var(--teal); color: #fff; font-weight: 700; }
 .editor-mode-control { display: flex; gap: 4px; }
 .editor-mode-control button[aria-pressed="true"] { border-color: #4b7b70; background: var(--teal-soft); color: #184c43; font-weight: 700; }
 .revision-status { color: var(--muted); font-size: 12px; }

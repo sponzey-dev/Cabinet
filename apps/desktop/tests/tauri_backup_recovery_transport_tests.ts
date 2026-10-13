@@ -64,6 +64,17 @@ test("backup transport maps all commands and returns immutable typed results", a
   assert.ok(Object.isFrozen(created.entries));
 });
 
+test("failed durable restore handoff is never returned as a completed transport result", async () => {
+  const transport = createTauriBackupRecoveryTransport(async () => ({
+    ok: false, state: "RecoveryRequired", operationId: "operation-1",
+    errorCode: "RESTORE_PROJECTION_CLEANUP_PERSIST_FAILED", retryable: true,
+  }));
+  await assert.rejects(() => transport.confirmRestore({
+    workspaceId: "workspace-1", packageId: "package-1", operationId: "operation-1", confirmed: true,
+  }), (error: unknown) => error instanceof DesktopBackupTransportError
+    && error.code === "RESTORE_PROJECTION_CLEANUP_PERSIST_FAILED" && error.retryable);
+});
+
 test("backup transport rejects native failure, malformed classes, and sensitive fields", async () => {
   const failure = createTauriBackupRecoveryTransport(async () => ({ ok: false, state: "Failed", errorCode: "BACKUP_PACKAGE_STORAGE_UNAVAILABLE", retryable: true }));
   const malformed = createTauriBackupRecoveryTransport(async () => ({ ok: true, state: "Ready", manifest: { ...manifest(), entries: manifest().entries.slice(0, 7) }, retryable: false }));

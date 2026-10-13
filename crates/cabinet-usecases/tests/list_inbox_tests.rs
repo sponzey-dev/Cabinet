@@ -14,6 +14,23 @@ use cabinet_ports::current_document_version::{
 use cabinet_usecases::list_inbox::{ListInboxInput, ListInboxUsecase};
 
 struct MetadataIndex(Vec<CaptureInboxMetadata>);
+
+#[test]
+fn inbox_cache_limit_error_is_not_collapsed_into_a_generic_index_failure() {
+    struct OversizedIndex;
+    impl CaptureInboxMetadataPageReader for OversizedIndex {
+        fn list_inbox_metadata(&self, _: &WorkspaceId, _: Option<&str>,
+            _: Option<cabinet_domain::capture_note::CaptureInboxStatus>, _: usize)
+            -> Result<CaptureInboxMetadataPage, CaptureInboxQueryError> {
+            Err(CaptureInboxQueryError::LimitExceeded)
+        }
+    }
+    let error = ListInboxUsecase::new().execute(
+        ListInboxInput::new("workspace-1", None, None, 1), &OversizedIndex, &CurrentDocuments(vec![]),
+    ).map(|_| ()).unwrap_err();
+    assert_eq!(format!("{error:?}"), "CacheLimitExceeded");
+}
+
 impl CaptureInboxMetadataPageReader for MetadataIndex {
     fn list_inbox_metadata(
         &self,

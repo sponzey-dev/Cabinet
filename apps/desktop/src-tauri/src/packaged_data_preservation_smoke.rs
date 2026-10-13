@@ -10,8 +10,9 @@ use cabinet_desktop_shell::{
     DesktopDocumentAttachmentMutationRequestDto, DesktopDocumentAttachmentMutationRuntime,
     DesktopDocumentAuthoringRequestDto, DesktopDocumentAuthoringRuntime,
     DesktopDocumentMutationRequestDto, DesktopDocumentMutationRuntime,
-    DesktopDocumentQueryRequestDto, DesktopDocumentQueryRuntime, DesktopLocalCommandPayloadDto,
-    DesktopLocalCommandRequestDto, DesktopProjectionRuntime, DesktopRestoreConfirmRequestDto,
+    DesktopDocumentQueryRequestDto, DesktopDocumentQueryRuntime, DesktopDocumentSearchRequestDto,
+    DesktopDocumentSearchRuntime, DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto,
+    DesktopProjectionRuntime, DesktopRestoreConfirmRequestDto,
     DesktopRevisionGuardedAssetImportRequestDto,
 };
 use cabinet_domain::document::{DocumentBodyPolicy, DocumentId};
@@ -24,7 +25,7 @@ const DOCUMENT_ONE: &str = "packaged-preservation-document-one";
 const DOCUMENT_TWO: &str = "packaged-preservation-document-two";
 const BODY_LIMIT: usize = 4 * 1024 * 1024;
 const ASSET_BYTES: &[u8] = b"%PDF-1.4\nsynthetic packaged shared asset\n";
-const FIXTURE_FINGERPRINT: &str = "shared-attachment-restore-backup-v1";
+const FIXTURE_FINGERPRINT: &str = "shared-attachment-delete-restore-backup-v2";
 const PROFILE_PREFIX: &str = "cabinet-package-preservation-";
 
 type SmokeResult<T = ()> = Result<T, &'static str>;
@@ -183,17 +184,164 @@ pub fn run_initial(profile: &Path) -> SmokeResult {
         return Err("WORKSPACE_RESTORE_FAILED");
     }
     drop(reopened_backup);
+
+    verify_preserved_state(&app_data)?;
+    delete_first_document_and_drain_projections(&app_data)?;
     drop(source);
 
-    println!("packaged_data_preservation=passed fixture_fingerprint={FIXTURE_FINGERPRINT}");
+    println!("packaged_data_preservation=passed fixture_fingerprint={FIXTURE_FINGERPRINT} delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true");
     Ok(())
 }
 
 pub fn verify_restart(profile: &Path) -> SmokeResult {
     validate_profile(profile)?;
     let app_data = profile.join("app-data");
-    verify_preserved_state(&app_data)?;
-    println!("packaged_data_preservation_restart=passed fixture_fingerprint={FIXTURE_FINGERPRINT}");
+    verify_deleted_state(&app_data)?;
+    println!("packaged_data_preservation_restart=passed fixture_fingerprint={FIXTURE_FINGERPRINT} delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true");
+    Ok(())
+}
+
+fn delete_first_document_and_drain_projections(app_data: &Path) -> SmokeResult {
+    let mutations = DesktopDocumentMutationRuntime::new(app_data.to_path_buf(), BODY_LIMIT)
+        .map_err(|_| "DOCUMENT_RUNTIME_UNAVAILABLE")?;
+    let deleted = mutations.execute(DesktopDocumentMutationRequestDto::Delete {
+        workspace_id: WORKSPACE.into(),
+        document_id: DOCUMENT_ONE.into(),
+        expected_current_version_id: current_version(app_data, DOCUMENT_ONE)?,
+    });
+    if !deleted.ok || deleted.data.as_ref().map(|data| data.kind.as_str()) != Some("deleted") {
+        return Err("DOCUMENT_DELETE_FAILED");
+    }
+    drop(mutations);
+
+    let projections = DesktopProjectionRuntime::new(app_data.to_path_buf(), BODY_LIMIT, 20, 3)
+        .map_err(|_| "PROJECTION_RUNTIME_UNAVAILABLE")?;
+    let mut processed = 0;
+    let mut drained = false;
+    for _ in 0..10 {
+        let result = projections.run_once();
+        if !result.ok || result.failed_count != 0 || result.retry_scheduled_count != 0 {
+            return Err("DELETE_PROJECTION_DRAIN_FAILED");
+        }
+        processed += result.ready_count;
+        if result.ready_count == 0 {
+            drained = true;
+            break;
+        }
+    }
+    if !drained || processed == 0 {
+        return Err("DELETE_PROJECTION_DRAIN_INCOMPLETE");
+    }
+    drop(projections);
+
+    verify_deleted_state(app_data)
+}
+
+fn verify_deleted_state(app_data: &Path) -> SmokeResult {
+    let query = DesktopDocumentQueryRuntime::new(app_data.to_path_buf(), BODY_LIMIT)
+        .map_err(|_| "DOCUMENT_QUERY_UNAVAILABLE")?;
+    let deleted_current = query.execute(DesktopDocumentQueryRequestDto::Current {
+        workspace_id: WORKSPACE.into(),
+        document_id: DOCUMENT_ONE.into(),
+    });
+    if deleted_current.ok
+        || deleted_current.error_code.as_deref() != Some("DOCUMENT_QUERY_NOT_FOUND")
+    {
+        return Err("DELETED_DOCUMENT_CURRENT_REAPPEARED");
+    }
+    let first_history = history(&query, DOCUMENT_ONE)?;
+    if first_history.len() != 4 {
+        return Err("DELETED_DOCUMENT_HISTORY_MISMATCH");
+    }
+
+    let second = current(&query, DOCUMENT_TWO)?;
+    if second.body.as_deref()
+        != Some("# Packaged second document\nKeeps the shared attachment.\n")
+        || second.current_version_token.is_none()
+        || history(&query, DOCUMENT_TWO)?.len() != 2
+    {
+        return Err("SURVIVING_DOCUMENT_MISMATCH");
+    }
+    let search = DesktopDocumentSearchRuntime::new(
+        app_data.to_path_buf(),
+        DocumentBodyPolicy::new(BODY_LIMIT).map_err(|_| "SEARCH_BODY_POLICY_INVALID")?,
+    )
+    .map_err(|_| "DOCUMENT_SEARCH_UNAVAILABLE")?;
+    let surviving_search = search.execute(DesktopDocumentSearchRequestDto {
+        workspace_id: WORKSPACE.into(),
+        text: "Keeps".into(),
+        limit: 20,
+    });
+    let deleted_search = search.execute(DesktopDocumentSearchRequestDto {
+        workspace_id: WORKSPACE.into(),
+        text: "First".into(),
+        limit: 20,
+    });
+    if !surviving_search.ok {
+        return Err("RESTARTED_SURVIVING_SEARCH_UNAVAILABLE");
+    }
+    if !surviving_search.data.is_some_and(|data| {
+        data.results
+            .iter()
+            .any(|result| result.document_id == DOCUMENT_TWO)
+    }) {
+        return Err("RESTARTED_SURVIVING_SEARCH_MISSING");
+    }
+    if !deleted_search.ok {
+        return Err("RESTARTED_DELETED_SEARCH_UNAVAILABLE");
+    }
+    if deleted_search.data.is_some_and(|data| {
+        data.results
+            .iter()
+            .any(|result| result.document_id == DOCUMENT_ONE)
+    }) {
+        return Err("DELETED_DOCUMENT_SEARCH_REAPPEARED");
+    }
+
+    let asset_runtime = DesktopDocumentAssetsRuntime::new(app_data.to_path_buf(), BODY_LIMIT)
+        .map_err(|_| "DOCUMENT_ASSETS_UNAVAILABLE")?;
+    let second_assets = document_assets(&asset_runtime, DOCUMENT_TWO)?;
+    if second_assets.len() != 1 {
+        return Err("SHARED_ASSET_ASSOCIATION_MISSING");
+    }
+    let asset_id = second_assets.first().ok_or("SHARED_ASSET_ASSOCIATION_MISSING")?;
+    let detail_response = asset_runtime.detail(DesktopAssetDetailRequestDto {
+        workspace_id: WORKSPACE.into(),
+        asset_id: asset_id.clone(),
+    });
+    let detail = detail_response.data.ok_or("SHARED_ASSET_METADATA_MISSING")?;
+    if !detail_response.ok
+        || detail.byte_size != ASSET_BYTES.len() as u64
+        || !detail.linked_document_ids.iter().any(|id| id == DOCUMENT_TWO)
+        || !detail.linked_documents.iter().any(|document| {
+            document.document_id == DOCUMENT_TWO && document.state == "available"
+        })
+        || !fs::read(asset_object_path(app_data, asset_id))
+            .is_ok_and(|bytes| bytes.as_slice() == ASSET_BYTES)
+    {
+        return Err("SHARED_ASSET_NOT_PRESERVED");
+    }
+
+    let canvas = DesktopCanvasRuntime::new(app_data.to_path_buf())
+        .map_err(|_| "CANVAS_RUNTIME_UNAVAILABLE")?
+        .execute(DesktopCanvasRequestDto::Get {
+            workspace_id: WORKSPACE.into(),
+            canvas_id: "packaged-preservation-canvas".into(),
+        });
+    let nodes = canvas.data.ok_or("CANVAS_READBACK_MISSING")?.nodes;
+    if !canvas.ok || !nodes.iter().any(|node| node.target_id == *asset_id) {
+        return Err("SHARED_ASSET_CANVAS_REFERENCE_MISSING");
+    }
+
+    let workspace = WorkspaceId::new(WORKSPACE).map_err(|_| "WORKSPACE_ID_INVALID")?;
+    let first = DocumentId::new(DOCUMENT_ONE).map_err(|_| "DOCUMENT_ID_INVALID")?;
+    if DurableLocalGraphProjectionStore::new(app_data.to_path_buf())
+        .get_projection(&workspace, &first)
+        .map_err(|_| "GRAPH_PROJECTION_READ_FAILED")?
+        .is_some()
+    {
+        return Err("DELETED_DOCUMENT_GRAPH_REAPPEARED");
+    }
     Ok(())
 }
 
@@ -233,6 +381,24 @@ fn verify_preserved_state(app_data: &Path) -> SmokeResult {
         })
     {
         return Err("CURRENT_HISTORY_MISMATCH");
+    }
+
+    let search = DesktopDocumentSearchRuntime::new(
+        app_data.to_path_buf(),
+        DocumentBodyPolicy::new(BODY_LIMIT).map_err(|_| "SEARCH_BODY_POLICY_INVALID")?,
+    )
+    .map_err(|_| "DOCUMENT_SEARCH_UNAVAILABLE")?
+    .execute(DesktopDocumentSearchRequestDto {
+        workspace_id: WORKSPACE.into(),
+        text: "history".into(),
+        limit: 20,
+    });
+    if !search.ok
+        || !search.data.is_some_and(|data| {
+            data.results.len() == 1 && data.results[0].document_id == DOCUMENT_ONE
+        })
+    {
+        return Err("RESTORED_SEARCH_PROJECTION_MISMATCH");
     }
 
     let asset_runtime = DesktopDocumentAssetsRuntime::new(app_data.to_path_buf(), BODY_LIMIT)

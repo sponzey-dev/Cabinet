@@ -5,14 +5,116 @@ import React from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { EditorView } from "@codemirror/view";
 
 import {
   ReactMilkdownDocumentSurface,
 } from "../src/react_milkdown_document_surface.ts";
+import {
+  ReactDocumentSourceEditorController,
+  ReactDocumentSourceEditorDialog,
+} from "../src/react_document_source_editor_dialog.ts";
 import type {
   MilkdownDocumentSurfaceAdapter,
 } from "../src/milkdown_document_surface.ts";
 import { createMilkdownTestDomRoot } from "./support/milkdown_roundtrip_support.ts";
+
+test("CodeMirror source modal is explicit, accessible, and does not serialize raw source into surrounding UI", () => {
+  const unsafeSource = "# Source\n\n<script>globalThis.privateValue=true</script>";
+  const markup = renderToStaticMarkup(React.createElement(ReactDocumentSourceEditorDialog, {
+    body: unsafeSource,
+    onChange() {},
+    onApply() {},
+    onCancel() {},
+  }));
+
+  assert.match(markup, /role="dialog"/);
+  assert.match(markup, /aria-modal="true"/);
+  assert.match(markup, /aria-label="Markdown 원문 편집기"/);
+  assert.match(markup, /data-action="cancel-markdown-source"/);
+  assert.match(markup, /data-action="apply-markdown-source"/);
+  assert.doesNotMatch(markup, /globalThis\.privateValue|<script>|# Source/);
+});
+
+test("CodeMirror source modal keeps edits draft-only until apply and discards them on cancel", async () => {
+  const { root, restore } = createMilkdownTestDomRoot();
+  const reactRoot = createRoot(root);
+  const applied: string[] = [];
+  const source = "# Canonical\n\n```rust\nfn main() {}\n```\n\n<script>safe-in-source</script>";
+
+  try {
+    flushSync(() => {
+      reactRoot.render(React.createElement(ReactDocumentSourceEditorController, {
+        body: source,
+        onApply(body) {
+          applied.push(body);
+        },
+      }));
+    });
+
+    const open = root.querySelector<HTMLButtonElement>('[data-action="open-markdown-source"]');
+    assert.ok(open);
+    flushSync(() => open.click());
+    await waitForReactLifecycle();
+
+    const firstContent = root.querySelector<HTMLElement>(".cm-content");
+    assert.ok(firstContent);
+    const firstView = EditorView.findFromDOM(firstContent);
+    assert.ok(firstView);
+    const edit = "\n\n## 취소할 수정";
+    flushSync(() => firstView.dispatch({
+      changes: { from: firstView.state.doc.length, to: firstView.state.doc.length, insert: edit },
+    }));
+    assert.deepEqual(applied, []);
+
+    const cancel = root.querySelector<HTMLButtonElement>('[data-action="cancel-markdown-source"]');
+    assert.ok(cancel);
+    flushSync(() => cancel.click());
+    assert.deepEqual(applied, []);
+
+    flushSync(() => open.click());
+    await waitForReactLifecycle();
+    const secondContent = root.querySelector<HTMLElement>(".cm-content");
+    assert.ok(secondContent);
+    const secondView = EditorView.findFromDOM(secondContent);
+    assert.ok(secondView);
+    const appliedEdit = "\n\n## 적용할 수정";
+    flushSync(() => secondView.dispatch({
+      changes: { from: secondView.state.doc.length, to: secondView.state.doc.length, insert: appliedEdit },
+    }));
+
+    const dialog = root.querySelector<HTMLElement>(".document-source-dialog");
+    assert.ok(dialog);
+    secondView.dom.dispatchEvent(new window.KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    }));
+    await waitForReactLifecycle();
+    assert.equal(root.querySelector(".document-source-dialog"), null);
+    assert.deepEqual(applied, []);
+
+    flushSync(() => open.click());
+    await waitForReactLifecycle();
+    const thirdContent = root.querySelector<HTMLElement>(".cm-content");
+    assert.ok(thirdContent);
+    const thirdView = EditorView.findFromDOM(thirdContent);
+    assert.ok(thirdView);
+    assert.equal(thirdView.state.doc.toString(), source);
+    flushSync(() => thirdView.dispatch({
+      changes: { from: thirdView.state.doc.length, to: thirdView.state.doc.length, insert: appliedEdit },
+    }));
+
+    const apply = root.querySelector<HTMLButtonElement>('[data-action="apply-markdown-source"]');
+    assert.ok(apply);
+    flushSync(() => apply.click());
+    assert.deepEqual(applied, [`${source}${appliedEdit}`]);
+  } finally {
+    flushSync(() => reactRoot.unmount());
+    await waitForReactLifecycle();
+    restore();
+  }
+});
 
 test("React Milkdown surface host renders adapter state without exposing source chips or internal IDs", () => {
   const actions: string[] = [];
@@ -24,19 +126,22 @@ test("React Milkdown surface host renders adapter state without exposing source 
   assert.match(markup, /data-editor-lifecycle="Ready"/);
   assert.match(markup, /aria-readonly="false"/);
   assert.doesNotMatch(markup, /data-cabinet-chip-kind|milkdown-cabinet-chip|대상 문서|설계 파일/);
-  assert.doesNotMatch(markup, /원문에서 편집/);
+  assert.match(markup, /data-action="edit-unsupported-markdown-source"/);
+  assert.match(markup, /원문에서 편집/);
   assert.doesNotMatch(markup, /\[\[Target|!\[\[asset:|asset-secret|doc-secret|\.md\b|\/Users\//u);
 });
 
-test("React Milkdown surface host does not render out-of-band Cabinet reference buttons", () => {
+test("React Milkdown surface host routes unsupported syntax to the explicit source editor", () => {
   const actions: string[] = [];
   const adapter = createFakeAdapter(actions);
 
   const rendered = ReactMilkdownDocumentSurface({ adapter, readOnly: false });
   const buttons = collectButtons(rendered);
 
-  assert.equal(buttons.length, 0);
-  assert.deepEqual(actions, []);
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0]?.props["data-action"], "edit-unsupported-markdown-source");
+  buttons[0]?.props.onClick();
+  assert.deepEqual(actions, ["OpenSourceEditor"]);
 });
 
 test("React Milkdown surface host renders safe export failure recovery", () => {

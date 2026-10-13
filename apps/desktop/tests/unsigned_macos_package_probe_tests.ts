@@ -47,9 +47,9 @@ test("probe uses an explicit existing app, restart-safe synthetic profiles and s
       if (stage === "--packaged-data-preservation-smoke") {
         await mkdir(profile, { recursive: true });
         await writeFile(join(profile, "shared-workspace-initialized"), "ok");
-        return { exitCode: 0, stdout: "packaged_data_preservation=passed fixture_fingerprint=shared-attachment-restore-backup-v1\n" };
+        return { exitCode: 0, stdout: "packaged_data_preservation=passed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true\n" };
       }
-      if (stage === "--packaged-data-preservation-smoke-restart") return { exitCode: 0, stdout: "packaged_data_preservation_restart=passed fixture_fingerprint=shared-attachment-restore-backup-v1\n" };
+      if (stage === "--packaged-data-preservation-smoke-restart") return { exitCode: 0, stdout: "packaged_data_preservation_restart=passed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true\n" };
       return { exitCode: 0, stdout: "packaged_local_rest_smoke=passed fixture_fingerprint=test operations=enable,search,read,disable external_runtime_required=false\n" };
     },
   });
@@ -138,9 +138,9 @@ test("probe rejects missing preservation restart readback before starting REST",
       if (stage === "--packaged-data-preservation-smoke") {
         await mkdir(command.args[1], { recursive: true });
         await writeFile(join(command.args[1], "initialized"), "ok");
-        return { exitCode: 0, stdout: "packaged_data_preservation=passed fixture_fingerprint=shared-attachment-restore-backup-v1\n" };
+        return { exitCode: 0, stdout: "packaged_data_preservation=passed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true\n" };
       }
-      return { exitCode: 0, stdout: "packaged_data_preservation_restart=failed fixture_fingerprint=shared-attachment-restore-backup-v1\n" };
+      return { exitCode: 0, stdout: "packaged_data_preservation_restart=failed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true\n" };
     },
   }), probeError("PACKAGE_PROBE_PRESERVATION_RESTART_FAILED"));
   assert.deepEqual(stages, [

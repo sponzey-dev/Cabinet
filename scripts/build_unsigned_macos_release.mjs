@@ -5,7 +5,6 @@ import { dirname } from "node:path";
 
 import {
   runFreshUnsignedMacosRelease,
-  verifyUnsignedMacosDmgAppIdentity,
 } from "./unsigned_macos_release_runner.mjs";
 import { buildThirdPartyNotices } from "./third_party_notice_builder.mjs";
 
@@ -15,8 +14,9 @@ if (receiptArguments.length !== 0 && (receiptArguments.length !== 2 || receiptAr
   throw new Error("RELEASE_RECEIPT_ARGUMENT_INVALID");
 }
 await buildThirdPartyNotices(root);
-const receipt = await runFreshUnsignedMacosRelease({ root, execute: executeCommand });
-await verifyUnsignedMacosDmgAppIdentity({ root, execute: executeDmgCommand });
+const receipt = await runFreshUnsignedMacosRelease({
+  root, execute: executeCommand, executeDmg: executeDmgCommand,
+});
 if (receiptArguments.length) {
   try {
     await writeFile(receiptArguments[1], JSON.stringify({ ...receipt, dmgAppVerified: true }) + "\n", {

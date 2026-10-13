@@ -76,6 +76,7 @@ impl ListInboxOutput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListInboxError {
     InvalidInput,
+    CacheLimitExceeded,
     IndexUnavailable,
     CurrentCatalogUnavailable,
 }
@@ -128,6 +129,9 @@ impl ListInboxUsecase {
         })
     }
 }
-fn map_index_error(_: CaptureInboxQueryError) -> ListInboxError {
-    ListInboxError::IndexUnavailable
+fn map_index_error(error: CaptureInboxQueryError) -> ListInboxError {
+    match error {
+        CaptureInboxQueryError::LimitExceeded => ListInboxError::CacheLimitExceeded,
+        _ => ListInboxError::IndexUnavailable,
+    }
 }

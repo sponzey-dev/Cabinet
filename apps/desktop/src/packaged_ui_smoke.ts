@@ -1,4 +1,10 @@
 import type { TauriInvoke } from "./tauri_home_transport.ts";
+import { createLocalDesktopCommandClient } from "@sponzey-cabinet/client-core";
+import { createTauriDesktopTransport } from "./tauri_desktop_transport.ts";
+import { createTauriAssetImportTransport } from "./tauri_asset_import_transport.ts";
+import { preparePackagedUnusedAssetFixture } from "./packaged_unused_asset_fixture.ts";
+import { createTauriProjectionTransport } from "./tauri_projection_transport.ts";
+import { createTauriAssetOriginalDeletionTransport, OriginalAssetDeletionTransportError } from "./tauri_asset_original_deletion_transport.ts";
 import {
   isMilkdownDocumentReplacementReady,
   requestMilkdownDocumentReplacement,
@@ -47,6 +53,27 @@ export const PackagedUiSmokeState = Object.freeze({
   Passed: "Passed",
   Failed: "Failed",
 } as const);
+
+export function packagedAssetImportFailureDiagnostic(error: string | null | undefined): string {
+  if (error === "COMMAND_BRIDGE_FAILED") return "asset-import-bridge";
+  if (error === "ASSET_IMPORT_READBACK_MISMATCH") return "asset-import-readback";
+  if (error === "ASSET_IMPORT_PARTIAL_FAILURE") return "asset-import-partial";
+  if (error === "asset.import.metadata_cleanup_required") return "asset-import-cleanup";
+  const graphCodes: Readonly<Record<string, string>> = {
+    "asset_graph_reindex.invalid_input": "asset-import-graph-invalid-input",
+    "asset_graph_reindex.current_version_not_found": "asset-import-graph-current-version-missing",
+    "asset_graph_reindex.pointer_unavailable": "asset-import-graph-pointer-unavailable",
+    "asset_graph_reindex.repository_unavailable": "asset-import-graph-repository-unavailable",
+    "asset_graph_reindex.repository_conflict": "asset-import-graph-repository-conflict",
+    "asset_graph_reindex.corrupted_state": "asset-import-graph-corrupted-state",
+    "asset_graph_reindex.invalid_transition": "asset-import-graph-invalid-transition",
+  };
+  if (error && Object.hasOwn(graphCodes, error)) return graphCodes[error]!;
+  if (/^asset_graph_reindex\.[a-z_]{1,48}$/.test(error ?? "")) return "asset-import-graph-warning";
+  if (/^asset_import\.[a-z_]{1,48}$/.test(error ?? "")) return "asset-import-runtime";
+  if (/^workspace_mutation_claim\.[a-z_]{1,48}$/.test(error ?? "")) return "asset-import-claim";
+  return "asset-import-other";
+}
 
 export type PackagedUiSmokeStateValue = typeof PackagedUiSmokeState[keyof typeof PackagedUiSmokeState];
 type PackagedUiSmokeEvent = "home_ready" | "document_saved" | "document_reopened" | "document_version_verified" | "graph_actions_verified" | "canvas_mutations_verified" | "asset_actions_verified" | "document_attachment_verified" | "cross_surface_verified" | "backup_restore_verified" | "canvas_lifecycle_verified" | "canvas_recovery_verified" | "visual_evidence_verified" | "route_ready" | "samples_ready" | "report_ready" | "reported" | "failed";
@@ -191,6 +218,30 @@ export function packagedRestoreConvergenceSurfaces(): readonly ("Home" | "Docume
 }
 
 export const PACKAGED_UI_SMOKE_DOCUMENT_TITLE = "Packaged Workflow";
+export function packagedDocumentAttachmentOpenDiagnostic(document: SmokeDocument, error?: unknown): string {
+  const panel = document.querySelector("[data-document-attachment-state]");
+  let result: string;
+  if (!panel) result = "document-attachment-panel-missing";
+  else {
+    const state = panel.getAttribute("data-document-attachment-state");
+    if (state === "Idle" || state === "Loading" || state === "Failed") {
+      result = `document-attachment-${state.toLowerCase()}`;
+    } else if (state !== "Ready") result = "document-attachment-state-other";
+    else {
+      const action = panel.querySelector('button[data-action="select-document-asset"]');
+      result = !action ? "document-attachment-ready-empty"
+        : action.hasAttribute("disabled") ? "document-attachment-ready-action-disabled"
+        : "document-attachment-ready-action-enabled";
+    }
+  }
+  if (error === undefined) return result;
+  const code = error instanceof Error ? error.message : "";
+  const reason = code === "PACKAGED_UI_FOCUS_FAILED" ? "focus-failed"
+    : code === "PACKAGED_UI_ACTION_MISSING" ? "action-missing"
+    : code === "PACKAGED_UI_MARKER_TIMEOUT" ? "marker-timeout" : "other";
+  return `${result}-${reason}`;
+}
+
 export const PACKAGED_UI_SMOKE_TARGET_TITLE = "Packaged Target";
 export const PACKAGED_UI_SMOKE_CANVAS_TEXT = "패키지 캔버스 메모 내구성 검증";
 export const PACKAGED_QUICK_CAPTURE_SMOKE_TITLE = "Packaged quick capture smoke";
@@ -480,12 +531,30 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
       },
     });
     return transitionPackagedUiSmoke(state, "reported");
-  } catch {
+  } catch (error) {
     state = transitionPackagedUiSmoke(state, "failed");
+    if (failureStage === "canvasNoteRevision") {
+      await options.invoke("report_packaged_ui_smoke_progress", {
+        stage: packagedCanvasNoteRevisionDiagnostic(options.document),
+      }).catch(() => undefined);
+    }
+    if (failureStage === "graphAttachmentOpen") {
+      await options.invoke("report_packaged_ui_smoke_progress", {
+        stage: packagedGraphAttachmentOpenDiagnostic(options.document),
+      }).catch(() => undefined);
+    }
+    if (failureStage === "documentAttachmentOpen") {
+      await options.invoke("report_packaged_ui_smoke_progress", {
+        stage: packagedDocumentAttachmentOpenDiagnostic(options.document, error),
+      }).catch(() => undefined);
+    }
     if (failureStage === "assetImport") {
       const root = options.document.querySelector("[data-asset-import-state]");
       const importState = root?.getAttribute("data-asset-import-state");
       const importError = root?.getAttribute("data-asset-import-error-code");
+      await options.invoke("report_packaged_ui_smoke_progress", {
+        stage: packagedAssetImportFailureDiagnostic(importError),
+      }).catch(() => undefined);
       const scope = root?.getAttribute("data-asset-scope");
       if (scope !== "Document") failureStage = "assetImportScope";
       else if (importError === "ASSET_IMPORT_READBACK_MISMATCH") failureStage = "assetImportReadback";
@@ -494,6 +563,7 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
     }
     if ([
       "documentAttachmentTab",
+      "documentAttachmentOpen",
       "documentHistoryTab",
       "graphTargetSave",
       "graphSourceSave",
@@ -856,7 +926,7 @@ export async function runPackagedUiSmokeRestart(
   }
 }
 
-async function runDocumentAttachmentWorkflow(
+export async function runDocumentAttachmentWorkflow(
   document: SmokeDocument,
   documentId: string,
   delay: (milliseconds: number) => Promise<void>,
@@ -878,18 +948,18 @@ async function runDocumentAttachmentWorkflow(
     delay,
     timeout,
   );
-  focusAndClick(document, '[data-action="select-document-asset"]');
+  await focusAndClickWhenFocused(document, '[data-action="select-document-asset"]', delay, timeout);
 
   setFailureStage("documentAttachmentExternalOpen");
-  focusAndClick(document, '[data-action="open-document-asset-externally"]');
+  await focusAndClickWhenFocused(document, '[data-action="open-document-asset-externally"]', delay, timeout);
   await waitForSelector(document, '[data-document-asset-open-state="Opened"]', delay, timeout);
 
   setFailureStage("documentAttachmentUnlinkRequest");
-  focusAndClick(document, '[data-action="unlink-document-asset"]');
+  await focusAndClickWhenFocused(document, '[data-action="unlink-document-asset"]', delay, timeout);
   await waitForSelector(document, '[data-document-asset-unlink-state="Confirming"]', delay, timeout);
 
   setFailureStage("documentAttachmentUnlinkCancel");
-  focusAndClick(document, '[data-action="cancel-document-asset-unlink"]');
+  await focusAndClickWhenFocused(document, '[data-action="cancel-document-asset-unlink"]', delay, timeout);
   await waitUntil(document, () => document.querySelector('[data-document-asset-unlink-state]') === null
     && document.querySelector('[data-action="select-document-asset"]') !== null, delay, timeout);
   return { actionCount: 8, durableReadbackCount: 2 };
@@ -1246,9 +1316,11 @@ async function runCanvasActionWorkflow(
   revision = await waitForCanvasRevision(document, revision, delay, timeout);
 
   setFailureStage("canvasDocument");
-  click(document, '[data-action="add-canvas-document"]');
+  const documentAction = await preparePackagedCanvasDocumentAction(document, documentId, delay, timeout);
+  documentAction.click();
   revision = await waitForCanvasRevision(document, revision, delay, timeout);
   const documentNode = requireElement(document, '[data-action="select-canvas-node"][data-canvas-target-kind="document"]');
+  if (documentNode.getAttribute("data-canvas-target-id") !== documentId) throw new Error("PACKAGED_UI_CANVAS_DOCUMENT_TARGET_MISMATCH");
   const noteNode = requireElement(document, '[data-action="select-canvas-node"][data-canvas-target-kind="text"]');
 
   setFailureStage("canvasEdge");
@@ -1351,6 +1423,156 @@ function canvasNodeGeometry(node: Element): { readonly x: number; readonly y: nu
   });
 }
 
+export async function preparePackagedCanvasDocumentAction(
+  document: SmokeDocument,
+  documentId: string,
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+): Promise<HTMLButtonElement> {
+  if (!documentId.trim()) throw new Error("PACKAGED_UI_CANVAS_DOCUMENT_TARGET_INVALID");
+  await waitUntil(document, () => {
+    const target = document.querySelector('[data-action="select-canvas-document-target"]');
+    return target instanceof HTMLSelectElement && !target.disabled
+      && Array.from(target.options).some(option => option.value === documentId);
+  }, delay, timeout);
+  const target = document.querySelector('[data-action="select-canvas-document-target"]') as HTMLSelectElement;
+  target.value = documentId;
+  target.dispatchEvent(new Event("change", { bubbles: true }));
+  await delay(packagedControlledInputSettleDelayMs());
+  await waitUntil(document, () => {
+    const current = document.querySelector('[data-action="select-canvas-document-target"]');
+    const action = document.querySelector('[data-action="add-canvas-document"]');
+    return current instanceof HTMLSelectElement && current.value === documentId
+      && action instanceof HTMLButtonElement && !action.disabled;
+  }, delay, timeout);
+  return requireButton(document, '[data-action="add-canvas-document"]');
+}
+
+export async function verifyPackagedUnusedAssetDeletion(
+  invoke: TauriInvoke,
+  document: SmokeDocument,
+  assetId: string,
+  preservedAssetId: string,
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+  retryInterrupted = false,
+): Promise<void> {
+  if (assetId === preservedAssetId || document.querySelector('[data-selected-asset-id]')?.getAttribute("data-selected-asset-id") !== assetId
+    || document.querySelector('[data-asset-scope]')?.getAttribute("data-asset-scope") !== "Workspace") {
+    throw new Error("PACKAGED_UI_UNUSED_ASSET_CONTEXT_INVALID");
+  }
+  const client = createTauriAssetOriginalDeletionTransport(invoke);
+  const identity = { workspaceId: "workspace-1", assetId };
+  const preservedIdentity = { workspaceId: "workspace-1", assetId: preservedAssetId };
+  const before = await client.preview(identity);
+  if (!before.canDelete || before.documentReferences !== 0 || before.canvasReferences !== 0) {
+    throw new Error("PACKAGED_UI_UNUSED_ASSET_NOT_ELIGIBLE");
+  }
+  const preserved = await client.preview(preservedIdentity);
+  if (preserved.canDelete) throw new Error("PACKAGED_UI_PRESERVED_ASSET_NOT_REFERENCED");
+  await invoke("report_packaged_ui_smoke_progress", { stage: "unused-asset-delete-dialog" });
+  click(document, '[data-action="delete-original-asset"]');
+  await waitUntil(document, () => {
+    const confirm = document.querySelector('[data-action="confirm-original-asset-delete"]');
+    return confirm instanceof HTMLButtonElement && !confirm.disabled && confirm.closest('[role="dialog"]') !== null;
+  }, delay, timeout);
+  if (document.querySelector('[data-selected-asset-id]')?.getAttribute("data-selected-asset-id") !== assetId) {
+    throw new Error("PACKAGED_UI_UNUSED_ASSET_SELECTION_CLEARED_EARLY");
+  }
+  await invoke("report_packaged_ui_smoke_progress", { stage: "unused-asset-delete-confirm" });
+  if (retryInterrupted) {
+    await invoke("report_packaged_ui_smoke_progress", { stage: "unused-delete-fault-arm" });
+    try {
+      click(document, '[data-action="confirm-original-asset-delete"]');
+      await waitUntil(document, () => {
+        const retry = document.querySelector('[data-action="confirm-original-asset-delete"]');
+        const dialog = retry?.closest('[role="dialog"]');
+        const cancel = dialog?.querySelector('[data-action="cancel-original-asset-delete"]');
+        return retry instanceof HTMLButtonElement && !retry.disabled
+          && retry.textContent?.includes("같은 요청으로 다시 시도") === true
+          && dialog?.querySelector('[role="status"]')?.textContent?.includes("삭제 작업의 마무리가 필요") === true
+          && cancel instanceof HTMLButtonElement && cancel.disabled
+          && document.querySelector('[data-selected-asset-id]')?.getAttribute("data-selected-asset-id") === assetId
+          && document.querySelector('[data-asset-scope]')?.getAttribute("data-asset-scope") === "Workspace";
+      }, delay, timeout);
+    } finally {
+      await invoke("report_packaged_ui_smoke_progress", { stage: "unused-delete-fault-disarm" });
+    }
+  }
+  click(document, '[data-action="confirm-original-asset-delete"]');
+  await waitUntil(document, () => document.querySelector('[data-action="confirm-original-asset-delete"]') === null
+    && document.querySelector('[data-exploration-surface="assets"]')?.getAttribute("data-exploration-state") === "Ready"
+    && document.querySelector('[data-asset-scope]')?.getAttribute("data-asset-scope") === "Workspace"
+    && document.querySelector('[data-selected-asset-id]')?.getAttribute("data-selected-asset-id") === ""
+    && document.querySelector(`[data-action="select-asset"][data-asset-id="${assetId}"]`) === null
+    && document.querySelector(`[data-action="select-asset"][data-asset-id="${preservedAssetId}"]`) !== null, delay, timeout);
+  await invoke("report_packaged_ui_smoke_progress", { stage: "unused-asset-delete-readback" });
+  let absent = false;
+  try { await client.preview(identity); } catch (error) {
+    absent = error instanceof OriginalAssetDeletionTransportError && error.status === "NotFound"
+      && ["asset_original_delete.asset_not_found", "asset_deletion_preview.asset_not_found"].includes(error.code);
+  }
+  if (!absent) throw new Error("PACKAGED_UI_UNUSED_ASSET_ABSENCE_UNVERIFIED");
+  const after = await client.preview(preservedIdentity);
+  if (after.expectedAssetVersion !== preserved.expectedAssetVersion || after.canDelete !== preserved.canDelete
+    || after.documentReferences !== preserved.documentReferences || after.canvasReferences !== preserved.canvasReferences) {
+    throw new Error("PACKAGED_UI_PRESERVED_ASSET_CHANGED");
+  }
+  await invoke("report_packaged_ui_smoke_progress", { stage: "unused-asset-delete-verified" });
+}
+
+export function packagedOriginalDeletionDialogDiagnostic(document: SmokeDocument): string {
+  const confirm = document.querySelector('[data-action="confirm-original-asset-delete"]');
+  if (confirm?.tagName !== "BUTTON") return "asset-delete-dialog-missing";
+  if (!confirm.hasAttribute("disabled")) return "asset-delete-dialog-enabled";
+  const message = confirm.closest('[role="dialog"]')?.querySelector('[role="status"]')?.textContent ?? "";
+  if (message.includes("삭제 가능 여부를 확인")) return "asset-delete-dialog-loading";
+  if (message.includes("다른 작업이 사용 중")) return "asset-delete-dialog-busy";
+  if (message.includes("확인하거나 삭제하지 못")) return "asset-delete-dialog-failed";
+  if (message.includes("문서 또는 Canvas에서 사용 중")) return "asset-delete-dialog-blocked";
+  return "asset-delete-dialog-other";
+}
+
+export async function verifyPackagedReferencedAssetDeletion(
+  invoke: TauriInvoke,
+  document: SmokeDocument,
+  assetId: string,
+  delay: (milliseconds: number) => Promise<void>,
+  timeout: number,
+): Promise<void> {
+  const client = createTauriAssetOriginalDeletionTransport(invoke);
+  // The packaged fixture uses the same explicit workspace as desktop bootstrap.
+  const identity = { workspaceId: "workspace-1", assetId };
+  await invoke("report_packaged_ui_smoke_progress", { stage: "asset-delete-preview" });
+  const before = await client.preview(identity);
+  if (before.canDelete || before.documentReferences < 1) throw new Error("PACKAGED_UI_ASSET_DELETE_REFERENCE_GUARD_MISSING");
+  await invoke("report_packaged_ui_smoke_progress", { stage: "asset-delete-dialog" });
+  click(document, '[data-action="delete-original-asset"]');
+  await waitUntil(document, () => {
+    const confirm = document.querySelector('[data-action="confirm-original-asset-delete"]');
+    const dialog = confirm instanceof HTMLButtonElement ? confirm.closest('[role="dialog"]') : null;
+    return confirm instanceof HTMLButtonElement && confirm.disabled
+      && Boolean(dialog?.querySelector('[role="status"]')?.textContent?.includes("사용 중"));
+  }, delay, timeout).catch(async error => {
+    await invoke("report_packaged_ui_smoke_progress", { stage: packagedOriginalDeletionDialogDiagnostic(document) }).catch(() => undefined);
+    throw error;
+  });
+  await invoke("report_packaged_ui_smoke_progress", { stage: "asset-delete-cancel" });
+  click(document, '[data-action="cancel-original-asset-delete"]');
+  await waitUntil(document, () => document.querySelector('[data-action="confirm-original-asset-delete"]') === null, delay, timeout);
+  if (document.querySelector('[data-selected-asset-id]')?.getAttribute("data-selected-asset-id") !== assetId) {
+    throw new Error("PACKAGED_UI_ASSET_DELETE_CANCEL_SELECTION_CHANGED");
+  }
+  await invoke("report_packaged_ui_smoke_progress", { stage: "asset-delete-readback" });
+  await waitForAssetDetail(document, 1, delay, timeout);
+  const after = await client.preview(identity);
+  if (after.canDelete || after.expectedAssetVersion !== before.expectedAssetVersion
+    || after.documentReferences !== before.documentReferences || after.canvasReferences !== before.canvasReferences) {
+    throw new Error("PACKAGED_UI_ASSET_DELETE_CANCEL_READBACK_CHANGED");
+  }
+  await invoke("report_packaged_ui_smoke_progress", { stage: "asset-delete-verified" });
+}
+
 async function runAssetActionWorkflow(
   invoke: TauriInvoke,
   document: SmokeDocument,
@@ -1380,10 +1602,12 @@ async function runAssetActionWorkflow(
   generations.assets = currentGeneration(document, "assets");
 
   setFailureStage("assetDetail");
+  await invoke("report_packaged_ui_smoke_progress", { stage: "asset-detail-select" });
   click(document, '[data-action="select-asset"]');
   await waitForAssetDetail(document, 1, delay, timeout);
   const assetId = document.querySelector("[data-selected-asset-id]")?.getAttribute("data-selected-asset-id") ?? "";
   if (!assetId) throw new Error("PACKAGED_UI_ASSET_ID_MISSING");
+  await verifyPackagedReferencedAssetDeletion(invoke, document, assetId, delay, timeout);
   setFailureStage("assetPreview");
   await verifyPackagedAssetInspectorGeometry(invoke, document as Document, delay, timeout, setFailureStage);
   setFailureStage("assetUnlink");
@@ -1425,7 +1649,24 @@ async function runAssetActionWorkflow(
   }
   click(document, '[data-action="select-asset"]');
   await waitForAssetDetail(document, 1, delay, timeout);
-  return { assetId, actionCount: 17, durableReadbackCount: 6 };
+  setFailureStage("assetDetail");
+  await invoke("report_packaged_ui_smoke_progress", { stage: "unused-asset-fixture" });
+  const unusedAssetId = await preparePackagedUnusedAssetFixture(
+    createTauriAssetImportTransport(invoke), createLocalDesktopCommandClient(createTauriDesktopTransport(invoke)),
+    documentId, assetId, `packaged-unused-${documentId}`, delay, createTauriProjectionTransport(invoke),
+    async stage => { await invoke("report_packaged_ui_smoke_progress", { stage }); },
+  );
+  await invoke("report_packaged_ui_smoke_progress", { stage: "unused-asset-select" });
+  click(document, '[data-action="open-asset-library"]');
+  await waitUntil(document, () => document.querySelector('[data-asset-scope]')?.getAttribute("data-asset-scope") === "Workspace"
+    && document.querySelector(`[data-action="select-asset"][data-asset-id="${unusedAssetId}"]`) !== null, delay, timeout);
+  click(document, `[data-action="select-asset"][data-asset-id="${unusedAssetId}"]`);
+  await waitForAssetDetail(document, 0, delay, timeout);
+  await verifyPackagedUnusedAssetDeletion(invoke, document, unusedAssetId, assetId, delay, timeout, true);
+  click(document, `[data-action="select-asset"][data-asset-id="${assetId}"]`);
+  await waitForAssetDetail(document, 1, delay, timeout);
+  generations.assets = currentGeneration(document, "assets");
+  return { assetId, actionCount: 25, durableReadbackCount: 16 };
 }
 
 async function verifyPackagedAssetInspectorGeometry(
@@ -2321,6 +2562,36 @@ async function ensureAuthoringLocalGraphFilter(
       && document.querySelector("[data-authoring-local-graph-state]")?.getAttribute("data-authoring-local-graph-state") === "Ready"
       && document.querySelector('[data-topology-viewer-mode="local"][data-topology-visual-state="Ready"]') !== null;
   }, delay, timeout);
+}
+
+export function packagedCanvasNoteRevisionDiagnostic(document: SmokeDocument): string {
+  const root = document.querySelector('[data-exploration-surface="canvas"]');
+  if (!root) return "canvas-note-surface-missing";
+  const state = root.getAttribute("data-exploration-state");
+  if (["Loading", "Mutating", "Conflict", "Failed", "RecoveryRequired", "Empty"].includes(state ?? "")) {
+    return `canvas-note-${state!.toLowerCase()}`;
+  }
+  if (state !== "Ready") return "canvas-note-state-other";
+  const action = root.querySelector('[data-action="add-canvas-note"]');
+  if (!action) return "canvas-note-ready-action-missing";
+  return action.hasAttribute("disabled") ? "canvas-note-ready-action-disabled" : "canvas-note-ready-action-enabled";
+}
+
+export function packagedGraphAttachmentOpenDiagnostic(document: SmokeDocument): string {
+  const graph = document.querySelector("[data-authoring-local-graph-state]");
+  if (!graph) return "graph-attachment-open-missing";
+  const state = graph.getAttribute("data-authoring-local-graph-state");
+  if (["Loading", "Failed", "Idle", "Empty", "Stale", "Repairing"].includes(state ?? "")) {
+    return `graph-attachment-query-${state!.toLowerCase()}`;
+  }
+  if (state === "Ready") {
+    const visual = document.querySelector('[data-topology-viewer-mode="local"]')?.getAttribute("data-topology-visual-state");
+    if (visual === "Failed") return "graph-attachment-renderer-failed";
+    if (visual === "Loading") return "graph-attachment-renderer-loading";
+    if (visual === "Ready") return "graph-attachment-controls-unverified";
+    return "graph-attachment-renderer-missing";
+  }
+  return "graph-attachment-open-other";
 }
 
 export function requiredGraphAttachmentResetActions(input: Readonly<{

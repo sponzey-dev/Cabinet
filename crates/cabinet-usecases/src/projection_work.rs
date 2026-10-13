@@ -48,6 +48,7 @@ impl EnqueueProjectionWorkUsecase {
 
         let mut enqueued_count = 0;
         let mut duplicate_count = 0;
+        let mut works = Vec::with_capacity(3);
         for kind in [
             ProjectionKind::Search,
             ProjectionKind::Links,
@@ -62,10 +63,14 @@ impl EnqueueProjectionWorkUsecase {
             )
             .with_occurred_at_epoch_ms(occurred_at_epoch_ms)
             .map_err(|_| EnqueueProjectionWorkError::InvalidOccurredAt)?;
-            match repository
-                .enqueue(ProjectionWork::pending(identity))
-                .map_err(map_repository_error)?
-            {
+            works.push(ProjectionWork::pending(identity));
+        }
+        let outcomes = repository.enqueue_batch(works).map_err(map_repository_error)?;
+        if outcomes.len() != 3 {
+            return Err(EnqueueProjectionWorkError::RepositoryCorrupted);
+        }
+        for outcome in outcomes {
+            match outcome {
                 ProjectionEnqueueOutcome::Enqueued => enqueued_count += 1,
                 ProjectionEnqueueOutcome::AlreadyExists => duplicate_count += 1,
             }

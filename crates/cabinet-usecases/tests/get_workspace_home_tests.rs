@@ -167,6 +167,17 @@ fn get_workspace_home_maps_projection_failure_to_stable_error_and_log_candidate(
 }
 
 #[test]
+fn home_cache_limit_error_survives_the_usecase_boundary_without_becoming_empty() {
+    let port = FakeWorkspaceHomeProjectionPort::failing(WorkspaceHomeProjectionError::CacheLimitExceeded);
+    assert_eq!(WorkspaceHomeProjectionError::CacheLimitExceeded.code(),
+        "workspace_home_projection.cache_limit_exceeded");
+    let error = GetWorkspaceHomeUsecase::new().execute(valid_input(10), &port).unwrap_err();
+    assert_eq!(error.code(), "workspace_home.cache_limit_exceeded");
+    assert_eq!(error.product_log_event_name(), Some("workspace.home.failed"));
+    assert_eq!(port.call_count.get(), 1);
+}
+
+#[test]
 fn workspace_home_load_state_machine_handles_ready_empty_degraded_failure_and_invalid_events() {
     let loading = transition_workspace_home_load(
         WorkspaceHomeLoadState::Pending,

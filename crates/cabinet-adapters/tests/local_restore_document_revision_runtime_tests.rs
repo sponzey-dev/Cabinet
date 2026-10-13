@@ -42,6 +42,364 @@ use cabinet_usecases::restore_product_log::{RestoreProductEvent, RestoreProductL
 use cabinet_usecases::update_document_revision::UpdateDocumentRevisionInput;
 
 #[test]
+fn normal_restore_rejects_a_truncated_compensation_baseline_before_version_append() {
+    use cabinet_domain::asset::AssetAssociation;
+    let temp = TempRoot::new();
+    let target = LocalCreateDocumentRevisionRuntime::new(temp.path.clone(), policy())
+        .execute(CreateDocumentRevisionInput::new(
+            "create-capacity",
+            "workspace-1",
+            "doc-1",
+            "old body",
+            "local-user",
+            "Create",
+        ))
+        .unwrap();
+    let current = LocalUpdateDocumentRevisionRuntime::new(temp.path.clone(), policy())
+        .execute(UpdateDocumentRevisionInput::new(
+            "update-capacity",
+            "workspace-1",
+            "doc-1",
+            target.version_id().as_str(),
+            "new body",
+            "local-user",
+            "Update",
+        ))
+        .unwrap();
+    let mut catalog = DurableAssetAssociationCatalog::new(temp.path.clone());
+    for number in 1..=501 {
+        catalog
+            .link(
+                &workspace(),
+                AssetAssociation::new(
+                    AssetId::from_sha256_hex(&format!("{number:064x}")).unwrap(),
+                    document(),
+                    "synthetic",
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+    let before = catalog
+        .list_workspace_associations_complete(&workspace(), 1_000)
+        .unwrap();
+    assert_eq!(before.len(), 501);
+    assert_eq!(
+        catalog
+            .list_assets(&workspace(), &document(), 500)
+            .unwrap()
+            .len(),
+        500
+    );
+    assert!(
+        LocalRestoreDocumentRevisionRuntime::new(temp.path.clone(), policy())
+            .execute(RestoreDocumentRevisionInput::new(
+                "restore-capacity",
+                "workspace-1",
+                "doc-1",
+                target.version_id().as_str(),
+                current.version_id().as_str(),
+                "local-user",
+                "Restore"
+            ))
+            .is_err()
+    );
+    assert_eq!(history_count(&temp), 2);
+    assert_eq!(current_version(&temp), *current.version_id());
+    assert_eq!(
+        catalog
+            .list_workspace_associations_complete(&workspace(), 1_000)
+            .unwrap(),
+        before
+    );
+    assert!(
+        LocalDocumentOperationJournal::new(temp.path.join(LOCAL_DOCUMENT_JOURNAL_ROOT))
+            .load_operation(&DocumentOperationId::new("restore-capacity").unwrap())
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn normal_restore_authorizes_previous_and_target_assets_but_allows_unrelated_reservations() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_domain::asset_original_deletion_operation::{
+        AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId,
+        AssetOriginalDeletionState,
+    };
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+    for case in ["target", "previous", "unrelated", "corrupt"] {
+        let temp = TempRoot::new();
+        seed_asset_object(&temp);
+        let created = LocalCreateDocumentRevisionRuntime::new(temp.path.clone(), policy())
+            .execute(CreateDocumentRevisionInput::new(
+                "create-scope",
+                "workspace-1",
+                "doc-1",
+                "old body",
+                "local-user",
+                "Create",
+            ))
+            .unwrap();
+        let linked = LocalMutateDocumentAttachmentsRuntime::new(temp.path.clone(), policy())
+            .execute(MutateDocumentAttachmentsInput::link(
+                "link-scope",
+                "workspace-1",
+                "doc-1",
+                created.version_id().as_str(),
+                asset_id().as_str(),
+                "자료",
+                "local-user",
+                "Attach",
+            ))
+            .unwrap();
+        let (target, current) = if case == "previous" {
+            (created.version_id().clone(), linked.version_id().clone())
+        } else {
+            let unlinked = LocalMutateDocumentAttachmentsRuntime::new(temp.path.clone(), policy())
+                .execute(MutateDocumentAttachmentsInput::unlink(
+                    "unlink-scope",
+                    "workspace-1",
+                    "doc-1",
+                    linked.version_id().as_str(),
+                    asset_id().as_str(),
+                    "local-user",
+                    "Detach",
+                ))
+                .unwrap();
+            (linked.version_id().clone(), unlinked.version_id().clone())
+        };
+        if case == "corrupt" {
+            let namespace = temp.path.join("operations/asset-original-deletion");
+            fs::create_dir_all(&namespace).unwrap();
+            fs::write(namespace.join("records"), b"invalid record namespace").unwrap();
+        } else {
+            let asset = if case == "unrelated" {
+                AssetId::from_sha256_hex(&"b".repeat(64)).unwrap()
+            } else {
+                asset_id()
+            };
+            DurableAssetOriginalDeletionOperationRepository::new(temp.path.clone())
+                .reserve(
+                    AssetOriginalDeletionOperation::restore(
+                        AssetOriginalDeletionOperationId::new("scope-delete").unwrap(),
+                        workspace(),
+                        asset,
+                        1,
+                        AssetOriginalDeletionState::Reserving,
+                        None,
+                    )
+                    .unwrap(),
+                )
+                .unwrap();
+        }
+        let before_history = history_count(&temp);
+        let before_associations = associations(&temp);
+        let before_body = LocalDocumentRepository::with_body_policy(
+            temp.path.join("authoring-current"),
+            policy(),
+        )
+        .get_current_by_id(&workspace(), &document())
+        .unwrap();
+        let result = LocalRestoreDocumentRevisionRuntime::new(temp.path.clone(), policy()).execute(
+            RestoreDocumentRevisionInput::new(
+                "restore-scope",
+                "workspace-1",
+                "doc-1",
+                target.as_str(),
+                current.as_str(),
+                "local-user",
+                "Restore",
+            ),
+        );
+        if case == "unrelated" {
+            let restored =
+                result.expect("unrelated reservation cannot block the exact effect scope");
+            assert_eq!(current_version(&temp), *restored.version_id());
+            assert_eq!(history_count(&temp), before_history + 1);
+            assert_eq!(associations(&temp).len(), 1);
+        } else {
+            assert!(result.is_err(), "case={case}");
+            assert_eq!(current_version(&temp), current, "case={case}");
+            assert_eq!(history_count(&temp), before_history, "case={case}");
+            assert_eq!(associations(&temp), before_associations, "case={case}");
+            assert_eq!(
+                LocalDocumentRepository::with_body_policy(
+                    temp.path.join("authoring-current"),
+                    policy()
+                )
+                .get_current_by_id(&workspace(), &document())
+                .unwrap(),
+                before_body
+            );
+            assert!(
+                LocalDocumentOperationJournal::new(temp.path.join(LOCAL_DOCUMENT_JOURNAL_ROOT))
+                    .load_operation(&DocumentOperationId::new("restore-scope").unwrap())
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+}
+
+#[test]
+fn normal_restore_respects_common_workspace_claim_before_any_canonical_write() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let temp = TempRoot::new();
+    seed_asset_object(&temp);
+    let created = LocalCreateDocumentRevisionRuntime::new(temp.path.clone(), policy())
+        .execute(CreateDocumentRevisionInput::new(
+            "create-claim",
+            "workspace-1",
+            "doc-1",
+            "old body",
+            "local-user",
+            "Create",
+        ))
+        .unwrap();
+    let target = LocalMutateDocumentAttachmentsRuntime::new(temp.path.clone(), policy())
+        .execute(MutateDocumentAttachmentsInput::link(
+            "link-claim",
+            "workspace-1",
+            "doc-1",
+            created.version_id().as_str(),
+            asset_id().as_str(),
+            "자료",
+            "local-user",
+            "Attach",
+        ))
+        .unwrap();
+    let current = LocalMutateDocumentAttachmentsRuntime::new(temp.path.clone(), policy())
+        .execute(MutateDocumentAttachmentsInput::unlink(
+            "unlink-claim",
+            "workspace-1",
+            "doc-1",
+            target.version_id().as_str(),
+            asset_id().as_str(),
+            "local-user",
+            "Detach",
+        ))
+        .unwrap();
+    let claims = LocalWorkspaceMutationClaim::new(temp.path.clone());
+    let _lease = claims.acquire(&workspace()).unwrap();
+    let result = LocalRestoreDocumentRevisionRuntime::new(temp.path.clone(), policy()).execute(
+        RestoreDocumentRevisionInput::new(
+            "restore-claim",
+            "workspace-1",
+            "doc-1",
+            target.version_id().as_str(),
+            current.version_id().as_str(),
+            "local-user",
+            "Restore",
+        ),
+    );
+    assert!(
+        result.is_err(),
+        "restore must not bypass the live Root lease: {result:?}"
+    );
+    assert_eq!(current_version(&temp), *current.version_id());
+    assert_eq!(history_count(&temp), 3);
+    assert!(associations(&temp).is_empty());
+    assert!(
+        LocalDocumentOperationJournal::new(temp.path.join(LOCAL_DOCUMENT_JOURNAL_ROOT))
+            .load_operation(&DocumentOperationId::new("restore-claim").unwrap())
+            .unwrap()
+            .is_none()
+    );
+    drop(_lease);
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_adapters::local_document_mutation_lock::LocalDocumentMutationLock;
+    use cabinet_usecases::workspace_asset_mutation_guard::{
+        AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationScope,
+    };
+    let command = || {
+        RestoreDocumentRevisionInput::new(
+            "restore-claim",
+            "workspace-1",
+            "doc-1",
+            target.version_id().as_str(),
+            current.version_id().as_str(),
+            "local-user",
+            "Restore",
+        )
+    };
+    let mut runtime = LocalRestoreDocumentRevisionRuntime::new(temp.path.clone(), policy());
+    let foreign_temp = TempRoot::new();
+    let foreign_claims = LocalWorkspaceMutationClaim::new(foreign_temp.path.clone());
+    let foreign_lease = AcquireWorkspaceAssetMutationGuardUsecase::new()
+        .execute(
+            &workspace(),
+            WorkspaceAssetMutationScope::Targets(&[]),
+            &foreign_claims,
+            &DurableAssetOriginalDeletionOperationRepository::new(foreign_temp.path.clone()),
+        )
+        .unwrap();
+    let doc_lease = LocalDocumentMutationLock::new(temp.path.clone())
+        .acquire(&workspace(), &document())
+        .unwrap();
+    assert!(
+        runtime
+            .execute_with_logger_and_handoff_with_guards(
+                command(),
+                &mut RecordingRestoreLogger::default(),
+                &doc_lease,
+                &foreign_lease,
+                &foreign_claims,
+                |_, _, _| panic!("foreign-root handoff"),
+            )
+            .is_err()
+    );
+    assert_eq!(history_count(&temp), 3);
+    assert_eq!(current_version(&temp), *current.version_id());
+    drop(doc_lease);
+    drop(foreign_lease);
+    let root_lease = AcquireWorkspaceAssetMutationGuardUsecase::new()
+        .execute(
+            &workspace(),
+            WorkspaceAssetMutationScope::Targets(&[]),
+            &claims,
+            &DurableAssetOriginalDeletionOperationRepository::new(temp.path.clone()),
+        )
+        .unwrap();
+    let doc_lease = LocalDocumentMutationLock::new(temp.path.clone())
+        .acquire(&workspace(), &document())
+        .unwrap();
+    let wrong_origin = claims.clone();
+    assert!(
+        runtime
+            .execute_with_logger_and_handoff_with_guards(
+                command(),
+                &mut RecordingRestoreLogger::default(),
+                &doc_lease,
+                &root_lease,
+                &wrong_origin,
+                |_, _, _| panic!("wrong-origin handoff"),
+            )
+            .is_err()
+    );
+    assert_eq!(history_count(&temp), 3);
+    assert_eq!(current_version(&temp), *current.version_id());
+    assert!(associations(&temp).is_empty());
+    let restored = runtime
+        .execute_with_logger_and_handoff_with_guards(
+            command(),
+            &mut RecordingRestoreLogger::default(),
+            &doc_lease,
+            &root_lease,
+            &claims,
+            |_, _, _| {
+                assert!(claims.acquire(&workspace()).is_err());
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(current_version(&temp), *restored.version_id());
+    assert_eq!(history_count(&temp), 4);
+    assert_eq!(associations(&temp).len(), 1);
+}
+
+#[test]
 fn local_restore_commits_new_revision_projects_attachments_and_replays_after_restart() {
     let temp = TempRoot::new();
     seed_asset_object(&temp);

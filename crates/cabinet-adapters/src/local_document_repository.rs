@@ -93,15 +93,34 @@ impl LocalDocumentRepository {
     }
 }
 
-impl DocumentRepository for LocalDocumentRepository {
-    fn put_current(
+impl LocalDocumentRepository {
+    pub(crate) fn verify_current_path_identity(&self, workspace: &WorkspaceId, record: &CurrentDocumentRecord) -> Result<(), DocumentRepositoryError> {
+        let content = fs::read_to_string(self.path_index_path(workspace, record.path()))
+            .map_err(|_| DocumentRepositoryError::StorageUnavailable)?;
+        let document_id = DocumentId::new(content.trim())
+            .map_err(|_| DocumentRepositoryError::CorruptedMetadata)?;
+        if &document_id == record.document_id() {
+            Ok(())
+        } else {
+            Err(DocumentRepositoryError::CorruptedMetadata)
+        }
+    }
+
+    pub(crate) fn current_publication_paths(&self, workspace: &WorkspaceId, record: &CurrentDocumentRecord) -> [PathBuf; 3] {
+        [self.metadata_path(workspace, record.document_id()), self.body_path(workspace, record.document_id()), self.path_index_path(workspace, record.path())]
+    }
+
+    pub(crate) fn put_current_with_removed_path_completion(
         &mut self,
         workspace_id: &WorkspaceId,
         record: CurrentDocumentRecord,
+        mut complete_removed_path: impl FnMut(&Path) -> Result<(), DocumentRepositoryError>,
     ) -> Result<(), DocumentRepositoryError> {
         if let Some(existing) = self.read_current_from_id(workspace_id, record.document_id())? {
             if existing.path() != record.path() {
-                remove_file_if_exists(self.path_index_path(workspace_id, existing.path()))?;
+                let old_path = self.path_index_path(workspace_id, existing.path());
+                remove_file_if_exists(old_path.clone())?;
+                complete_removed_path(&old_path)?;
             }
         }
 
@@ -117,6 +136,13 @@ impl DocumentRepository for LocalDocumentRepository {
             self.path_index_path(workspace_id, record.path()),
             format!("{}\n", record.document_id().as_str()),
         )
+    }
+
+}
+
+impl DocumentRepository for LocalDocumentRepository {
+    fn put_current(&mut self, workspace_id: &WorkspaceId, record: CurrentDocumentRecord) -> Result<(), DocumentRepositoryError> {
+        self.put_current_with_removed_path_completion(workspace_id, record, |_| Ok(()))
     }
 
     fn get_current_by_id(
@@ -291,6 +317,31 @@ struct StoredDocumentMetadata {
 fn read_metadata(path: &Path) -> Result<StoredDocumentMetadata, DocumentRepositoryError> {
     let content =
         fs::read_to_string(path).map_err(|_| DocumentRepositoryError::CorruptedMetadata)?;
+    decode_metadata(&content)
+}
+
+/// Validates a bounded current metadata snapshot without reading body or history storage.
+pub(crate) fn validate_current_metadata_identity(
+    content: &str,
+    document_id: &DocumentId,
+) -> Result<(), DocumentRepositoryError> {
+    let mut keys = std::collections::HashSet::new();
+    for line in content.lines() {
+        let key = line
+            .split_once('=')
+            .ok_or(DocumentRepositoryError::CorruptedMetadata)?
+            .0;
+        if !keys.insert(key) {
+            return Err(DocumentRepositoryError::CorruptedMetadata);
+        }
+    }
+    if decode_metadata(content)?.metadata.id() != document_id {
+        return Err(DocumentRepositoryError::CorruptedMetadata);
+    }
+    Ok(())
+}
+
+fn decode_metadata(content: &str) -> Result<StoredDocumentMetadata, DocumentRepositoryError> {
     let mut id = None;
     let mut title = None;
     let mut document_path = None;

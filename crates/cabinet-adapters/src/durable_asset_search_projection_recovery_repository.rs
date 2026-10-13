@@ -14,8 +14,10 @@ use cabinet_ports::asset_search_projection_recovery::{
 };
 
 use crate::local_atomic_file::write_text_atomically;
+use crate::local_reference_snapshot_io::{read_bounded_text, validate_directories};
 
 const SCHEMA: &str = "schema\t1";
+const MAX_RECORD_BYTES: usize = 1_048_576;
 
 /// Filesystem-backed post-commit recovery intent store for the asset projection queue.
 #[derive(Debug, Clone)]
@@ -29,6 +31,14 @@ impl DurableAssetSearchProjectionRecoveryRepository {
     }
     fn records_root(&self) -> PathBuf {
         self.root.join("operations").join("asset-search-recovery")
+    }
+    fn validate_records_root(&self) -> Result<(), AssetSearchProjectionRecoveryError> {
+        validate_directories(&self.root, &self.records_root()).map_err(|error| match error {
+            cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError::StorageUnavailable => {
+                AssetSearchProjectionRecoveryError::StorageUnavailable
+            }
+            _ => AssetSearchProjectionRecoveryError::CorruptedRecord,
+        })
     }
     fn record_path(&self, recovery: &AssetSearchProjectionRecovery) -> PathBuf {
         self.records_root().join(format!(
@@ -44,6 +54,8 @@ impl AssetSearchProjectionRecoveryRepository for DurableAssetSearchProjectionRec
         recovery: AssetSearchProjectionRecovery,
     ) -> Result<AssetSearchProjectionRecoveryRecordOutcome, AssetSearchProjectionRecoveryError>
     {
+        validate_record_size(&recovery)?;
+        self.validate_records_root()?;
         match read_recovery(&self.record_path(&recovery)) {
             Ok(current) if current.idempotency_key() == recovery.idempotency_key() => {
                 Ok(AssetSearchProjectionRecoveryRecordOutcome::AlreadyPresent)
@@ -64,6 +76,7 @@ impl AssetSearchProjectionRecoveryRepository for DurableAssetSearchProjectionRec
         if limit == 0 {
             return Err(AssetSearchProjectionRecoveryError::InvalidLimit);
         }
+        self.validate_records_root()?;
         let entries = match fs::read_dir(self.records_root()) {
             Ok(entries) => entries,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -103,6 +116,8 @@ impl AssetSearchProjectionRecoveryRepository for DurableAssetSearchProjectionRec
         if !recovery.is_completed() {
             return Err(AssetSearchProjectionRecoveryError::Conflict);
         }
+        validate_record_size(&recovery)?;
+        self.validate_records_root()?;
         let path = self.record_path(&recovery);
         match read_recovery(&path) {
             Ok(current)
@@ -131,16 +146,36 @@ enum ReadError {
     Repository(AssetSearchProjectionRecoveryError),
 }
 fn read_recovery(path: &Path) -> Result<AssetSearchProjectionRecovery, ReadError> {
-    let text = fs::read_to_string(path).map_err(|error| {
-        if error.kind() == ErrorKind::NotFound {
-            ReadError::NotFound
-        } else {
-            ReadError::Repository(AssetSearchProjectionRecoveryError::StorageUnavailable)
-        }
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => (),
+        Ok(_) => return Err(ReadError::Repository(AssetSearchProjectionRecoveryError::CorruptedRecord)),
+        Err(error) if error.kind() == ErrorKind::NotFound => return Err(ReadError::NotFound),
+        Err(_) => return Err(ReadError::Repository(AssetSearchProjectionRecoveryError::StorageUnavailable)),
+    }
+    use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError as Error;
+    let text = read_bounded_text(path, MAX_RECORD_BYTES as u64, Error::StorageUnavailable).map_err(|error| {
+        ReadError::Repository(match error {
+            Error::StorageUnavailable => AssetSearchProjectionRecoveryError::StorageUnavailable,
+            _ => AssetSearchProjectionRecoveryError::CorruptedRecord,
+        })
     })?;
     decode_recovery(&text).map_err(ReadError::Repository)
 }
 fn encode_recovery(recovery: &AssetSearchProjectionRecovery) -> String {
+    encode_recovery_with_workspace(recovery, &hex_encode(recovery.work().workspace_id().as_str()))
+}
+fn encoded_record_size(recovery: &AssetSearchProjectionRecovery) -> Option<usize> {
+    // All other codec fields are bounded domain values; the checksum has fixed width.
+    recovery.work().workspace_id().as_str().len().checked_mul(2)?
+        .checked_add(encode_recovery_with_workspace(recovery, "").len())
+}
+fn validate_record_size(recovery: &AssetSearchProjectionRecovery) -> Result<(), AssetSearchProjectionRecoveryError> {
+    match encoded_record_size(recovery) {
+        Some(size) if size <= MAX_RECORD_BYTES => Ok(()),
+        _ => Err(AssetSearchProjectionRecoveryError::CorruptedRecord),
+    }
+}
+fn encode_recovery_with_workspace(recovery: &AssetSearchProjectionRecovery, workspace: &str) -> String {
     let work = recovery.work();
     let (change, revision) = match work.change() {
         AssetSearchProjectionChange::Upsert(value) => ("upsert", value.as_str()),
@@ -148,7 +183,7 @@ fn encode_recovery(recovery: &AssetSearchProjectionRecovery) -> String {
     };
     let payload = format!(
         "workspace\t{}\nasset\t{}\nchange\t{change}\nrevision\t{revision}\nstate\t{}\nattempt\t{}\ncompleted\t{}\n",
-        hex_encode(work.workspace_id().as_str()),
+        workspace,
         work.asset_id().as_str(),
         encode_state(work.state()),
         work.attempt(),
@@ -272,4 +307,61 @@ fn hex_decode(value: &str) -> Result<String, AssetSearchProjectionRecoveryError>
         })
         .collect::<Result<Vec<_>, _>>()?;
     String::from_utf8(bytes).map_err(|_| AssetSearchProjectionRecoveryError::CorruptedRecord)
+}
+
+#[cfg(test)]
+mod byte_budget_tests {
+    use super::*;
+
+    fn recovery(workspace: &str, state: AssetSearchProjectionWorkState, attempt: u32, deleted: bool, completed: bool) -> AssetSearchProjectionRecovery {
+        let revision = "a".repeat(64);
+        let change = if deleted {
+            AssetSearchProjectionChange::Delete(AssetSearchTombstone::from_sha256_hex(&revision).unwrap())
+        } else {
+            AssetSearchProjectionChange::Upsert(AssetMetadataDigest::from_sha256_hex(&revision).unwrap())
+        };
+        AssetSearchProjectionRecovery::restore(AssetSearchProjectionWork::restore(
+            WorkspaceId::new(workspace).unwrap(), AssetId::from_sha256_hex(&revision).unwrap(), change, state, attempt,
+        ).unwrap(), completed)
+    }
+
+    #[test]
+    fn checked_budget_matches_actual_codec_for_every_state_and_revision_kind() {
+        for state in [AssetSearchProjectionWorkState::Pending, AssetSearchProjectionWorkState::Indexing,
+            AssetSearchProjectionWorkState::Ready, AssetSearchProjectionWorkState::RetryScheduled, AssetSearchProjectionWorkState::Failed] {
+            let attempts: &[u32] = if state == AssetSearchProjectionWorkState::Pending { &[0] } else { &[1, 10, u32::MAX] };
+            for &attempt in attempts {
+                for deleted in [false, true] {
+                    for completed in [false, true] {
+                        let value = recovery("한글😀-workspace", state, attempt, deleted, completed);
+                        let encoded = encode_recovery(&value);
+                        assert_eq!(encoded_record_size(&value), Some(encoded.len()));
+                        assert_eq!(decode_recovery(&encoded).unwrap(), value);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unicode_producer_budget_matches_codec_at_and_around_the_byte_limit() {
+        let mut saw_exact = false;
+        for attempt in [1, 10] {
+            let seed = recovery("한😀", AssetSearchProjectionWorkState::Indexing, attempt, false, false);
+            let overhead = encode_recovery_with_workspace(&seed, "").len();
+            let workspace_bytes = (MAX_RECORD_BYTES - overhead) / 2;
+            for extra in [0, 1] {
+                let workspace = format!("한😀{}", "w".repeat(workspace_bytes - "한😀".len() + extra));
+                for completed in [false, true] {
+                    let value = recovery(&workspace, AssetSearchProjectionWorkState::Indexing, attempt, false, completed);
+                    let encoded = encode_recovery(&value);
+                    assert_eq!(encoded_record_size(&value), Some(encoded.len()));
+                    saw_exact |= encoded.len() == MAX_RECORD_BYTES;
+                    assert_eq!(validate_record_size(&value).is_ok(), encoded.len() <= MAX_RECORD_BYTES);
+                    assert_eq!(decode_recovery(&encoded).unwrap(), value);
+                }
+            }
+        }
+        assert!(saw_exact, "matrix must exercise exact producer boundary");
+    }
 }

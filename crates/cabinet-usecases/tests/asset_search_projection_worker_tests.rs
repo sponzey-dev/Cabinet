@@ -26,7 +26,49 @@ fn asset_projection_worker_requires_a_typed_worker_contract() {
 }
 
 #[test]
-fn worker_projects_current_metadata_and_tombstones_without_catalog_scan() {
+fn deferred_asset_admission_does_not_consume_work_or_write_projection() {
+    let record = record();
+    let pending = AssetSearchProjectionWork::upsert(
+        WorkspaceId::new("workspace").unwrap(),
+        record.metadata().id().clone(),
+        AssetMetadataDigest::from_sha256_hex(&"a".repeat(64)).unwrap(),
+    );
+    let mut queue = Queue::new(vec![pending.clone()]);
+    let mut writer = Writer::default();
+    let output = RunAssetSearchProjectionWorkerUsecase::new(
+        AssetSearchProjectionWorkerPolicy::new(10, 3).unwrap(),
+    )
+    .execute_guarded(&mut queue, &Metadata(Some(record)), &mut writer, |_| {
+        None::<()>
+    })
+    .unwrap();
+    assert_eq!(output.deferred_count(), 1);
+    assert_eq!(queue.work, vec![pending]);
+    assert_eq!((writer.upserts, writer.deletes), (0, 0));
+}
+
+#[test]
+fn stale_tombstone_preserves_reimported_current_metadata() {
+    let record = record();
+    let mut queue = Queue::new(vec![AssetSearchProjectionWork::delete(
+        WorkspaceId::new("workspace").unwrap(),
+        record.metadata().id().clone(),
+        AssetSearchTombstone::from_sha256_hex(&"b".repeat(64)).unwrap(),
+    )]);
+    let mut writer = Writer::default();
+    let output = RunAssetSearchProjectionWorkerUsecase::new(
+        AssetSearchProjectionWorkerPolicy::new(10, 3).unwrap(),
+    )
+    .execute_guarded(&mut queue, &Metadata(Some(record)), &mut writer, |_| {
+        Some(())
+    })
+    .unwrap();
+    assert_eq!(output.ready_count(), 1);
+    assert_eq!((writer.upserts, writer.deletes), (1, 0));
+}
+
+#[test]
+fn worker_reconciles_upsert_and_tombstone_from_current_metadata_without_catalog_scan() {
     let workspace = WorkspaceId::new("workspace").unwrap();
     let record = record();
     let asset = record.metadata().id().clone();
@@ -52,12 +94,40 @@ fn worker_projects_current_metadata_and_tombstones_without_catalog_scan() {
     .unwrap();
 
     assert_eq!(output.ready_count(), 2);
-    assert_eq!(writer.upserts, 1);
-    assert_eq!(writer.deletes, 1);
-    assert!(repository
-        .work
-        .iter()
-        .all(|work| work.state() == AssetSearchProjectionWorkState::Ready));
+    assert_eq!(writer.upserts, 2);
+    assert_eq!(writer.deletes, 0);
+    assert!(
+        repository
+            .work
+            .iter()
+            .all(|work| work.state() == AssetSearchProjectionWorkState::Ready)
+    );
+}
+
+#[test]
+fn absent_current_metadata_removes_projection_for_upsert_and_tombstone() {
+    let workspace = WorkspaceId::new("workspace").unwrap();
+    let asset = record().metadata().id().clone();
+    let mut queue = Queue::new(vec![
+        AssetSearchProjectionWork::upsert(
+            workspace.clone(),
+            asset.clone(),
+            AssetMetadataDigest::from_sha256_hex(&"a".repeat(64)).unwrap(),
+        ),
+        AssetSearchProjectionWork::delete(
+            workspace,
+            asset,
+            AssetSearchTombstone::from_sha256_hex(&"b".repeat(64)).unwrap(),
+        ),
+    ]);
+    let mut writer = Writer::default();
+    let output = RunAssetSearchProjectionWorkerUsecase::new(
+        AssetSearchProjectionWorkerPolicy::new(10, 3).unwrap(),
+    )
+    .execute(&mut queue, &Metadata(None), &mut writer)
+    .unwrap();
+    assert_eq!(output.ready_count(), 2);
+    assert_eq!((writer.upserts, writer.deletes), (0, 2));
 }
 
 #[test]

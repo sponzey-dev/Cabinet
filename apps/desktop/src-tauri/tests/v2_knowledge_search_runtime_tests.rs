@@ -1,6 +1,8 @@
 use cabinet_desktop_shell::{
     DesktopDocumentAuthoringRequestDto, DesktopDocumentAuthoringRuntime, DesktopProjectionRuntime,
     DesktopV2KnowledgeAccessRuntime, DesktopV2KnowledgeReadRequestDto,
+    DesktopV2KnowledgeSearchCommandResponse, DesktopV2KnowledgeSearchItemDto,
+    DesktopV2KnowledgeSearchPageDto,
     DesktopV2KnowledgeSearchRequestDto, DesktopV2KnowledgeSearchRuntime,
 };
 use cabinet_domain::asset::{
@@ -204,12 +206,12 @@ fn selected_fts5_desktop_v2_runtime_meets_local_10k_p95() {
     };
 
     for _ in 0..WARM_UP_SAMPLES {
-        assert!(runtime.execute(request.clone()).ok);
+        assert!(complete_latency_page(&runtime.execute(request.clone())));
     }
     let mut samples = Vec::with_capacity(QUERY_SAMPLES);
     for _ in 0..QUERY_SAMPLES {
         let started = Instant::now();
-        assert!(runtime.execute(request.clone()).ok);
+        assert!(complete_latency_page(&runtime.execute(request.clone())));
         samples.push(started.elapsed());
     }
     samples.sort_unstable();
@@ -223,6 +225,65 @@ fn selected_fts5_desktop_v2_runtime_meets_local_10k_p95() {
     println!(
         "selected_fts5_desktop_v2_local_10k_p95_ms={p95_ms:.3} budget_ms={LOCAL_UI_P95_LIMIT_MS} resolution=nanosecond",
     );
+}
+
+#[test]
+fn selected_search_latency_evidence_rejects_empty_incomplete_or_duplicate_pages() {
+    let valid = DesktopV2KnowledgeSearchCommandResponse {
+        ok: true,
+        data: Some(DesktopV2KnowledgeSearchPageDto {
+            items: (0..20).map(|ordinal| DesktopV2KnowledgeSearchItemDto {
+                resource: format!("fixture-resource-{ordinal}"),
+                title: "Safe title".into(),
+                snippet: String::new(),
+                citation: "Safe citation".into(),
+                source: "document".into(),
+                source_revision: "fixture-item-revision".into(),
+            }).collect(),
+            source_revision: "fixture-page-revision".into(),
+            next_cursor: Some("fixture-continuation".into()),
+        }),
+        error: None,
+        retryable: false,
+    };
+    assert!(complete_latency_page(&valid));
+    for case in ["failed", "missing", "empty", "short", "duplicate", "cursor", "revision", "resource", "source", "item_revision"] {
+        let mut invalid = valid.clone();
+        match case {
+            "failed" => invalid.ok = false,
+            "missing" => invalid.data = None,
+            "empty" => invalid.data.as_mut().unwrap().items.clear(),
+            "short" => { invalid.data.as_mut().unwrap().items.pop(); }
+            "duplicate" => {
+                let page = invalid.data.as_mut().unwrap();
+                page.items[1].resource = page.items[0].resource.clone();
+            }
+            "cursor" => invalid.data.as_mut().unwrap().next_cursor = None,
+            "revision" => invalid.data.as_mut().unwrap().source_revision.clear(),
+            "resource" => invalid.data.as_mut().unwrap().items[0].resource.clear(),
+            "source" => invalid.data.as_mut().unwrap().items[0].source = "unsupported".into(),
+            "item_revision" => invalid.data.as_mut().unwrap().items[0].source_revision.clear(),
+            _ => unreachable!(),
+        }
+        assert!(!complete_latency_page(&invalid), "reject {case} latency evidence");
+    }
+}
+
+fn complete_latency_page(response: &DesktopV2KnowledgeSearchCommandResponse) -> bool {
+    if !response.ok { return false; }
+    let Some(page) = &response.data else { return false; };
+    page.items.len() == 20
+        && !page.source_revision.trim().is_empty()
+        && page.next_cursor.as_ref().is_some_and(|cursor| !cursor.trim().is_empty())
+        && page.items.iter().all(|item| {
+            !item.resource.trim().is_empty()
+                && !item.title.trim().is_empty()
+                && !item.citation.trim().is_empty()
+                && !item.source_revision.trim().is_empty()
+                && matches!(item.source.as_str(), "document" | "asset_metadata")
+        })
+        && page.items.iter().map(|item| &item.resource)
+            .collect::<std::collections::HashSet<_>>().len() == 20
 }
 
 struct TempRoot {

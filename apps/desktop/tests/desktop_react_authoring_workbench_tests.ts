@@ -82,7 +82,7 @@ test("React authoring keeps the Milkdown adapter stable while typing", async () 
   assert.match(workbench, /stableDocumentEditorAdapters = new Map/u);
   assert.match(
     workbench,
-    /getStableDocumentEditorSurfaceAdapter\(\s*snapshot,\s*callbacks,\s*body,\s*assets,\s*documentLinkSuggestionProvider,\s*\)/u,
+    /getStableDocumentEditorSurfaceAdapter\(\s*snapshot,\s*editorCallbacks,\s*body,\s*assets,\s*documentLinkSuggestionProvider,\s*\)/u,
   );
   assert.match(workbench, /stableDocumentEditorAdapters\.get\(cacheKey\)/u);
   assert.match(
@@ -487,7 +487,7 @@ test("React authoring workbench renders split source preview table and semantic 
   assertNoUnidentifiedInteractiveControls(markup);
 });
 
-test("React authoring workbench exposes a Milkdown surface host without a plain text entry", () => {
+test("React authoring workbench exposes a Milkdown surface with a separate source-edit action", () => {
   const markup = renderToStaticMarkup(
     createDesktopDocumentAuthoringWorkbenchElement(snapshot(), callbacks()),
   );
@@ -497,12 +497,23 @@ test("React authoring workbench exposes a Milkdown surface host without a plain 
   assert.match(markup, /data-milkdown-host="runtime-mount"/);
   assert.match(markup, /aria-label="문서 편집"/);
   assert.doesNotMatch(markup, /data-action="open-plain-text-editor"/);
-  assert.doesNotMatch(markup, /aria-label="Markdown 원문 편집"/);
-  assert.doesNotMatch(markup, />원문 편집<\/button>/);
+  assert.match(markup, /data-action="open-markdown-source"/);
+  assert.match(markup, /<span>원문 편집<\/span><\/button>/);
   assert.doesNotMatch(markup, /data-codemirror-host="pending"/);
   assert.doesNotMatch(markup, /aria-label="Markdown 미리보기"/);
   assert.doesNotMatch(markup, /authoring-mode-(?:source|split|preview)/);
   assert.doesNotMatch(markup, /data-wysiwyg-block/);
+});
+
+test("React authoring workbench exposes an explicit Markdown source-edit action", () => {
+  const markup = renderToStaticMarkup(
+    createDesktopDocumentAuthoringWorkbenchElement(snapshot(), callbacks()),
+  );
+
+  assert.match(markup, /data-action="open-markdown-source"/);
+  assert.match(markup, /aria-label="원문 편집"/);
+  assert.doesNotMatch(markup, /role="dialog"[^>]*aria-labelledby="document-source-dialog-title"/);
+  assert.doesNotMatch(markup, /aria-label="Markdown 원문 편집"/);
 });
 
 test("React authoring workbench renders Milkdown host without legacy WYSIWYG blocks", () => {
@@ -538,7 +549,7 @@ test("React authoring workbench renders Milkdown host without legacy WYSIWYG blo
   assert.doesNotMatch(markup, /aria-label="Markdown 미리보기"/);
 });
 
-test("React authoring Milkdown fallback stays hidden without exposing raw source", () => {
+test("React authoring Milkdown fallback offers source editing without exposing raw HTML", () => {
   const document = {
     ...snapshot(),
     body: [
@@ -549,8 +560,9 @@ test("React authoring Milkdown fallback stays hidden without exposing raw source
   };
   const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, callbacks()));
   assert.match(markup, /data-editor-surface="milkdown"/);
-  assert.doesNotMatch(markup, /data-cabinet-fallback-reason="raw_html"/);
-  assert.doesNotMatch(markup, />원문에서 편집<\/button>/);
+  assert.match(markup, /data-cabinet-fallback-reason="raw_html"/);
+  assert.match(markup, /data-action="edit-unsupported-markdown-source"/);
+  assert.match(markup, />원문에서 편집<\/button>/);
   assert.doesNotMatch(markup, /globalThis\.compromised|<script>|&lt;script/);
 });
 
@@ -571,7 +583,7 @@ test("React authoring Milkdown references do not render confusing out-of-band bu
   assert.doesNotMatch(surface, /\[\[Target Document|!\[\[asset:|asset-private|https:\/\/example\.com\/private|\.md\b/);
 });
 
-test("React authoring Milkdown code and callout source stay hidden from default surface without source fallback UI", () => {
+test("React authoring callout fallback opens source editing while unsupported source stays hidden", () => {
   const document = {
     ...snapshot(),
     body: [
@@ -591,8 +603,10 @@ test("React authoring Milkdown code and callout source stay hidden from default 
   const surface = markup.match(/<section class="milkdown-document-surface"[\s\S]*?<\/section>/)?.[0] ?? "";
 
   assert.match(surface, /data-editor-surface="milkdown"/);
-  assert.doesNotMatch(surface, /data-cabinet-fallback-reason="callout"/);
-  assert.doesNotMatch(surface, /```|fn main|\[!NOTE]|참고|인용 내용|원문에서 편집/);
+  assert.match(surface, /data-cabinet-fallback-reason="callout"/);
+  assert.match(surface, /data-cabinet-fallback-reason="code_block"/);
+  assert.equal((surface.match(/data-action="edit-unsupported-markdown-source"/g) ?? []).length, 2);
+  assert.doesNotMatch(surface, /```|fn main|\[!NOTE]|참고|인용 내용/);
 });
 
 function assertNoUnidentifiedInteractiveControls(markup: string): void {

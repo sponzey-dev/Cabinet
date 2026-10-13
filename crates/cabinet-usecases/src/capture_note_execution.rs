@@ -1,5 +1,5 @@
 use cabinet_domain::capture_note::{
-    CaptureCommitReceipt, CaptureFacts, CaptureNoteEvent, CaptureNoteOperationState,
+    transition_capture_note, CaptureCommitReceipt, CaptureFacts, CaptureNoteEvent, CaptureNoteOperationState,
 };
 use cabinet_domain::document::{DocumentBody, DocumentBodyPolicy, DocumentId};
 use cabinet_domain::version::{DocumentRevisionNumber, VersionId};
@@ -26,6 +26,7 @@ use crate::resume_capture_note_recovery::{
     ResumeCaptureNoteRecoveryInput, ResumeCaptureNoteRecoveryUsecase,
 };
 use crate::start_capture_note_operation::{
+    commit_intent_state,
     StartCaptureNoteOperationError, StartCaptureNoteOperationInput,
     StartCaptureNoteOperationUsecase,
 };
@@ -87,6 +88,9 @@ impl CaptureNoteError {
     }
 }
 
+/// Receipt-bearing recovery repairs projections without another document commit.
+/// Receiptless failures retry only the exact idempotent commit port request;
+/// callers must serialize the lifecycle and all effects in the same authority.
 pub struct CaptureNoteUsecase {
     body_policy: DocumentBodyPolicy,
 }
@@ -125,13 +129,42 @@ impl CaptureNoteUsecase {
             .map_err(|_| CaptureNoteError::InvalidInput)?;
         let facts = input.facts;
         let started = StartCaptureNoteOperationUsecase::new()
-            .execute(
+            .execute_for_validated_capture(
                 StartCaptureNoteOperationInput::new(&input.workspace_id, facts.clone()),
                 journal,
                 state,
             )
             .map_err(map_start_error)?;
-        if started.state() == CaptureNoteOperationState::RecoveryRequired {
+        let current = state
+            .load(&workspace, facts.operation_id())
+            .map_err(|_| CaptureNoteError::RecoveryRequired)?
+            .ok_or(CaptureNoteError::RecoveryRequired)?;
+        if current.workspace_id() != &workspace
+            || current.facts() != &facts
+            || current.state() != started.state()
+        {
+            return Err(CaptureNoteError::RecoveryRequired);
+        }
+        if current.commit_receipt().is_some() {
+            let interrupted = match current.state() {
+                // Legacy receipt-only checkpoint, or an acknowledged outcome
+                // lost after publishing the combined metadata-intent checkpoint.
+                CaptureNoteOperationState::CommittingDocument => Some(CaptureNoteEvent::DocumentCommitFailed),
+                CaptureNoteOperationState::RecordingMetadata => Some(CaptureNoteEvent::MetadataRecordFailed),
+                _ => None,
+            };
+            if let Some(event) = interrupted {
+                self.advance(&input.workspace_id, &facts, event, state)?;
+            }
+        }
+        if current.commit_receipt().is_some()
+            && matches!(
+                current.state(),
+                CaptureNoteOperationState::RecoveryRequired
+                    | CaptureNoteOperationState::CommittingDocument
+                    | CaptureNoteOperationState::RecordingMetadata
+            )
+        {
             ResumeCaptureNoteRecoveryUsecase::new()
                 .execute(
                     ResumeCaptureNoteRecoveryInput::new(&input.workspace_id, facts.clone()),
@@ -153,28 +186,38 @@ impl CaptureNoteUsecase {
                 ),
             ));
         }
-        if started.state() != CaptureNoteOperationState::Draft {
-            return Err(CaptureNoteError::RecoveryRequired);
+        match current.state() {
+            CaptureNoteOperationState::Draft | CaptureNoteOperationState::Validating
+                | CaptureNoteOperationState::Claiming if current.commit_receipt().is_none() => {
+                // Body validation and immutable facts claim already succeeded above.
+                // No external effect lies between these domain transitions. Publish
+                // their commit-intent checkpoint atomically before canonical I/O,
+                // leaving Draft retryable if that publication fails before writing.
+                // Older writers may have persisted one of the pure intermediate
+                // states. Finish only its remaining transitions, using exact CAS.
+                let next_state = commit_intent_state(current.state())
+                    .map_err(|_| CaptureNoteError::RecoveryRequired)?;
+                let replacement = CaptureNoteOperationStateRecord::new(
+                    workspace.clone(), facts.clone(), next_state,
+                );
+                if state.compare_and_replace(&workspace, facts.operation_id(), current.state(), replacement)
+                    .map_err(|_| CaptureNoteError::RecoveryRequired)?
+                    != CaptureNoteOperationStateCompareAndReplace::Applied {
+                    return Err(CaptureNoteError::RecoveryRequired);
+                }
+            }
+            CaptureNoteOperationState::RecoveryRequired if current.commit_receipt().is_none() => {
+                self.advance(
+                    &input.workspace_id,
+                    &facts,
+                    CaptureNoteEvent::DocumentCommitRetryRequested,
+                    state,
+                )?;
+            }
+            CaptureNoteOperationState::CommittingDocument if current.commit_receipt().is_none() => {
+            }
+            _ => return Err(CaptureNoteError::RecoveryRequired),
         }
-
-        self.advance(
-            &input.workspace_id,
-            &facts,
-            CaptureNoteEvent::ValidationRequested,
-            state,
-        )?;
-        self.advance(
-            &input.workspace_id,
-            &facts,
-            CaptureNoteEvent::ValidationSucceeded,
-            state,
-        )?;
-        self.advance(
-            &input.workspace_id,
-            &facts,
-            CaptureNoteEvent::ClaimPersisted,
-            state,
-        )?;
         let committed = match execution.commit_canonical_markdown(
             CaptureNoteDocumentCommitRequest::new(workspace.clone(), facts.clone(), body),
         ) {
@@ -189,12 +232,6 @@ impl CaptureNoteUsecase {
             }
         };
         self.persist_commit_receipt(&workspace, &facts, &committed, state)?;
-        self.advance(
-            &input.workspace_id,
-            &facts,
-            CaptureNoteEvent::DocumentCommitted,
-            state,
-        )?;
         if RecordCaptureInboxMetadataUsecase::new()
             .execute(
                 RecordCaptureInboxMetadataInput::new(&input.workspace_id, facts.clone()),
@@ -293,10 +330,14 @@ impl CaptureNoteUsecase {
         }
         let receipt =
             CaptureCommitReceipt::new(committed.version_id().clone(), committed.revision_number());
+        // Receipt and pure next-state intent share one acknowledged publication;
+        // metadata effects remain after this exact CAS succeeds.
+        let next_state = transition_capture_note(current.state(), CaptureNoteEvent::DocumentCommitted)
+            .map_err(|_| CaptureNoteError::RecoveryRequired)?.next_state;
         let replacement = CaptureNoteOperationStateRecord::new(
             workspace.clone(),
             facts.clone(),
-            CaptureNoteOperationState::CommittingDocument,
+            next_state,
         )
         .with_commit_receipt(receipt);
         match state

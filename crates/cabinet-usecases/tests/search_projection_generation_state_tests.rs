@@ -9,6 +9,24 @@ use cabinet_usecases::search_projection_generation_state::{
 };
 
 #[test]
+fn acknowledged_but_unpersisted_generation_transition_is_not_success() {
+    for current in [None, Some(SearchProjectionGeneration::absent())] {
+        let mut repository = FakeRepository {
+            current,
+            suppress_write: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            AdvanceSearchProjectionGenerationUsecase::new().execute(
+                AdvanceSearchProjectionGenerationInput::build_requested(),
+                &mut repository
+            ),
+            Err(SearchProjectionGenerationStateError::Conflict)
+        );
+    }
+}
+
+#[test]
 fn build_request_persists_initial_generation_from_absent_state() {
     let mut repository = FakeRepository::default();
     let output = AdvanceSearchProjectionGenerationUsecase::new()
@@ -66,6 +84,7 @@ fn unavailable_or_corrupt_generation_state_fails_closed() {
 
 #[derive(Default)]
 struct FakeRepository {
+    suppress_write: bool,
     current: Option<SearchProjectionGeneration>,
     get_error: Option<SearchProjectionGenerationRepositoryError>,
     replace_error: Option<SearchProjectionGenerationRepositoryError>,
@@ -88,7 +107,9 @@ impl SearchProjectionGenerationRepository for FakeRepository {
         if self.current.is_some() {
             return Ok(SearchProjectionGenerationCreateOutcome::AlreadyExists);
         }
-        self.current = Some(generation);
+        if !self.suppress_write {
+            self.current = Some(generation);
+        }
         Ok(SearchProjectionGenerationCreateOutcome::Created)
     }
     fn replace(
@@ -102,7 +123,9 @@ impl SearchProjectionGenerationRepository for FakeRepository {
         if self.current != Some(expected) {
             return Err(SearchProjectionGenerationRepositoryError::Conflict);
         }
-        self.current = Some(generation);
+        if !self.suppress_write {
+            self.current = Some(generation);
+        }
         Ok(())
     }
 }

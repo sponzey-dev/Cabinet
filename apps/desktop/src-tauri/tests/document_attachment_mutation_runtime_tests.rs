@@ -42,6 +42,302 @@ use cabinet_usecases::project_current_document_revision::{
 };
 
 #[test]
+fn revisioned_attachment_rejects_pending_original_deletion_before_any_write() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_domain::asset_original_deletion_operation::{
+        AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId,
+        AssetOriginalDeletionState,
+    };
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+    let temp = TempRoot::new("revisioned-reserved-target");
+    seed_current(&temp);
+    seed_asset(&temp, 'a', "fixture.pdf");
+    let runtime = runtime(&temp);
+    DurableAssetOriginalDeletionOperationRepository::new(temp.path.clone())
+        .reserve(
+            AssetOriginalDeletionOperation::restore(
+                AssetOriginalDeletionOperationId::new("fixture-original-delete").unwrap(),
+                workspace(),
+                asset_id('a'),
+                1,
+                AssetOriginalDeletionState::Reserving,
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    let before = canonical_files(&temp);
+    let response = runtime.execute(link_request(
+        "operation-reserved",
+        "version-1",
+        'a',
+        "Fixture",
+    ));
+    assert!(
+        !response.ok,
+        "reserved mutation unexpectedly succeeded: {response:?}"
+    );
+    assert_eq!(history_count(&temp), 1);
+    assert_associations(&temp, &[]);
+    assert_eq!(canonical_files(&temp), before);
+}
+
+#[test]
+fn document_projection_worker_blocks_reserved_canonical_reference_even_without_physical_relation() {
+    use cabinet_adapters::durable_projection_work_repository::DurableProjectionWorkRepository;
+    use cabinet_ports::projection_work::ProjectionWorkRepository;
+    for remove_physical in [false, true] {
+        let temp = TempRoot::new("worker-canonical-reservation");
+        seed_current(&temp);
+        seed_asset(&temp, 'a', "fixture.pdf");
+        seed_asset_object(&temp, 'a');
+        assert!(runtime(&temp).execute(link_request("attach-for-worker", "version-1", 'a', "Fixture")).ok);
+        let worker = DesktopProjectionRuntime::new(temp.path.clone(), 4096, 20, 3).unwrap();
+        if remove_physical {
+            DurableAssetAssociationCatalog::new(temp.path.clone()).unlink(&workspace(), &asset_id('a'), &document()).unwrap();
+        }
+        reserve_original(&temp, 'a');
+        let queue = DurableProjectionWorkRepository::new(temp.path.clone());
+        let before_queue = queue.list_resumable(20).unwrap();
+        assert!(!before_queue.is_empty());
+        let before = canonical_files(&temp);
+        let response = worker.run_once();
+        assert_eq!(response.error_code.as_deref(), Some("PROJECTION_WORK_DEFERRED"));
+        assert_eq!(response.ready_count, 0);
+        assert_eq!(queue.list_resumable(20).unwrap(), before_queue);
+        assert_eq!(canonical_files(&temp), before);
+    }
+}
+
+#[test]
+fn current_delete_authorizes_canonical_and_expected_history_refs_even_without_physical_relations() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_domain::asset_original_deletion_operation::{AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId, AssetOriginalDeletionState};
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+
+    for already_deleted in [false, true] {
+        let temp = TempRoot::new("delete-canonical-scope");
+        seed_current(&temp);
+        seed_asset(&temp, 'a', "fixture.pdf");
+        seed_asset_object(&temp, 'a');
+        assert!(runtime(&temp).execute(link_request("canonical-ref", "version-1", 'a', "A")).ok);
+        let expected = current_version(&temp);
+        let command = DesktopDocumentMutationRequestDto::Delete {
+            workspace_id: workspace().as_str().into(), document_id: document().as_str().into(),
+            expected_current_version_id: expected.as_str().into(),
+        };
+        if already_deleted {
+            assert!(DesktopDocumentMutationRuntime::new(temp.path.clone(), 4096).unwrap()
+                .execute(command.clone()).ok);
+        }
+        DurableAssetAssociationCatalog::new(temp.path.clone())
+            .unlink(&workspace(), &asset_id('a'), &document()).unwrap();
+        DurableAssetOriginalDeletionOperationRepository::new(temp.path.clone()).reserve(
+            AssetOriginalDeletionOperation::restore(AssetOriginalDeletionOperationId::new("reserved-canonical").unwrap(),
+                workspace(), asset_id('a'), 1, AssetOriginalDeletionState::Reserving, None).unwrap()).unwrap();
+        let before = canonical_files(&temp);
+        let bytes = fs::read(asset_object_path(&temp, 'a')).unwrap();
+        let response = DesktopDocumentMutationRuntime::new(temp.path.clone(), 4096).unwrap()
+            .execute(command);
+        assert!(!response.ok, "canonical/expected refs must authorize even after pointer cleanup");
+        assert_eq!(response.error_code.as_deref(), Some("DOCUMENT_REVISION_RECOVERY_REQUIRED"));
+        assert_eq!(canonical_files(&temp), before);
+        assert_eq!(history_count(&temp), 2);
+        assert_eq!(fs::read(asset_object_path(&temp, 'a')).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn revisioned_attachment_claim_conflict_precedes_missing_metadata_and_releases_on_return() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let temp = TempRoot::new("revisioned-claim-before-metadata");
+    seed_current(&temp);
+    let runtime = runtime(&temp);
+    let claims = LocalWorkspaceMutationClaim::new(temp.path.clone());
+    let lease = claims.acquire(&workspace()).unwrap();
+    let before = canonical_files(&temp);
+    let response = runtime.execute(link_request(
+        "operation-conflict",
+        "version-1",
+        'a',
+        "Fixture",
+    ));
+    assert_eq!(
+        response.error_code.as_deref(),
+        Some("workspace_mutation_claim.conflict")
+    );
+    assert!(!response.ok && response.retryable);
+    assert_eq!(history_count(&temp), 1);
+    assert_eq!(canonical_files(&temp), before);
+    drop(lease);
+    let missing = runtime.execute(link_request(
+        "operation-missing",
+        "version-1",
+        'a',
+        "Fixture",
+    ));
+    assert_eq!(
+        missing.error_code.as_deref(),
+        Some("DOCUMENT_ATTACHMENT_ASSET_NOT_FOUND")
+    );
+    assert!(claims.acquire(&workspace()).is_ok());
+}
+
+#[test]
+fn revisioned_attachment_authorizes_reserved_old_reference_and_allows_unrelated_asset() {
+    let temp = TempRoot::new("revisioned-old-reference");
+    seed_current(&temp);
+    seed_asset(&temp, 'a', "old.pdf");
+    seed_asset(&temp, 'b', "new.pdf");
+    let runtime = runtime(&temp);
+    assert!(
+        runtime
+            .execute(link_request("operation-old", "version-1", 'a', "Old"))
+            .ok
+    );
+    let expected = current_version(&temp);
+    reserve_original(&temp, 'a');
+    let before = canonical_files(&temp);
+    let blocked = runtime.execute(link_request("operation-new", expected.as_str(), 'b', "New"));
+    assert!(!blocked.ok && blocked.retryable, "{blocked:?}");
+    assert_eq!(history_count(&temp), 2);
+    assert_associations(&temp, &[('a', "Old")]);
+    assert_eq!(canonical_files(&temp), before);
+
+    let other = TempRoot::new("revisioned-unrelated-reference");
+    seed_current(&other);
+    seed_asset(&other, 'b', "new.pdf");
+    let other_runtime =
+        DesktopDocumentAttachmentMutationRuntime::new(other.path.clone(), 10 * 1024 * 1024)
+            .unwrap();
+    reserve_original(&other, 'a');
+    let allowed = other_runtime.execute(link_request(
+        "operation-independent",
+        "version-1",
+        'b',
+        "New",
+    ));
+    assert!(allowed.ok, "{allowed:?}");
+    assert_eq!(history_count(&other), 2);
+    assert_associations(&other, &[('b', "New")]);
+}
+
+fn reserve_original(temp: &TempRoot, asset: char) {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_domain::asset_original_deletion_operation::{
+        AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId,
+        AssetOriginalDeletionState,
+    };
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+    DurableAssetOriginalDeletionOperationRepository::new(temp.path.clone())
+        .reserve(
+            AssetOriginalDeletionOperation::restore(
+                AssetOriginalDeletionOperationId::new("fixture-original-delete").unwrap(),
+                workspace(),
+                asset_id(asset),
+                1,
+                AssetOriginalDeletionState::Reserving,
+                None,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+}
+
+#[test]
+fn revisioned_attachment_corrupt_unrelated_journal_is_fail_closed_and_path_free() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let temp = TempRoot::new("revisioned-corrupt-reservation");
+    seed_current(&temp);
+    seed_asset(&temp, 'a', "fixture.pdf");
+    let runtime = runtime(&temp);
+    reserve_original(&temp, 'b');
+    let records = temp.path.join("operations/asset-original-deletion/records");
+    let workspace_directory = fs::read_dir(records)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let record = fs::read_dir(workspace_directory)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(record, "private-corrupt-reservation").unwrap();
+    let before = canonical_files(&temp);
+    let response = runtime.execute(link_request(
+        "operation-corrupt",
+        "version-1",
+        'a',
+        "Fixture",
+    ));
+    assert_eq!(
+        response.error_code.as_deref(),
+        Some("asset_original_deletion_repository.corrupted")
+    );
+    assert!(!response.ok && !response.retryable);
+    let public = serde_json::to_string(&response).unwrap();
+    assert!(
+        !public.contains("private-corrupt")
+            && !public.contains(temp.path.to_string_lossy().as_ref())
+    );
+    assert_eq!(canonical_files(&temp), before);
+    assert!(
+        LocalWorkspaceMutationClaim::new(temp.path.clone())
+            .acquire(&workspace())
+            .is_ok()
+    );
+}
+
+fn canonical_files(temp: &TempRoot) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut pending = vec![temp.path.clone()];
+    let mut files = std::collections::BTreeMap::new();
+    while let Some(path) = pending.pop() {
+        for entry in fs::read_dir(path).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_name() == "workspace-mutation-locks"
+                || entry.file_name() == "document-mutation-locks"
+            {
+                continue;
+            }
+            if entry.file_type().unwrap().is_dir() {
+                pending.push(entry.path());
+            } else {
+                files.insert(
+                    entry.path().strip_prefix(&temp.path).unwrap().to_path_buf(),
+                    fs::read(entry.path()).unwrap(),
+                );
+            }
+        }
+    }
+    files
+}
+
+#[test]
+fn revisioned_attachment_invalid_scope_keeps_existing_invalid_input_contract() {
+    let temp = TempRoot::new("revisioned-invalid-scope");
+    seed_current(&temp);
+    let runtime = runtime(&temp);
+    let response = runtime.execute(DesktopDocumentAttachmentMutationRequestDto::Unlink {
+        operation_id: "operation-invalid".into(),
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-1".into(),
+        expected_current_version_token: "version-1".into(),
+        asset_id: "not-an-asset".into(),
+    });
+    assert!(!response.ok && !response.retryable);
+    assert_eq!(
+        response.error_code.as_deref(),
+        Some("DOCUMENT_ATTACHMENT_INVALID_INPUT")
+    );
+    assert_eq!(history_count(&temp), 1);
+}
+
+#[test]
 fn desktop_link_is_revisioned_and_same_operation_replays_without_internal_token_response() {
     let temp = TempRoot::new("link-replay");
     seed_current(&temp);
@@ -97,6 +393,48 @@ fn desktop_unlink_uses_current_guard_and_preserves_asset_metadata() {
             .get(&workspace(), &asset_id('a'))
             .unwrap()
             .is_some()
+    );
+}
+
+#[test]
+fn stale_unlink_preserves_current_revision_association_metadata_and_object_bytes() {
+    let temp = TempRoot::new("stale-unlink");
+    seed_current(&temp);
+    seed_asset(&temp, 'a', "spec.pdf");
+    seed_asset_object(&temp, 'a');
+    let original_asset_bytes = fs::read(asset_object_path(&temp, 'a')).unwrap();
+    let runtime = runtime(&temp);
+    let linked = runtime.execute(link_request("operation-link", "version-1", 'a', "A"));
+    assert!(linked.ok, "linked={linked:?}");
+    assert_eq!(history_count(&temp), 2);
+    let linked_version = current_version(&temp);
+
+    let stale = runtime.execute(DesktopDocumentAttachmentMutationRequestDto::Unlink {
+        operation_id: "operation-stale-unlink".into(),
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-1".into(),
+        expected_current_version_token: "version-1".into(),
+        asset_id: asset_id('a').as_str().into(),
+    });
+
+    assert!(!stale.ok, "stale={stale:?}");
+    assert_eq!(
+        stale.error_code.as_deref(),
+        Some("DOCUMENT_ATTACHMENT_CONFLICT")
+    );
+    assert!(!stale.retryable);
+    assert_eq!(history_count(&temp), 2);
+    assert_eq!(current_version(&temp).as_str(), linked_version.as_str());
+    assert_associations(&temp, &[('a', "A")]);
+    assert!(
+        DurableAssetMetadataCatalog::new(temp.path.clone())
+            .get(&workspace(), &asset_id('a'))
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        fs::read(asset_object_path(&temp, 'a')).unwrap(),
+        original_asset_bytes
     );
 }
 
@@ -161,15 +499,29 @@ fn shared_asset_unlink_preserves_other_document_object_and_canvas_across_restart
     });
     assert!(canvas_asset.ok, "canvas_asset={canvas_asset:?}");
 
-    let unlinked = mutations.execute(DesktopDocumentAttachmentMutationRequestDto::Unlink {
+    let unlink_request = DesktopDocumentAttachmentMutationRequestDto::Unlink {
         operation_id: "shared-unlink-doc-1".into(),
         workspace_id: "workspace-1".into(),
         document_id: "doc-1".into(),
         expected_current_version_token: current_version(&temp).as_str().into(),
         asset_id: asset_id('a').as_str().into(),
-    });
+    };
+    let unlinked = mutations.execute(unlink_request.clone());
     assert!(unlinked.ok, "unlinked={unlinked:?}");
     assert_eq!(unlinked.delta.as_deref(), Some("unlinked"));
+    assert_eq!(unlinked.outcome.as_deref(), Some("fresh"));
+    assert_eq!(history_count(&temp), 3);
+    let unlinked_version = current_version(&temp);
+    let replayed_unlink = mutations.execute(unlink_request);
+    assert!(replayed_unlink.ok, "replayed_unlink={replayed_unlink:?}");
+    assert_eq!(replayed_unlink.outcome.as_deref(), Some("replayed"));
+    assert_eq!(replayed_unlink.revision_number, unlinked.revision_number);
+    assert_eq!(current_version(&temp), unlinked_version);
+    assert_eq!(
+        history_count(&temp),
+        3,
+        "unlink replay must not append a revision"
+    );
 
     drop(canvas);
     drop(mutations);
@@ -226,6 +578,95 @@ fn shared_asset_unlink_preserves_other_document_object_and_canvas_across_restart
     ] {
         assert!(!serialized.contains(forbidden), "forbidden={forbidden}");
     }
+}
+
+#[test]
+fn deleting_document_preserves_shared_asset_reference_and_history_after_runtime_reopen() {
+    let temp = TempRoot::new("shared-delete-restart");
+    seed_current(&temp);
+    let document_mutations = DesktopDocumentMutationRuntime::new(temp.path.clone(), 4096).unwrap();
+    let second = document_mutations.execute(DesktopDocumentMutationRequestDto::Create {
+        operation_id: "create-doc-2".into(),
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-2".into(),
+        body: "두 번째 문서\n공유 첨부를 유지합니다.\n".into(),
+        author: "local-user".into(),
+        summary: "두 번째 문서 생성".into(),
+    });
+    assert!(second.ok, "second={second:?}");
+    let second_version = second.data.expect("second data").current_version_id;
+    seed_asset(&temp, 'a', "spec.pdf");
+    seed_asset_object(&temp, 'a');
+    let original_asset_bytes = fs::read(asset_object_path(&temp, 'a')).unwrap();
+
+    let attachments = runtime(&temp);
+    let linked_first = attachments.execute(link_request(
+        "shared-link-doc-1",
+        "version-1",
+        'a',
+        "공유 설계 자료",
+    ));
+    assert!(linked_first.ok, "linked_first={linked_first:?}");
+    let linked_second = attachments.execute(DesktopDocumentAttachmentMutationRequestDto::Link {
+        operation_id: "shared-link-doc-2".into(),
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-2".into(),
+        expected_current_version_token: second_version,
+        asset_id: asset_id('a').as_str().into(),
+        label: "두 번째 문서의 공유 자료".into(),
+    });
+    assert!(linked_second.ok, "linked_second={linked_second:?}");
+    assert_eq!(history_count(&temp), 2);
+
+    let expected_current_version = current_version(&temp);
+    let deleted = document_mutations.execute(DesktopDocumentMutationRequestDto::Delete {
+        workspace_id: "workspace-1".into(),
+        document_id: "doc-1".into(),
+        expected_current_version_id: expected_current_version.as_str().into(),
+    });
+    assert!(deleted.ok, "deleted={deleted:?}");
+    assert_eq!(history_count(&temp), 2);
+    assert!(
+        LocalCurrentDocumentVersionPointer::new(temp.path.join(LOCAL_DOCUMENT_POINTER_ROOT))
+            .load_current_version(&workspace(), &document())
+            .unwrap()
+            .is_none()
+    );
+
+    drop(attachments);
+    drop(document_mutations);
+
+    let assets = DesktopDocumentAssetsRuntime::new(temp.path.clone(), 4096).unwrap();
+    let second_assets = assets.execute(document_assets_request("doc-2"));
+    assert!(second_assets.ok, "second_assets={second_assets:?}");
+    assert_eq!(second_assets.data.unwrap().assets.len(), 1);
+
+    let detail = assets.detail(DesktopAssetDetailRequestDto {
+        workspace_id: "workspace-1".into(),
+        asset_id: asset_id('a').as_str().into(),
+    });
+    assert!(detail.ok, "detail={detail:?}");
+    let detail = detail.data.unwrap();
+    assert!(detail.reference_count >= 1);
+    let surviving_document = detail
+        .linked_documents
+        .iter()
+        .find(|linked| linked.document_id == "doc-2")
+        .expect("surviving document reference");
+    assert_eq!(surviving_document.title.as_deref(), Some("두 번째 문서"));
+    assert_eq!(surviving_document.state, "available");
+    assert!(
+        DurableAssetMetadataCatalog::new(temp.path.clone())
+            .get(&workspace(), &asset_id('a'))
+            .unwrap()
+            .is_some()
+    );
+    assert!(asset_object_path(&temp, 'a').is_file());
+    assert_eq!(
+        fs::read(asset_object_path(&temp, 'a')).unwrap(),
+        original_asset_bytes
+    );
+    assert_eq!(history_count(&temp), 2);
 }
 
 #[test]
@@ -346,6 +787,7 @@ fn attachment_projection_enqueue_failure_recovers_on_runtime_restart_without_use
     let temp = TempRoot::new("startup-graph-recovery");
     seed_current(&temp);
     seed_asset(&temp, 'a', "spec.pdf");
+    seed_asset_object(&temp, 'a');
     let blocker = temp.path.join("operations/projection");
     fs::create_dir_all(blocker.parent().unwrap()).unwrap();
     fs::write(&blocker, b"block projection work directory").unwrap();
@@ -375,6 +817,55 @@ fn attachment_projection_enqueue_failure_recovers_on_runtime_restart_without_use
     assert_eq!(history_count(&temp), 2);
     assert_associations(&temp, &[('a', "설계 자료")]);
     assert_eq!(attachment_edge_count(&temp), 1);
+}
+
+#[test]
+fn attachment_startup_common_claim_defers_all_writes_then_repairs_graph_after_release() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let temp = TempRoot::new("attachment-startup-common-claim");
+    seed_current(&temp);
+    seed_asset(&temp, 'a', "spec.pdf");
+    seed_asset_object(&temp, 'a');
+    let blocker = temp.path.join("operations/projection");
+    fs::create_dir_all(blocker.parent().unwrap()).unwrap();
+    fs::write(&blocker, b"block projection work directory").unwrap();
+    let response = runtime(&temp).execute(link_request("startup-common-link", "version-1", 'a', "A"));
+    assert!(!response.ok);
+    assert!(response.repair_required);
+    fs::remove_file(blocker).unwrap();
+    let claims = LocalWorkspaceMutationClaim::new(temp.path.clone());
+    let held = claims.acquire(&workspace()).unwrap();
+    let before = canonical_files(&temp);
+    assert!(DesktopDocumentAttachmentMutationRuntime::new(temp.path.clone(), 4096).is_ok());
+    assert_eq!(canonical_files(&temp), before, "busy startup must not project or enqueue Graph work");
+    assert_eq!(history_count(&temp), 2);
+    drop(held);
+    let _resumed = runtime(&temp);
+    assert!(DesktopProjectionRuntime::new(temp.path.clone(), 4096, 20, 3).unwrap().run_once().ok);
+    assert_eq!(attachment_edge_count(&temp), 1);
+    assert_eq!(history_count(&temp), 2);
+}
+
+#[test]
+fn attachment_startup_reserved_or_corrupt_evidence_keeps_canonical_bytes() {
+    for corrupt in [false, true] {
+        let temp = TempRoot::new("attachment-startup-invalid-authority");
+        seed_current(&temp);
+        seed_asset(&temp, 'a', "spec.pdf");
+        seed_asset_object(&temp, 'a');
+        let response = runtime(&temp).execute(link_request("startup-reserved-link", "version-1", 'a', "A"));
+        assert!(response.ok);
+        if corrupt {
+            fs::write(temp.path.join("operations/asset-original-deletion/records"), b"invalid namespace").unwrap();
+        } else {
+            reserve_original(&temp, 'a');
+        }
+        let before = canonical_files(&temp);
+        assert!(DesktopDocumentAttachmentMutationRuntime::new(temp.path.clone(), 4096).is_ok());
+        assert_eq!(canonical_files(&temp), before);
+        assert_eq!(history_count(&temp), 2);
+    }
 }
 
 fn runtime(temp: &TempRoot) -> DesktopDocumentAttachmentMutationRuntime {

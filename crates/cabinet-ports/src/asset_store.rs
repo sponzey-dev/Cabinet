@@ -84,6 +84,36 @@ pub trait AssetStore {
     ) -> Result<(), AssetStoreError>;
 }
 
+/// Destructive consumers need exact presence and deletion, not an import API or byte reads.
+/// The caller retains workspace authority through all effects and absence verification.
+pub trait AssetOriginalDeletionStore {
+    fn remove_asset(&mut self, workspace: &WorkspaceId, asset: &AssetId)
+        -> Result<(), AssetStoreError>;
+    fn contains_object(&self, workspace: &WorkspaceId, asset: &AssetId)
+        -> Result<bool, AssetStoreError>;
+    fn contains_metadata(&self, workspace: &WorkspaceId, asset: &AssetId)
+        -> Result<bool, AssetStoreError>;
+}
+
+/// Preserves existing AssetStore implementations and their readback/error semantics.
+impl<T: AssetStore + ?Sized> AssetOriginalDeletionStore for T {
+    fn remove_asset(&mut self, workspace: &WorkspaceId, asset: &AssetId)
+        -> Result<(), AssetStoreError>
+    {
+        AssetStore::remove_asset(self, workspace, asset)
+    }
+    fn contains_object(&self, workspace: &WorkspaceId, asset: &AssetId)
+        -> Result<bool, AssetStoreError>
+    {
+        self.get_object(workspace, asset).map(|object| object.is_some())
+    }
+    fn contains_metadata(&self, workspace: &WorkspaceId, asset: &AssetId)
+        -> Result<bool, AssetStoreError>
+    {
+        self.get_metadata(workspace, asset).map(|metadata| metadata.is_some())
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssetStoreError {
     MismatchedAssetObject,

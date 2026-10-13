@@ -19,6 +19,56 @@ use cabinet_ports::document_revision_commit::{
     DocumentOperationJournalState, DocumentOperationTerminalFailure, DocumentRevisionCommitResult,
 };
 
+#[cfg(unix)]
+#[test]
+fn journal_publication_new_claim_requires_directory_barrier_before_success() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestorePermissions(PathBuf, fs::Permissions);
+    impl Drop for RestorePermissions {
+        fn drop(&mut self) { let _ = fs::set_permissions(&self.0, self.1.clone()); }
+    }
+    let temp = TempRoot::new("claim-publication-barrier");
+    let directory = temp.path.join(DOCUMENT_OPERATION_JOURNAL_DIR);
+    fs::create_dir_all(&directory).unwrap();
+    let restore = RestorePermissions(directory.clone(), fs::metadata(&directory).unwrap().permissions());
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o300)).unwrap();
+    assert_eq!(fs::File::open(&directory).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+    let original = identity("operation-1", "doc-1");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    let result = journal.claim_operation(original.clone());
+    drop(restore);
+    let published = journal.load_operation(original.operation_id()).unwrap().unwrap();
+    assert_eq!(published.identity(), &original);
+    assert_eq!(published.state(), DocumentOperationJournalState::Claimed);
+    assert_eq!(result, Err(DocumentOperationJournalError::StorageUnavailable));
+}
+
+#[cfg(unix)]
+#[test]
+fn journal_publication_existing_claim_requires_barrier_without_rewriting() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestorePermissions(PathBuf, fs::Permissions);
+    impl Drop for RestorePermissions {
+        fn drop(&mut self) { let _ = fs::set_permissions(&self.0, self.1.clone()); }
+    }
+    let temp = TempRoot::new("existing-claim-barrier");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    let original = identity("operation-1", "doc-1");
+    journal.claim_operation(original.clone()).unwrap();
+    let path = journal_record_path(&temp, "operation-1");
+    let before = fs::read(&path).unwrap();
+    let directory = temp.path.join(DOCUMENT_OPERATION_JOURNAL_DIR);
+    let restore = RestorePermissions(directory.clone(), fs::metadata(&directory).unwrap().permissions());
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o300)).unwrap();
+    assert_eq!(fs::File::open(&directory).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+    let result = journal.claim_operation(original.clone());
+    drop(restore);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(result, Err(DocumentOperationJournalError::StorageUnavailable));
+    assert!(matches!(journal.claim_operation(original), Ok(DocumentOperationJournalClaim::Existing(_))));
+    assert_eq!(fs::read(path).unwrap(), before);
+}
+
 #[test]
 fn local_journal_claim_survives_restart_and_distinguishes_identity_conflict() {
     let temp = TempRoot::new("claim-restart");
@@ -56,6 +106,62 @@ fn local_journal_claim_survives_restart_and_distinguishes_identity_conflict() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn journal_publication_terminal_failure_preserves_result_and_claim_replay_finishes_barrier() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestorePermissions(PathBuf, fs::Permissions);
+    impl Drop for RestorePermissions {
+        fn drop(&mut self) { let _ = fs::set_permissions(&self.0, self.1.clone()); }
+    }
+    let temp = TempRoot::new("terminal-barrier-replay");
+    let original = identity("operation-1", "doc-1");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    journal.claim_operation(original.clone()).unwrap();
+    let directory = temp.path.join(DOCUMENT_OPERATION_JOURNAL_DIR);
+    let restore = RestorePermissions(directory.clone(), fs::metadata(&directory).unwrap().permissions());
+    fs::set_permissions(&directory, fs::Permissions::from_mode(0o300)).unwrap();
+    let committed = commit_result("version-2", 2);
+    let failed = journal.complete_operation(original.operation_id(), committed.clone());
+    drop(restore);
+    assert_eq!(failed, Err(DocumentOperationJournalError::StorageUnavailable));
+    let reopened = LocalDocumentOperationJournal::new(temp.path.clone());
+    let published = reopened.load_operation(original.operation_id()).unwrap().unwrap();
+    assert_eq!(published.state(), DocumentOperationJournalState::Committed);
+    assert_eq!(published.result(), Some(&committed));
+    let path = journal_record_path(&temp, "operation-1");
+    let before = fs::read(&path).unwrap();
+    assert_eq!(journal.claim_operation(original), Ok(DocumentOperationJournalClaim::Existing(published)));
+    // Retry uses the existing claim result, not a second domain Complete event.
+    assert_eq!(journal.complete_operation(&DocumentOperationId::new("operation-1").unwrap(),
+        commit_result("version-3", 3)), Err(DocumentOperationJournalError::AlreadyCompleted));
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert_eq!(fs::read_dir(directory).unwrap().count(), 2, "one record and its stable lock only");
+}
+
+#[cfg(unix)]
+#[test]
+fn journal_publication_barrier_stops_at_owned_root_not_unreadable_parent() {
+    use std::os::unix::fs::PermissionsExt;
+    struct RestorePermissions(PathBuf, fs::Permissions);
+    impl Drop for RestorePermissions {
+        fn drop(&mut self) { let _ = fs::set_permissions(&self.0, self.1.clone()); }
+    }
+    let temp = TempRoot::new("journal-root-boundary");
+    let app_root = temp.path.join("owned-app-root");
+    fs::create_dir(&app_root).unwrap();
+    let restore = RestorePermissions(temp.path.clone(), fs::metadata(&temp.path).unwrap().permissions());
+    fs::set_permissions(&temp.path, fs::Permissions::from_mode(0o300)).unwrap();
+    assert_eq!(fs::File::open(&temp.path).unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+    let original = identity("operation-1", "doc-1");
+    let mut journal = LocalDocumentOperationJournal::new(app_root.clone());
+    let result = journal.claim_operation(original.clone());
+    drop(restore);
+    assert_eq!(result, Ok(DocumentOperationJournalClaim::Claimed));
+    assert_eq!(LocalDocumentOperationJournal::new(app_root).load_operation(original.operation_id())
+        .unwrap().unwrap().identity(), &original);
+}
+
 #[test]
 fn local_journal_requires_claim_and_preserves_terminal_result_after_restart() {
     let temp = TempRoot::new("complete-restart");
@@ -90,6 +196,84 @@ fn local_journal_requires_claim_and_preserves_terminal_result_after_restart() {
             .expect_err("terminal result cannot be replaced"),
         DocumentOperationJournalError::AlreadyCompleted
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_record_rejects_load_mutation_and_candidate_scans() {
+    let temp = TempRoot::new("redirected-record");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    let original = identity("operation-1", "doc-1");
+    journal.claim_operation(original.clone()).unwrap();
+    let path = journal_record_path(&temp, "operation-1");
+    let foreign = temp.path.join("foreign-record");
+    fs::rename(&path, &foreign).unwrap();
+    let before = fs::read(&foreign).unwrap();
+    std::os::unix::fs::symlink(&foreign, &path).unwrap();
+    assert_eq!(journal.load_operation(original.operation_id()),
+        Err(DocumentOperationJournalError::CorruptedJournal));
+    assert_eq!(journal.claim_operation(original.clone()),
+        Err(DocumentOperationJournalError::CorruptedJournal));
+    assert_eq!(journal.complete_operation(original.operation_id(), commit_result("version-2", 2)),
+        Err(DocumentOperationJournalError::CorruptedJournal));
+    assert_eq!(journal.list_committed_restore_candidates(10),
+        Err(cabinet_adapters::local_document_operation_journal::LocalRestoreCandidateScanError::CorruptedJournal));
+    assert_eq!(journal.list_committed_attachment_mutation_candidates(10),
+        Err(cabinet_adapters::local_document_operation_journal::LocalRestoreCandidateScanError::CorruptedJournal));
+    assert_eq!(fs::read(foreign).unwrap(), before);
+    assert!(fs::symlink_metadata(path).unwrap().file_type().is_symlink());
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_empty_journal_cannot_report_missing_or_empty_candidates() {
+    let temp = TempRoot::new("redirected-empty");
+    let app_root = temp.path.join("app-root");
+    fs::create_dir(&app_root).unwrap();
+    let foreign = temp.path.join("foreign-empty");
+    fs::create_dir(&foreign).unwrap();
+    fs::write(foreign.join("sentinel"), b"unchanged").unwrap();
+    std::os::unix::fs::symlink(&foreign, app_root.join(DOCUMENT_OPERATION_JOURNAL_DIR)).unwrap();
+    let journal = LocalDocumentOperationJournal::new(app_root);
+    assert_eq!(journal.load_operation(&DocumentOperationId::new("missing").unwrap()),
+        Err(DocumentOperationJournalError::CorruptedJournal));
+    assert_eq!(journal.list_committed_restore_candidates(10),
+        Err(cabinet_adapters::local_document_operation_journal::LocalRestoreCandidateScanError::CorruptedJournal));
+    assert_eq!(journal.list_committed_attachment_mutation_candidates(10),
+        Err(cabinet_adapters::local_document_operation_journal::LocalRestoreCandidateScanError::CorruptedJournal));
+    assert_eq!(fs::read(foreign.join("sentinel")).unwrap(), b"unchanged");
+    assert_eq!(fs::read_dir(foreign).unwrap().count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_root_rejects_missing_journal_read() {
+    let temp = TempRoot::new("redirected-root");
+    let foreign = temp.path.join("foreign-empty");
+    fs::create_dir(&foreign).unwrap();
+    let app_root = temp.path.join("app-root");
+    std::os::unix::fs::symlink(&foreign, &app_root).unwrap();
+    let journal = LocalDocumentOperationJournal::new(app_root.clone());
+    assert_eq!(journal.load_operation(&DocumentOperationId::new("missing").unwrap()),
+        Err(DocumentOperationJournalError::CorruptedJournal));
+    assert!(fs::symlink_metadata(app_root).unwrap().file_type().is_symlink());
+    assert_eq!(fs::read_dir(foreign).unwrap().count(), 0);
+}
+
+#[test]
+fn non_regular_journal_record_rejects_load_without_changes() {
+    let temp = TempRoot::new("non-regular-record");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    let original = identity("operation-1", "doc-1");
+    journal.claim_operation(original.clone()).unwrap();
+    let path = journal_record_path(&temp, "operation-1");
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    fs::write(path.join("sentinel"), b"unchanged").unwrap();
+    assert_eq!(journal.load_operation(original.operation_id()),
+        Err(DocumentOperationJournalError::CorruptedJournal));
+    assert_eq!(fs::read(path.join("sentinel")).unwrap(), b"unchanged");
+    assert_eq!(fs::read_dir(path).unwrap().count(), 1);
 }
 
 #[test]
@@ -424,6 +608,46 @@ fn local_journal_restore_scan_rejects_corrupt_record() {
 }
 
 #[test]
+fn mismatched_restore_candidate_filename_is_corruption_not_a_duplicate() {
+    let temp = TempRoot::new("restore-filename-identity");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    for operation in ["restore-first", "restore-second"] {
+        let identity = identity_with_kind(operation, "doc-1", DocumentMutationKind::Restore);
+        journal.claim_operation(identity.clone()).unwrap();
+        journal.complete_operation(identity.operation_id(), commit_result("version-2", 2)).unwrap();
+    }
+    let first = journal_record_path(&temp, "restore-first");
+    let second = journal_record_path(&temp, "restore-second");
+    let before = fs::read(&first).unwrap();
+    fs::write(&second, &before).unwrap();
+    let corrupted = cabinet_adapters::local_document_operation_journal::LocalRestoreCandidateScanError::CorruptedJournal;
+    assert_eq!(journal.list_committed_restore_candidates(10), Err(corrupted));
+    assert_eq!(journal.list_claimed_restore_candidates(10), Err(corrupted));
+    assert_eq!(journal.list_recoverable_restore_candidates(10), Err(corrupted));
+    assert_eq!(fs::read(first).unwrap(), before);
+    assert_eq!(fs::read(second).unwrap(), before);
+}
+
+#[test]
+fn mismatched_attachment_candidate_filename_is_corruption_not_a_duplicate() {
+    let temp = TempRoot::new("attachment-filename-identity");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    for operation in ["link-first", "link-second"] {
+        let identity = identity_with_kind(operation, "doc-1", DocumentMutationKind::LinkAsset);
+        journal.claim_operation(identity.clone()).unwrap();
+        journal.complete_operation(identity.operation_id(), commit_result("version-2", 2)).unwrap();
+    }
+    let first = journal_record_path(&temp, "link-first");
+    let second = journal_record_path(&temp, "link-second");
+    let before = fs::read(&first).unwrap();
+    fs::write(&second, &before).unwrap();
+    assert_eq!(journal.list_committed_attachment_mutation_candidates(10),
+        Err(cabinet_adapters::local_document_operation_journal::LocalRestoreCandidateScanError::CorruptedJournal));
+    assert_eq!(fs::read(first).unwrap(), before);
+    assert_eq!(fs::read(second).unwrap(), before);
+}
+
+#[test]
 fn local_journal_scans_only_recoverable_restore_with_previous_and_candidate_identity() {
     let temp = TempRoot::new("recoverable-restore-scan");
     let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
@@ -479,6 +703,92 @@ fn local_journal_scans_claimed_restore_without_inventing_a_result() {
 
 fn identity(operation_id: &str, document_id: &str) -> DocumentOperationIdentity {
     identity_with_kind(operation_id, document_id, DocumentMutationKind::Update)
+}
+
+#[test]
+fn oversized_valid_json_is_rejected_by_load_mutation_and_discovery_without_rewrite() {
+    let temp = TempRoot::new("oversized-json");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    let original = identity_with_kind("restore-large", "doc-1", DocumentMutationKind::Restore);
+    journal.claim_operation(original.clone()).unwrap();
+    let path = journal_record_path(&temp, "restore-large");
+    let mut file: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    file["document_id"] = serde_json::Value::String("d".repeat(20 * 1024));
+    let before = serde_json::to_vec(&file).unwrap();
+    fs::write(&path, &before).unwrap();
+    assert!(matches!(journal.load_operation(original.operation_id()),
+        Err(DocumentOperationJournalError::CorruptedJournal)), "oversized valid JSON must not be decoded");
+    assert_eq!(journal.claim_operation(original.clone()), Err(DocumentOperationJournalError::CorruptedJournal));
+    assert_eq!(journal.complete_operation(original.operation_id(), commit_result("version-2", 2)),
+        Err(DocumentOperationJournalError::CorruptedJournal));
+    let corrupted = cabinet_adapters::local_document_operation_journal::LocalRestoreCandidateScanError::CorruptedJournal;
+    assert_eq!(journal.list_claimed_restore_candidates(10), Err(corrupted));
+    assert_eq!(journal.list_recoverable_restore_candidates(10), Err(corrupted));
+    assert_eq!(journal.list_committed_restore_candidates(10), Err(corrupted));
+    assert_eq!(journal.list_committed_attachment_mutation_candidates(10), Err(corrupted));
+    assert_eq!(fs::read(path).unwrap(), before);
+}
+
+#[test]
+fn oversized_claim_and_terminal_result_are_not_published() {
+    let temp = TempRoot::new("oversized-publication");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    let oversized = identity("operation-large", &"d".repeat(20 * 1024));
+    assert_eq!(journal.claim_operation(oversized), Err(DocumentOperationJournalError::CorruptedJournal));
+    assert!(!journal_record_path(&temp, "operation-large").exists());
+
+    let original = identity("operation-existing", "doc-1");
+    journal.claim_operation(original.clone()).unwrap();
+    let path = journal_record_path(&temp, "operation-existing");
+    let before = fs::read(&path).unwrap();
+    let huge_result = commit_result(&"v".repeat(20 * 1024), 2);
+    assert_eq!(journal.complete_operation(original.operation_id(), huge_result),
+        Err(DocumentOperationJournalError::CorruptedJournal));
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert_eq!(journal.load_operation(original.operation_id()).unwrap().unwrap().state(),
+        DocumentOperationJournalState::Claimed);
+}
+
+#[test]
+fn journal_accepts_exact_byte_budget_and_rejects_one_more_valid_json_byte() {
+    let probe = TempRoot::new("budget-probe");
+    let operation = "operation-boundary";
+    let mut first = LocalDocumentOperationJournal::new(probe.path.clone());
+    first.claim_operation(identity(operation, "d")).unwrap();
+    let path = journal_record_path(&probe, operation);
+    let mut file: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let overhead = serde_json::to_vec(&file).unwrap().len() - 1;
+    let document = "d".repeat(16 * 1024 - overhead);
+    file["document_id"] = serde_json::Value::String(document.clone());
+    let content = serde_json::to_vec(&file).unwrap();
+    assert_eq!(content.len(), 16 * 1024);
+    fs::write(&path, &content).unwrap();
+    let expected = identity(operation, &document);
+    assert_eq!(first.load_operation(expected.operation_id()).unwrap().unwrap().identity(), &expected);
+
+    let publication = TempRoot::new("budget-publication");
+    let mut journal = LocalDocumentOperationJournal::new(publication.path.clone());
+    assert_eq!(journal.claim_operation(expected.clone()).unwrap(), DocumentOperationJournalClaim::Claimed);
+    assert_eq!(fs::metadata(journal_record_path(&publication, operation)).unwrap().len(), 16 * 1024);
+    assert_eq!(LocalDocumentOperationJournal::new(publication.path.clone())
+        .load_operation(expected.operation_id()).unwrap().unwrap().identity(), &expected);
+
+    let mut larger = content;
+    larger.push(b' '); // Valid JSON trailing whitespace, not a schema/checksum defect.
+    fs::write(&path, &larger).unwrap();
+    assert_eq!(first.load_operation(expected.operation_id()), Err(DocumentOperationJournalError::CorruptedJournal));
+    assert_eq!(fs::read(path).unwrap(), larger);
+}
+
+#[test]
+fn json_escaping_growth_is_bounded_before_journal_publication() {
+    let temp = TempRoot::new("escaping-budget");
+    let mut journal = LocalDocumentOperationJournal::new(temp.path.clone());
+    let document = format!("doc{}", "\u{1}".repeat(3000));
+    assert!(document.len() < 16 * 1024);
+    assert_eq!(journal.claim_operation(identity("escaped-operation", &document)),
+        Err(DocumentOperationJournalError::CorruptedJournal));
+    assert!(!journal_record_path(&temp, "escaped-operation").exists());
 }
 
 fn identity_with_kind(

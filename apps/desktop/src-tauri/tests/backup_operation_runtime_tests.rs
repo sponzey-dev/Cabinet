@@ -9,6 +9,146 @@ use cabinet_desktop_shell::{
 };
 
 #[test]
+fn backup_create_rejects_workspace_contention_before_package_publication() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_desktop_shell::DesktopBackupPackageRequestDto;
+    use cabinet_domain::workspace::WorkspaceId;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let root = temp_root();
+    seed_workspace(&root, "workspace-1");
+    let runtime =
+        DesktopBackupRecoveryRuntime::new(root.clone(), 10_000, 1024 * 1024 * 1024).unwrap();
+    let claims = LocalWorkspaceMutationClaim::new(root.clone());
+    let lease = claims
+        .acquire(&WorkspaceId::new("workspace-1").unwrap())
+        .unwrap();
+    let result = runtime.create(DesktopBackupPackageRequestDto {
+        workspace_id: "workspace-1".into(),
+        package_id: "busy-package".into(),
+    });
+    assert!(
+        !result.ok && result.retryable,
+        "busy backup must not publish: {result:?}"
+    );
+    drop(lease);
+    let retry = runtime.create(DesktopBackupPackageRequestDto {
+        workspace_id: "workspace-1".into(),
+        package_id: "busy-package".into(),
+    });
+    assert!(retry.ok, "released retry: {retry:?}");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn backup_worker_busy_authority_preserves_queued_status_and_can_retry() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_domain::workspace::WorkspaceId;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let root = temp_root();
+    seed_workspace(&root, "workspace-1");
+    let runtime =
+        DesktopBackupRecoveryRuntime::new(root.clone(), 10_000, 1024 * 1024 * 1024).unwrap();
+    let request = DesktopBackupOperationRequestDto {
+        workspace_id: "workspace-1".into(),
+        operation_id: "busy-worker".into(),
+    };
+    assert!(runtime.start_operation(request.clone()).ok);
+    let before = runtime.operation_status(request.clone());
+    let events = runtime.product_events();
+    let claims = LocalWorkspaceMutationClaim::new(root.clone());
+    let lease = claims
+        .acquire(&WorkspaceId::new("workspace-1").unwrap())
+        .unwrap();
+    let result = runtime.run_operation(request.clone());
+    assert!(!result.ok && result.retryable, "{result:?}");
+    assert_eq!(runtime.operation_status(request.clone()), before);
+    assert_eq!(runtime.product_events(), events);
+    assert!(!root.join("backup-packages").exists());
+    drop(lease);
+    assert_eq!(runtime.run_operation(request).state, "Completed");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn backup_native_entries_block_related_or_corrupt_reservations_but_not_other_workspaces() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository as Journal;
+    use cabinet_desktop_shell::DesktopBackupPackageRequestDto;
+    use cabinet_domain::{
+        asset::AssetId,
+        asset_original_deletion_operation::{
+            AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId,
+            AssetOriginalDeletionState,
+        },
+        workspace::WorkspaceId,
+    };
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+    for mode in 0..3 {
+        let root = temp_root();
+        seed_workspace(&root, "workspace-1");
+        let runtime =
+            DesktopBackupRecoveryRuntime::new(root.clone(), 10_000, 1024 * 1024 * 1024).unwrap();
+        let request = DesktopBackupOperationRequestDto {
+            workspace_id: "workspace-1".into(),
+            operation_id: "guarded-worker".into(),
+        };
+        assert!(runtime.start_operation(request.clone()).ok);
+        Journal::new(root.clone())
+            .reserve(
+                AssetOriginalDeletionOperation::restore(
+                    AssetOriginalDeletionOperationId::new("pending-delete").unwrap(),
+                    WorkspaceId::new(if mode == 1 {
+                        "workspace-other"
+                    } else {
+                        "workspace-1"
+                    })
+                    .unwrap(),
+                    AssetId::from_sha256_hex(&"d".repeat(64)).unwrap(),
+                    1,
+                    AssetOriginalDeletionState::Reserving,
+                    None,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        if mode == 2 {
+            let directory = fs::read_dir(root.join("operations/asset-original-deletion/records"))
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            let record = fs::read_dir(directory)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            fs::write(record, b"synthetic corrupt deletion journal").unwrap();
+        }
+        let status = runtime.operation_status(request.clone());
+        let events = runtime.product_events();
+        let create = runtime.create(DesktopBackupPackageRequestDto {
+            workspace_id: "workspace-1".into(),
+            package_id: "guarded-direct".into(),
+        });
+        let worker = runtime.run_operation(request.clone());
+        if mode == 1 {
+            assert!(create.ok, "unrelated: {create:?}");
+            assert_eq!(worker.state, "Completed");
+        } else {
+            assert!(
+                !create.ok && !worker.ok,
+                "mode={mode}: {create:?} {worker:?}"
+            );
+            assert_eq!(runtime.operation_status(request), status);
+            assert_eq!(runtime.product_events(), events);
+            assert!(!root.join("backup-packages").exists());
+        }
+        let _ = fs::remove_dir_all(root);
+    }
+}
+
+#[test]
 fn native_operation_runtime_starts_runs_reads_and_cancels_durable_status() {
     let root = temp_root();
     seed_workspace(&root, "workspace-1");

@@ -20,6 +20,7 @@ import {
 import {
   DocumentSaveCoordinatorState,
 } from "@sponzey-cabinet/ui";
+import type { EditorSourceRange } from "@sponzey-cabinet/editor";
 import type { DesktopDocumentAuthoringSnapshot } from "./desktop_document_authoring_controller.ts";
 import type { DesktopLinkOverviewSnapshot } from "./desktop_link_overview_controller.ts";
 import type {
@@ -35,6 +36,7 @@ import {
   createDefaultDocumentEditorSurfaceAdapter,
 } from "./document_editor_surface_factory.ts";
 import { ReactMilkdownDocumentSurface } from "./react_milkdown_document_surface.ts";
+import { ReactDocumentSourceEditorController } from "./react_document_source_editor_dialog.ts";
 import { createWorkspaceShellModel, type WorkspaceShellRouteKind } from "./workspace_shell_contract.ts";
 import {
   createWorkspaceShellElement,
@@ -135,6 +137,7 @@ export interface DesktopDocumentAuthoringWorkbenchCallbacks extends DocumentAtta
   readonly onHome: () => void;
   readonly onReturnToSearch?: () => void;
   readonly onBodyChange: (body: string) => void;
+  readonly onOpenSourceEditor?: (range: EditorSourceRange) => void;
   readonly onInlineImageCreated?: (editorMarkdown: string) => void;
   readonly onFormatCommand?: (command: DocumentFormattingCommand) => void;
   readonly onSave: () => void;
@@ -325,9 +328,16 @@ function DesktopDocumentAuthoringWorkbench({
 }: WorkbenchProps): React.ReactElement {
   const e = React.createElement;
   const body = snapshot.body ?? "";
+  const sourceEditor = React.createRef<ReactDocumentSourceEditorController>();
+  const editorCallbacks: DesktopDocumentAuthoringWorkbenchCallbacks = {
+    ...callbacks,
+    onOpenSourceEditor(range) {
+      sourceEditor.current?.open(range);
+    },
+  };
   const milkdownAdapter = getStableDocumentEditorSurfaceAdapter(
     snapshot,
-    callbacks,
+    editorCallbacks,
     body,
     assets,
     documentLinkSuggestionProvider,
@@ -468,6 +478,11 @@ function DesktopDocumentAuthoringWorkbench({
             ),
           ),
         ),
+        e(ReactDocumentSourceEditorController, {
+          ref: sourceEditor,
+          body,
+          onApply: callbacks.onBodyChange,
+        }),
         e(
           "span",
           { className: "revision-status" },
@@ -629,6 +644,7 @@ function getStableDocumentEditorSurfaceAdapter(
     existing.callbacksRef.current = callbacks;
     existing.bodyRef.current = body;
     existing.assetsRef.current = assets;
+    existing.adapter.applyMarkdownBody(body, snapshot.revision);
     return existing.adapter;
   }
   if (existing) {
@@ -696,8 +712,8 @@ function getStableDocumentEditorSurfaceAdapter(
         onOpenAssetPreview(assetId) {
           callbacksRef.current.onOpenLocalGraphAsset?.(assetId);
         },
-        onOpenSourceEditor() {
-          return;
+        onOpenSourceEditor(range) {
+          callbacksRef.current.onOpenSourceEditor?.(range);
         },
       },
     },

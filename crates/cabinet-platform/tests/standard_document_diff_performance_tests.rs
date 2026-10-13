@@ -127,7 +127,7 @@ fn run_current_to_version(
             versions,
         )
         .expect("current-to-version diff");
-    assert!(matches!(output.computation(), DiffComputation::Complete(_)));
+    assert_standard_changes(output.computation());
 }
 
 fn run_version_to_version(
@@ -147,7 +147,16 @@ fn run_version_to_version(
             versions,
         )
         .expect("version-to-version diff");
-    assert!(matches!(output.computation(), DiffComputation::Complete(_)));
+    assert_standard_changes(output.computation());
+}
+
+fn assert_standard_changes(computation: &DiffComputation) {
+    let DiffComputation::Complete(diff) = computation else {
+        panic!("standard diff must be complete");
+    };
+    assert_eq!(diff.added_count(), 2);
+    assert_eq!(diff.removed_count(), 2);
+    assert_eq!(diff.hunks().len(), 2);
 }
 
 fn run_restore_preview(

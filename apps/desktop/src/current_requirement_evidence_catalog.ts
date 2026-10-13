@@ -47,11 +47,11 @@ export function createCurrentRequirementEvidenceMappings(): readonly Requirement
     claim("SEARCH-012", ref("desktop_react_navigator_render_tests.ts", "React navigator renders only the bounded result window and explicit range actions")),
 
     claim("DOC-001", ref("desktop_document_menu_target_tests.ts", "document menu resumes the last authoring document before recent documents")),
-    claim("DOC-002", ref("desktop_document_menu_target_tests.ts", "document menu falls back when the last authoring document was deleted")),
+    claim("DOC-002", ref("desktop_document_menu_target_tests.ts", "document menu falls back after deletion clears the last authoring identity")),
     claim("DOC-003", ref("desktop_document_menu_target_tests.ts", "document menu ignores blank identities and reports an empty workspace")),
     claim("DOC-004", ref("desktop_document_menu_target_tests.ts", "document menu keeps last only when it exists in the current candidates")),
     claim("DOC-005", ref("desktop_react_authoring_workbench_tests.ts", "React authoring presents the derived title without a separate metadata editor")),
-    claim("DOC-006", ref("desktop_react_authoring_workbench_tests.ts", "React authoring workbench exposes a Milkdown surface host without a plain text entry")),
+    claim("DOC-006", ref("desktop_react_authoring_workbench_tests.ts", "React authoring workbench exposes a Milkdown surface with a separate source-edit action")),
     ...claims("DOC", [7, 8], ref("desktop_react_authoring_workbench_tests.ts", "React authoring presents the derived title without a separate metadata editor")),
     aggregate("DOC-009"),
     ...claims("DOC", [10, 11, 12], ref("desktop_document_authoring_controller_tests.ts", "authoring controller verifies the durable document before reporting saved")),

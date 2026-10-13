@@ -1,5 +1,12 @@
+//! Normal restore retains the same-root Root→Doc authority from reads through compensation,
+//! durable readback and derived handoff. Borrowed leases require exact port provenance and
+//! local namespace identity; complete physical and version/preimage old/new scopes are
+//! authorized before any canonical or preimage write. Unknown target attachments explicitly
+//! preserve current relations rather than asserting an empty target set.
+
 use std::path::PathBuf;
 
+use cabinet_domain::asset::AssetId;
 use cabinet_domain::document::{DocumentBodyPolicy, DocumentId, DocumentPath, DocumentTitle};
 use cabinet_domain::document_revision::DocumentOperationId;
 use cabinet_domain::version::{DocumentRevisionNumber, VersionId};
@@ -33,7 +40,13 @@ use cabinet_usecases::restore_target_asset_preflight::{
     RestoreTargetAssetPreflightError, RestoreTargetAssetPreflightInput,
     RestoreTargetAssetPreflightOutcome, RestoreTargetAssetPreflightUsecase,
 };
+use cabinet_usecases::workspace_asset_mutation_guard::{
+    AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationGuard,
+    WorkspaceAssetMutationScope,
+};
 
+use crate::durable_asset_association_catalog::DurableAssetAssociationCatalog;
+use crate::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
 use crate::guarded_document_revision_commit::GuardedDocumentRevisionCommit;
 use crate::local_asset_availability_resolver::LocalAssetAvailabilityResolver;
 use crate::local_create_document_revision_runtime::{
@@ -55,8 +68,11 @@ use crate::local_document_revision_metadata::{
 };
 use crate::local_restore_attachment_preimage::LocalRestoreAttachmentPreimageStore;
 use crate::local_version_store::LocalVersionStore;
+use crate::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
 
 pub struct LocalRestoreDocumentRevisionRuntime {
+    app_data_root: PathBuf,
+    workspace_claims: LocalWorkspaceMutationClaim,
     usecase: RestoreDocumentRevisionUsecase,
     fingerprint: LocalDocumentMutationFingerprint,
     metadata: LocalDocumentRevisionMetadataSource,
@@ -78,6 +94,8 @@ impl LocalRestoreDocumentRevisionRuntime {
     pub fn new(app_data_root: PathBuf, body_policy: DocumentBodyPolicy) -> Self {
         let mutation_lock = LocalDocumentMutationLock::new(app_data_root.clone());
         Self {
+            app_data_root: app_data_root.clone(),
+            workspace_claims: LocalWorkspaceMutationClaim::new(app_data_root.clone()),
             usecase: RestoreDocumentRevisionUsecase::new(body_policy),
             fingerprint: LocalDocumentMutationFingerprint::new(),
             metadata: LocalDocumentRevisionMetadataSource::new(),
@@ -137,21 +155,35 @@ impl LocalRestoreDocumentRevisionRuntime {
         self.execute_with_logger_and_handoff_guarded(input, logger, None, handoff)
     }
 
-    pub fn execute_with_logger_and_handoff_with_guard(
+    /// Borrows the exact outer Root→Doc authority through compensation and handoff.
+    /// The issuing claim instance and its immutable local namespace must match this runtime;
+    /// workspace/document identity alone cannot authorize a foreign-root lease.
+    pub fn execute_with_logger_and_handoff_with_guards(
         &mut self,
         input: RestoreDocumentRevisionInput,
         logger: &mut impl RestoreProductLogger,
         guard: &LocalDocumentMutationGuard,
+        workspace_guard: &WorkspaceAssetMutationGuard<'_>,
+        origin: &LocalWorkspaceMutationClaim,
         handoff: impl FnMut(&WorkspaceId, &DocumentId, &VersionId) -> Result<(), ()>,
     ) -> Result<RestoreDocumentRevisionOutput, RestoreDocumentRevisionError> {
-        self.execute_with_logger_and_handoff_guarded(input, logger, Some(guard), handoff)
+        self.execute_with_logger_and_handoff_guarded(
+            input,
+            logger,
+            Some((guard, workspace_guard, origin)),
+            handoff,
+        )
     }
 
     fn execute_with_logger_and_handoff_guarded(
         &mut self,
         input: RestoreDocumentRevisionInput,
         logger: &mut impl RestoreProductLogger,
-        guard: Option<&LocalDocumentMutationGuard>,
+        guard: Option<(
+            &LocalDocumentMutationGuard,
+            &WorkspaceAssetMutationGuard<'_>,
+            &LocalWorkspaceMutationClaim,
+        )>,
         mut handoff: impl FnMut(&WorkspaceId, &DocumentId, &VersionId) -> Result<(), ()>,
     ) -> Result<RestoreDocumentRevisionOutput, RestoreDocumentRevisionError> {
         logger.write_restore_product(RestoreProductEvent::Requested);
@@ -174,7 +206,11 @@ impl LocalRestoreDocumentRevisionRuntime {
         input: RestoreDocumentRevisionInput,
         primary_committed: &mut bool,
         logger: &mut impl RestoreProductLogger,
-        guard: Option<&LocalDocumentMutationGuard>,
+        guard: Option<(
+            &LocalDocumentMutationGuard,
+            &WorkspaceAssetMutationGuard<'_>,
+            &LocalWorkspaceMutationClaim,
+        )>,
         handoff: &mut impl FnMut(&WorkspaceId, &DocumentId, &VersionId) -> Result<(), ()>,
     ) -> Result<RestoreDocumentRevisionOutput, RestoreDocumentRevisionError> {
         let operation_id = DocumentOperationId::new(input.operation_id())
@@ -183,8 +219,44 @@ impl LocalRestoreDocumentRevisionRuntime {
             .map_err(|_| RestoreDocumentRevisionError::InvalidInput)?;
         let document_id = DocumentId::new(input.document_id())
             .map_err(|_| RestoreDocumentRevisionError::InvalidInput)?;
+        if self.app_data_root.as_os_str().is_empty() {
+            return Err(RestoreDocumentRevisionError::InvalidInput);
+        }
+        let claims = self.workspace_claims.clone();
+        let operations =
+            DurableAssetOriginalDeletionOperationRepository::new(self.app_data_root.clone());
+        let owned_workspace_guard;
+        let workspace_guard = match guard {
+            Some((_, workspace_guard, origin)) => {
+                if workspace_guard.workspace_id() != &workspace_id
+                    || !workspace_guard.was_acquired_from(origin)
+                    || !claims.shares_authority_with(origin)
+                {
+                    return Err(RestoreDocumentRevisionError::RecoveryRequired);
+                }
+                workspace_guard
+                    .authorize_scope(WorkspaceAssetMutationScope::Targets(&[]), &operations)
+                    .map_err(|_| RestoreDocumentRevisionError::RecoveryRequired)?;
+                workspace_guard
+            }
+            None => {
+                owned_workspace_guard = AcquireWorkspaceAssetMutationGuardUsecase::new()
+                    .execute(
+                        &workspace_id,
+                        WorkspaceAssetMutationScope::Targets(&[]),
+                        &claims,
+                        &operations,
+                    )
+                    .map_err(|_| RestoreDocumentRevisionError::RecoveryRequired)?;
+                &owned_workspace_guard
+            }
+        };
         let _owned_mutation_guard = match guard {
-            Some(guard) if guard.matches(&self.mutation_lock, &workspace_id, &document_id) => None,
+            Some((guard, _, _))
+                if guard.matches(&self.mutation_lock, &workspace_id, &document_id) =>
+            {
+                None
+            }
             Some(_) => return Err(RestoreDocumentRevisionError::RecoveryRequired),
             None => Some(
                 self.mutation_lock
@@ -246,6 +318,67 @@ impl LocalRestoreDocumentRevisionRuntime {
             .get_committed_version_record(&workspace_id, &document_id, &previous_version)
             .map_err(|_| RestoreDocumentRevisionError::RecoveryRequired)?
             .ok_or(RestoreDocumentRevisionError::RecoveryRequired)?;
+        // The paged projection snapshot cannot authorize effects or a legacy preimage.
+        // Validate it against a complete physical catalog while both leases are retained.
+        let physical = DurableAssetAssociationCatalog::new(self.app_data_root.clone())
+            .list_workspace_associations_complete(&workspace_id, 50_000)
+            .map_err(|_| RestoreDocumentRevisionError::RecoveryRequired)?
+            .into_iter()
+            .filter(|association| association.document_id() == &document_id)
+            .collect::<Vec<_>>();
+        if physical.len() != previous_attachments.associations().len()
+            || physical.iter().any(|association| {
+                !previous_attachments.associations().iter().any(|snapshot| {
+                    snapshot.asset_id() == association.asset_id()
+                        && snapshot.label() == association.label()
+                })
+            })
+        {
+            return Err(RestoreDocumentRevisionError::RecoveryRequired);
+        }
+        let mut targets: Vec<AssetId> = physical
+            .iter()
+            .map(|association| association.asset_id().clone())
+            .collect();
+        if let Some(references) = target.attachment_state().references() {
+            targets.extend(
+                references
+                    .iter()
+                    .map(|reference| reference.asset_id().clone()),
+            );
+        }
+        // An unknown target explicitly preserves the complete current relations; it is
+        // never treated as an empty target set. Previous unknown retries need exact preimage.
+        match previous_record.snapshot().attachment_state().references() {
+            Some(references) => targets.extend(
+                references
+                    .iter()
+                    .map(|reference| reference.asset_id().clone()),
+            ),
+            None if existing.is_some() => {
+                let references = self
+                    .attachment_preimages
+                    .load_references(
+                        &operation_id,
+                        &workspace_id,
+                        &document_id,
+                        &previous_version,
+                    )
+                    .map_err(|_| RestoreDocumentRevisionError::RecoveryRequired)?
+                    .ok_or(RestoreDocumentRevisionError::RecoveryRequired)?;
+                targets.extend(
+                    references
+                        .into_iter()
+                        .map(|reference| reference.asset_id().clone()),
+                );
+            }
+            None => {} // Complete physical baseline above is saved before any restore effect.
+        }
+        targets.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+        targets.dedup();
+        workspace_guard
+            .authorize_scope(WorkspaceAssetMutationScope::Targets(&targets), &operations)
+            .map_err(|_| RestoreDocumentRevisionError::RecoveryRequired)?;
         if previous_record
             .snapshot()
             .attachment_state()
@@ -630,6 +763,7 @@ mod tests {
 
         let update_root = temp.path.clone();
         let expected_candidate = current_version(&temp.path);
+        let retry_expected_candidate = expected_candidate.clone();
         let (started_tx, started_rx) = mpsc::channel();
         let (update_tx, update_rx) = mpsc::channel();
         let update_thread = thread::spawn(move || {
@@ -660,20 +794,25 @@ mod tests {
             contender.is_none(),
             "restore must retain the same-document guard throughout compensation"
         );
-        assert!(update_rx.recv_timeout(Duration::from_millis(100)).is_err());
-        release_tx.send(()).unwrap();
-        let restore_error = restore_thread.join().unwrap().unwrap_err();
         let update_error = update_rx
             .recv_timeout(Duration::from_secs(3))
-            .expect("serialized update completes after compensation releases the guard")
+            .expect("common Root contention rejects update without waiting on Doc")
             .unwrap_err();
         update_thread.join().unwrap();
+        assert_eq!(update_error, UpdateDocumentRevisionError::RecoveryRequired);
+        release_tx.send(()).unwrap();
+        let restore_error = restore_thread.join().unwrap().unwrap_err();
+        let retry_error = LocalUpdateDocumentRevisionRuntime::new(temp.path.clone(), policy())
+            .execute(UpdateDocumentRevisionInput::new(
+                "update-during-compensation", "workspace-race", "doc-race",
+                retry_expected_candidate.as_str(), "# Newer\nnewer body", "local-user", "Update",
+            )).unwrap_err();
 
         assert_eq!(
             restore_error,
             RestoreDocumentRevisionError::RecoveryRequired
         );
-        assert_eq!(update_error, UpdateDocumentRevisionError::CommitConflict);
+        assert_eq!(retry_error, UpdateDocumentRevisionError::CommitConflict);
         assert_eq!(current_version(&temp.path), *previous.version_id());
         assert_eq!(
             current_body(&temp.path).as_deref(),

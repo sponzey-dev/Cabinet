@@ -16,6 +16,40 @@ import {
   createLinkedDocumentActionsElement,
 } from "../src/react_exploration_surfaces.ts";
 import { applyAttachmentFileStatus, createAttachmentFileSnapshot } from "../src/attachment_operation_presenter.ts";
+import { createDesktopAssetSnapshot } from "../src/desktop_asset_controller.ts";
+
+test("actual Assets shell renders the current blocked original-delete confirmation", () => {
+  const initial = createDesktopAssetSnapshot("workspace-1");
+  const html = renderToStaticMarkup(createDesktopAttachmentsElement(model, {
+    ...initial, state: "Ready", scope: "Workspace", generation: 2, deletionGeneration: 1,
+    selectedAssetId: "asset-1", originalDeletion: { phase: "BlockedReferenced", generation: 1,
+      context: { workspaceId: "workspace-1", assetId: "asset-1", scope: "Workspace", generation: 2 },
+      preview: { fileName: "자료.png", expectedAssetVersion: 1, canDelete: false, documentReferences: 1, canvasReferences: 0 } },
+  }, { ...callbacks, onAssetSelect() {}, onAssetRetry() {}, onAssetImport() {}, onAssetWorkspace() {},
+    onAssetLink() {}, onAssetUnlink() {}, onAssetCancel() {}, onAssetPreview() {}, onAssetPreviewClose() {},
+    onOriginalDeleteRequest() {}, onOriginalDeleteConfirm() {}, onOriginalDeleteCancel() {} }));
+  assert.match(html, /role="dialog"/);
+  assert.match(html, /data-action="confirm-original-asset-delete"[^>]*disabled/);
+  assert.match(html, /문서 또는 Canvas에서 사용 중/);
+  assert.match(html, /data-action="cancel-original-asset-delete"/);
+});
+
+test("old route Applying state does not disable the current Assets original delete action", () => {
+  const initial = createDesktopAssetSnapshot("workspace-1");
+  const html = renderToStaticMarkup(createDesktopAttachmentsElement(model, {
+    ...initial, state: "Ready", scope: "Workspace", generation: 2, deletionGeneration: 1,
+    selectedAssetId: "asset-1", page: { queryName: "list-workspace-assets", workspaceId: "workspace-1",
+      assets: [{ assetId: "asset-1", fileName: "資料.png", label: "資料", mediaType: "image/png", byteSize: 8, status: "ready" }] },
+    originalDeletion: { phase: "Applying", generation: 1, context: {
+      workspaceId: "workspace-1", assetId: "asset-1", scope: "Workspace", generation: 1,
+    } },
+  }, { ...callbacks, onAssetSelect() {}, onAssetRetry() {}, onAssetImport() {}, onAssetWorkspace() {},
+    onAssetLink() {}, onAssetUnlink() {}, onAssetCancel() {}, onAssetPreview() {}, onAssetPreviewClose() {},
+    onAssetRepair() {}, onOriginalDeleteRequest() {},
+  }));
+  const button = html.match(/<button[^>]*data-action="delete-original-asset"[^>]*>/)?.[0];
+  assert.ok(button); assert.doesNotMatch(button, /disabled/);
+});
 
 const model = createPersonalWorkspaceHomeModelFromResult(
   createPersonalLocalDesktopCapabilityProfile(),

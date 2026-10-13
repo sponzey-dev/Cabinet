@@ -3,7 +3,7 @@ use cabinet_domain::user::UserId;
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::backup_package::{BackupPackageStore, BackupPackageStoreError};
 use cabinet_ports::backup_restore::{
-    BackupRestoreStore, BackupRestoreStoreError, WorkspaceReopener,
+    BackupRestoreStore, BackupRestoreStoreError, WorkspaceReopener, WorkspaceRestoreHandoff,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -257,6 +257,31 @@ impl ConfirmBackupRestoreUsecase {
         reopener: &mut impl WorkspaceReopener,
         logger: &mut impl BackupRestoreUsecaseLogger,
     ) -> Result<ConfirmBackupRestoreOutput, ConfirmBackupRestoreError> {
+        self.execute_internal(input, packages, restores, reopener, None, logger)
+    }
+
+    /// Finalization is not published until the exact operation's durable handoff succeeds.
+    pub fn execute_with_handoff(
+        &self,
+        input: ConfirmBackupRestoreInput,
+        packages: &mut impl BackupPackageStore,
+        restores: &mut impl BackupRestoreStore,
+        reopener: &mut impl WorkspaceReopener,
+        handoff: &mut impl WorkspaceRestoreHandoff,
+        logger: &mut impl BackupRestoreUsecaseLogger,
+    ) -> Result<ConfirmBackupRestoreOutput, ConfirmBackupRestoreError> {
+        self.execute_internal(input, packages, restores, reopener, Some(handoff), logger)
+    }
+
+    fn execute_internal(
+        &self,
+        input: ConfirmBackupRestoreInput,
+        packages: &mut impl BackupPackageStore,
+        restores: &mut impl BackupRestoreStore,
+        reopener: &mut impl WorkspaceReopener,
+        handoff: Option<&mut dyn WorkspaceRestoreHandoff>,
+        logger: &mut impl BackupRestoreUsecaseLogger,
+    ) -> Result<ConfirmBackupRestoreOutput, ConfirmBackupRestoreError> {
         if !input.confirmed {
             return Err(ConfirmBackupRestoreError::ConfirmationRequired);
         }
@@ -338,6 +363,33 @@ impl ConfirmBackupRestoreUsecase {
                 state: rolled_back.state(),
                 error_code: Some("RESTORE_REOPEN_FAILED"),
             });
+        }
+        if let Some(handoff) = handoff {
+            if handoff
+                .enqueue_restored_workspace(&workspace, &operation)
+                .is_err()
+            {
+                let recovery = restores
+                    .mark_recovery_required(&workspace, &operation)
+                    .map_err(map_restore_error)?;
+                if recovery.state() != RestoreState::RecoveryRequired {
+                    return Err(ConfirmBackupRestoreError::StorageUnavailable);
+                }
+                write_event(
+                    logger,
+                    "restore.recovery_required",
+                    &workspace,
+                    &package,
+                    &operation,
+                    recovery.state(),
+                    Some("RESTORE_PROJECTION_HANDOFF_FAILED"),
+                );
+                return Ok(ConfirmBackupRestoreOutput {
+                    operation_id: operation.as_str().into(),
+                    state: recovery.state(),
+                    error_code: Some("RESTORE_PROJECTION_HANDOFF_FAILED"),
+                });
+            }
         }
         let completed = restores
             .finalize_restore(&workspace, &operation)

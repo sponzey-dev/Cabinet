@@ -77,6 +77,27 @@ fn input(event: E) -> AdvanceCaptureNoteOperationInput {
 }
 
 #[test]
+fn commit_retry_event_rejects_a_durable_receipt_without_mutating_state() {
+    use cabinet_domain::capture_note::CaptureCommitReceipt;
+    use cabinet_domain::version::{DocumentRevisionNumber, VersionId};
+    let original = record(S::RecoveryRequired).with_commit_receipt(CaptureCommitReceipt::new(
+        VersionId::new("v1").unwrap(),
+        DocumentRevisionNumber::new(1).unwrap(),
+    ));
+    let mut port = FakeStatePort {
+        record: Some(original.clone()),
+        stale: false,
+        unavailable: false,
+    };
+    assert_eq!(
+        AdvanceCaptureNoteOperationUsecase::new()
+            .execute(input(E::DocumentCommitRetryRequested), &mut port),
+        Err(AdvanceCaptureNoteOperationError::InvalidTransition)
+    );
+    assert_eq!(port.record, Some(original));
+}
+
+#[test]
 fn advances_durable_state_and_returns_the_domain_side_effect_request() {
     let usecase = AdvanceCaptureNoteOperationUsecase::new();
     let mut port = FakeStatePort {

@@ -39,6 +39,19 @@ fn initial_apply_survives_restart_and_becomes_already_current() {
 }
 
 #[test]
+fn aggregate_marker_over_existing_reader_budget_is_rejected_before_publication() {
+    let temp = TempRoot::new("aggregate-marker-over-budget");
+    let references = (0..150).map(|index| {
+        AssetReference::new(AssetId::from_sha256_hex(&format!("{index:064x}")).unwrap(), &"L".repeat(7500)).unwrap()
+    }).collect();
+    let result = LocalCurrentDocumentAttachmentProjection::new(temp.path.clone())
+        .replace_current_document_attachments(request(1, references));
+    assert_eq!(result.err(), Some(CurrentDocumentAttachmentProjectionError::InvalidRequest));
+    assert!(!marker_path(&temp).exists());
+    assert!(!temp.path.join("assets/associations").exists());
+}
+
+#[test]
 fn newer_full_set_relabels_removes_and_links_while_stale_request_conflicts() {
     let temp = TempRoot::new("replace");
     let mut projection = LocalCurrentDocumentAttachmentProjection::new(temp.path.clone());
@@ -62,6 +75,32 @@ fn newer_full_set_relabels_removes_and_links_while_stale_request_conflicts() {
         .unwrap_err();
     assert_eq!(stale, CurrentDocumentAttachmentProjectionError::Conflict);
     assert_associations(&temp, &[('a', "New A"), ('c', "C")]);
+}
+
+#[test]
+fn marker_reader_accepts_exact_budget_and_rejects_one_more_byte_without_writes() {
+    let temp = TempRoot::new("marker-exact-byte-budget");
+    let desired = request(1, vec![reference('a', "한글 \"quote\" \\path")]);
+    LocalCurrentDocumentAttachmentProjection::new(temp.path.clone())
+        .replace_current_document_attachments(desired.clone()).unwrap();
+    let mut bytes = fs::read(marker_path(&temp)).unwrap();
+    bytes.resize(1024 * 1024, b' ');
+    fs::write(marker_path(&temp), &bytes).unwrap();
+    assert_eq!(
+        LocalCurrentDocumentAttachmentProjection::new(temp.path.clone())
+            .replace_current_document_attachments(desired.clone()).unwrap(),
+        CurrentDocumentAttachmentProjectionOutcome::AlreadyCurrent,
+    );
+    assert_eq!(fs::read(marker_path(&temp)).unwrap(), bytes);
+    bytes.push(b' ');
+    fs::write(marker_path(&temp), &bytes).unwrap();
+    assert_eq!(
+        LocalCurrentDocumentAttachmentProjection::new(temp.path.clone())
+            .replace_current_document_attachments(desired).unwrap_err(),
+        CurrentDocumentAttachmentProjectionError::CorruptedProjection,
+    );
+    assert_eq!(fs::read(marker_path(&temp)).unwrap(), bytes);
+    assert_associations(&temp, &[('a', "한글 \"quote\" \\path")]);
 }
 
 #[test]
@@ -120,6 +159,65 @@ fn corrupted_marker_stops_before_catalog_mutation() {
         CurrentDocumentAttachmentProjectionError::CorruptedProjection
     );
     assert_associations(&temp, &[('a', "A")]);
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_marker_cannot_change_current_associations() {
+    use std::os::unix::fs::symlink;
+    for depth in 0..4 {
+        let temp = TempRoot::new(&format!("marker-redirect-{depth}"));
+        let foreign = TempRoot::new(&format!("marker-foreign-{depth}"));
+        let mut projection = LocalCurrentDocumentAttachmentProjection::new(temp.path.clone());
+        projection.replace_current_document_attachments(request(1, vec![reference('a', "A")])).unwrap();
+        let leaf = marker_path(&temp);
+        let target = match depth {
+            0 => temp.path.join(LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_ROOT),
+            1 => leaf.parent().unwrap().parent().unwrap().to_path_buf(),
+            2 => leaf.parent().unwrap().to_path_buf(),
+            _ => leaf.clone(),
+        };
+        let foreign_target = foreign.path.join("owned-fixture");
+        fs::rename(&target, &foreign_target).unwrap();
+        symlink(&foreign_target, &target).unwrap();
+        let foreign_leaf = if depth == 3 { foreign_target } else { foreign_target.join(leaf.strip_prefix(&target).unwrap()) };
+        let before = fs::read(&foreign_leaf).unwrap();
+        let result = projection.replace_current_document_attachments(request(2, vec![reference('b', "B")]));
+        assert_eq!(result.err(), Some(CurrentDocumentAttachmentProjectionError::CorruptedProjection), "depth={depth}");
+        assert_associations(&temp, &[('a', "A")]);
+        assert_eq!(fs::read(foreign_leaf).unwrap(), before);
+        assert!(fs::symlink_metadata(target).unwrap().file_type().is_symlink());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_or_non_directory_marker_namespace_preserves_associations() {
+    use std::os::unix::fs::symlink;
+    for dangling in [false, true] {
+        for depth in 0..4 {
+            let temp = TempRoot::new(&format!("marker-obstruction-{dangling}-{depth}"));
+            DurableAssetAssociationCatalog::new(temp.path.clone()).link(&workspace(), association('a', "A")).unwrap();
+            let leaf = marker_path(&temp);
+            let target = match depth {
+                0 => temp.path.join(LOCAL_CURRENT_DOCUMENT_ATTACHMENT_PROJECTION_ROOT),
+                1 => leaf.parent().unwrap().parent().unwrap().to_path_buf(),
+                2 => leaf.parent().unwrap().to_path_buf(),
+                _ => leaf,
+            };
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            if dangling { symlink(temp.path.join("missing-marker"), &target).unwrap(); }
+            else { fs::write(&target, b"existing-obstruction").unwrap(); }
+            let error = LocalCurrentDocumentAttachmentProjection::new(temp.path.clone())
+                .replace_current_document_attachments(request(2, vec![reference('b', "B")])).err();
+            assert_eq!(error, Some(CurrentDocumentAttachmentProjectionError::CorruptedProjection), "dangling={dangling}, depth={depth}");
+            assert_associations(&temp, &[('a', "A")]);
+            if dangling {
+                assert!(fs::symlink_metadata(target).unwrap().file_type().is_symlink());
+                assert!(!temp.path.join("missing-marker").exists());
+            } else { assert_eq!(fs::read(target).unwrap(), b"existing-obstruction"); }
+        }
+    }
 }
 
 fn request(

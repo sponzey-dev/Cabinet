@@ -401,6 +401,56 @@ test("Asset controller preserves immediate native recovery state and stable erro
   assert.equal(result.importOperations?.[0]?.errorCode, "asset_graph_reindex.repository_unavailable");
 });
 
+test("transient completed-import Graph claim conflict retries the same status before requiring manual repair", async () => {
+  const selecting = beginDesktopAssetImport(requestDesktopAssetLoad(createDesktopAssetSnapshot("workspace-1"), "doc-1"));
+  const requests: unknown[] = []; let imports = 0;
+  const result = await importDesktopDocumentAssets({
+    async selectFiles() { return { cancelled: false, files: [{ handle: "picker:1", fileName: "architecture.pdf", mediaType: "application/pdf", byteSize: 2048 }] }; },
+    async importFile() { imports++; return { operationId: "same-operation", state: "selected" } as const; },
+    async getImportStatus(request) {
+      requests.push(request);
+      return requests.length === 1
+        ? { operationId: "same-operation", state: "recovery_required", assetId: "asset-1", errorCode: "asset_graph_reindex.repository_conflict", retryable: true, repairRequired: true } as const
+        : { operationId: "same-operation", state: "completed", assetId: "asset-1", retryable: false, repairRequired: false } as const;
+    },
+  }, {
+    async getCurrentDocument() { return { versionId: "version-current" }; },
+    async getAssetMetadata() { return page(); },
+  } as Pick<LocalDesktopCommandClient, "getAssetMetadata" | "getCurrentDocument">,
+  selecting, () => "attachment-operation", () => {}, undefined, { attempts: 1, intervalMs: 0, async delay() {} });
+  assert.equal(result.importState, "Completed");
+  assert.equal(result.importOperations?.[0]?.stage, "Completed");
+  assert.equal(result.importErrorCode, undefined);
+  assert.equal(imports, 1, "do not create a new import operation to bypass the conflict");
+  assert.deepEqual(requests, [requests[0], requests[0]]);
+});
+
+test("persistent Graph conflict is bounded and unrelated recovery errors still require repair", async () => {
+  for (const status of [
+    { errorCode: "asset_graph_reindex.repository_conflict", retryable: true, repairRequired: true, expectedPolls: 200 },
+    { errorCode: "asset_graph_reindex.repository_unavailable", retryable: true, repairRequired: true, expectedPolls: 0 },
+    { errorCode: "asset_graph_reindex.repository_conflict", retryable: false, repairRequired: true, expectedPolls: 0 },
+  ]) {
+    let polls = 0; let imports = 0;
+    const response = { operationId: "same-operation", assetId: "asset-1", state: "recovery_required" as const,
+      errorCode: status.errorCode, retryable: status.retryable, repairRequired: status.repairRequired };
+    const result = await importDesktopDocumentAssets({
+      async selectFiles() { return { cancelled: false, files: [{ handle: "picker:1", fileName: "architecture.pdf", mediaType: "application/pdf", byteSize: 2048 }] }; },
+      async importFile() { imports++; return response; },
+      async getImportStatus(request) { polls++; assert.equal(request.operationId, response.operationId); return response; },
+    }, {
+      async getCurrentDocument() { return { versionId: "version-current" }; },
+      async getAssetMetadata() { return page(); },
+    } as Pick<LocalDesktopCommandClient, "getAssetMetadata" | "getCurrentDocument">,
+    beginDesktopAssetImport(requestDesktopAssetLoad(createDesktopAssetSnapshot("workspace-1"), "doc-1")),
+    () => "attachment-operation", () => {}, undefined, { attempts: 1, intervalMs: 0, async delay() {} });
+    assert.equal(imports, 1); assert.equal(polls, status.expectedPolls);
+    assert.equal(result.importState, "Failed"); assert.equal(result.importErrorCode, status.errorCode);
+    assert.equal(result.importOperations?.[0]?.stage, "RecoveryRequired");
+    assert.equal(result.importOperations?.[0]?.operationId, "same-operation");
+  }
+});
+
 test("Asset controller blocks import before current query when operation identity is empty", async () => {
   const loading = requestDesktopAssetLoad(createDesktopAssetSnapshot("workspace-1"), "doc-1");
   const selecting = beginDesktopAssetImport(loading);

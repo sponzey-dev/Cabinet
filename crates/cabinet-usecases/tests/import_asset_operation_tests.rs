@@ -22,6 +22,7 @@ use cabinet_ports::asset_import_source::{
 };
 use cabinet_ports::asset_metadata_catalog::{
     AssetMetadataCatalog, AssetMetadataCatalogError, AssetMetadataPage, AssetMetadataPutOutcome,
+    AssetMetadataRemoveOutcome,
 };
 use cabinet_ports::asset_object_publisher::{
     AssetObjectPublishError, AssetObjectPublishOutcome, AssetObjectPublisher, PublishedAssetObject,
@@ -248,6 +249,109 @@ fn import_usecase_maps_staging_metadata_and_link_failures_to_exact_states() {
 }
 
 #[test]
+fn definite_link_conflict_removes_only_metadata_created_by_this_import() {
+    let mut new_metadata = Metadata::default();
+    let failed = ImportAssetUsecase::new()
+        .execute(
+            input(),
+            &Documents,
+            &Source,
+            &mut Writer::default(),
+            &mut Publisher { fail: false },
+            &mut new_metadata,
+            &mut FailingLinker(ImportedAssetDocumentLinkError::CurrentConflict),
+            &mut Operations::default(),
+            &mut Logger::default(),
+        )
+        .expect_err("current conflict");
+    assert_eq!(failed.code(), "imported_asset_link.current_conflict");
+    assert!(new_metadata.records.is_empty());
+
+    let mut existing_metadata = Metadata::default();
+    ImportAssetUsecase::new()
+        .execute(
+            input(),
+            &Documents,
+            &Source,
+            &mut Writer::default(),
+            &mut Publisher { fail: false },
+            &mut existing_metadata,
+            &mut LinkOnlyDocumentPort::default(),
+            &mut Operations::default(),
+            &mut Logger::default(),
+        )
+        .expect("existing asset setup");
+    assert_eq!(existing_metadata.records.len(), 1);
+
+    let failed = ImportAssetUsecase::new()
+        .execute(
+            input(),
+            &Documents,
+            &Source,
+            &mut Writer::default(),
+            &mut Publisher { fail: false },
+            &mut existing_metadata,
+            &mut FailingLinker(ImportedAssetDocumentLinkError::CurrentConflict),
+            &mut Operations::default(),
+            &mut Logger::default(),
+        )
+        .expect_err("current conflict on existing metadata");
+    assert_eq!(failed.code(), "imported_asset_link.current_conflict");
+    assert_eq!(existing_metadata.records.len(), 1);
+
+    let mut recovery_metadata = Metadata::default();
+    let failed = ImportAssetUsecase::new()
+        .execute(
+            input(),
+            &Documents,
+            &Source,
+            &mut Writer::default(),
+            &mut Publisher { fail: false },
+            &mut recovery_metadata,
+            &mut FailingLinker(ImportedAssetDocumentLinkError::RecoveryRequired),
+            &mut Operations::default(),
+            &mut Logger::default(),
+        )
+        .expect_err("link recovery required");
+    assert_eq!(failed.code(), "imported_asset_link.recovery_required");
+    assert_eq!(recovery_metadata.records.len(), 1);
+}
+
+#[test]
+fn failed_metadata_compensation_keeps_operation_retryable() {
+    let mut operations = Operations::default();
+    let mut metadata = Metadata {
+        fail_remove: true,
+        ..Metadata::default()
+    };
+
+    let error = ImportAssetUsecase::new()
+        .execute(
+            input(),
+            &Documents,
+            &Source,
+            &mut Writer::default(),
+            &mut Publisher { fail: false },
+            &mut metadata,
+            &mut FailingLinker(ImportedAssetDocumentLinkError::CurrentConflict),
+            &mut operations,
+            &mut Logger::default(),
+        )
+        .expect_err("metadata compensation failure");
+
+    assert_eq!(error.code(), "asset_metadata.storage_unavailable");
+    assert_eq!(metadata.records.len(), 1, "failed cleanup leaves metadata");
+    let operation = operations.current.expect("durable operation");
+    assert!(
+        !operation.state().is_terminal(),
+        "failed compensation must remain recoverable, state={:?}",
+        operation.state()
+    );
+    assert_eq!(operation.state(), AssetImportState::MetadataCleanupRequired);
+    assert_eq!(operation.asset_id().map(AssetId::as_str), Some(HASH));
+}
+
+#[test]
 fn import_usecase_rejects_missing_document_before_storage_mutation() {
     let mut operations = Operations::default();
     let mut logger = Logger::default();
@@ -394,7 +498,9 @@ impl AssetObjectPublisher for Publisher {
 #[derive(Default)]
 struct Metadata {
     records: Vec<AssetCatalogRecord>,
+    owners: Vec<(AssetId, AssetImportOperationId)>,
     fail: bool,
+    fail_remove: bool,
 }
 
 #[derive(Default)]
@@ -468,6 +574,36 @@ impl AssetSearchProjectionWorkRepository for ProjectionQueue {
     }
 }
 impl AssetMetadataCatalog for Metadata {
+    fn put_import_owned(
+        &mut self,
+        workspace: &WorkspaceId,
+        record: AssetCatalogRecord,
+        operation: &AssetImportOperationId,
+    ) -> Result<AssetMetadataPutOutcome, AssetMetadataCatalogError> {
+        let id = record.metadata().id().clone();
+        let outcome = self.put(workspace, record)?;
+        if outcome == AssetMetadataPutOutcome::Created {
+            self.owners.push((id, operation.clone()));
+        }
+        Ok(outcome)
+    }
+    fn remove_import_owned(
+        &mut self,
+        workspace: &WorkspaceId,
+        id: &AssetId,
+        operation: &AssetImportOperationId,
+    ) -> Result<AssetMetadataRemoveOutcome, AssetMetadataCatalogError> {
+        if !self
+            .owners
+            .iter()
+            .any(|(asset, owner)| asset == id && owner == operation)
+        {
+            return Err(AssetMetadataCatalogError::Conflict);
+        }
+        let result = self.remove(workspace, id)?;
+        self.owners.retain(|(asset, _)| asset != id);
+        Ok(result)
+    }
     fn put(
         &mut self,
         _: &WorkspaceId,
@@ -475,6 +611,13 @@ impl AssetMetadataCatalog for Metadata {
     ) -> Result<AssetMetadataPutOutcome, AssetMetadataCatalogError> {
         if self.fail {
             return Err(AssetMetadataCatalogError::StorageUnavailable);
+        }
+        if self
+            .records
+            .iter()
+            .any(|existing| existing.metadata().id() == record.metadata().id())
+        {
+            return Ok(AssetMetadataPutOutcome::AlreadyPresent);
         }
         self.records.push(record);
         Ok(AssetMetadataPutOutcome::Created)
@@ -498,6 +641,23 @@ impl AssetMetadataCatalog for Metadata {
     ) -> Result<AssetMetadataPage, AssetMetadataCatalogError> {
         Ok(AssetMetadataPage::new(vec![], None))
     }
+    fn remove(
+        &mut self,
+        _: &WorkspaceId,
+        asset_id: &AssetId,
+    ) -> Result<AssetMetadataRemoveOutcome, AssetMetadataCatalogError> {
+        if self.fail_remove {
+            return Err(AssetMetadataCatalogError::StorageUnavailable);
+        }
+        let before = self.records.len();
+        self.records
+            .retain(|record| record.metadata().id() != asset_id);
+        Ok(if self.records.len() == before {
+            AssetMetadataRemoveOutcome::NotPresent
+        } else {
+            AssetMetadataRemoveOutcome::Removed
+        })
+    }
 }
 #[derive(Default)]
 struct Associations {
@@ -508,6 +668,16 @@ struct Associations {
 #[derive(Default)]
 struct LinkOnlyDocumentPort {
     records: Vec<AssetAssociation>,
+}
+struct FailingLinker(ImportedAssetDocumentLinkError);
+impl ImportedAssetDocumentLinkPort for FailingLinker {
+    fn link_imported_asset(
+        &mut self,
+        _: &WorkspaceId,
+        _: AssetAssociation,
+    ) -> Result<ImportedAssetDocumentLinkOutcome, ImportedAssetDocumentLinkError> {
+        Err(self.0)
+    }
 }
 impl ImportedAssetDocumentLinkPort for LinkOnlyDocumentPort {
     fn link_imported_asset(
