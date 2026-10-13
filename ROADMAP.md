@@ -1,7 +1,7 @@
 # Sponzey Cabinet 단계별 목표와 개발 계획
 
 작성일: 2026-06-22  
-최종 갱신일: 2026-09-30
+최종 갱신일: 2026-10-13
 문서 성격: `PROJECT.md`의 최종 제품 목표를 단계적으로 구현하기 위한 개발 계획  
 기준 문서: `PROJECT.md`, `AGENTS.md`
 
@@ -43,21 +43,32 @@
 
 ## 현재 개발 상태
 
+2026-10-07 권장 보관 후 새 계획: 직전 활성 plan/state/task001~003 총 5개를 [phase029](.tasks/phase029/plan.md)에 이동했고 phase001~028과 소스 변경은 유지했다. [활성 계획](.tasks/plan.md)은 REQ-04의 남은 기능을 저장 경로 보호·알려진 실패 마감 → 삭제 runtime/중단 복구 → 기존 Assets 연결 → 같은 Mac 앱·성능·문서 인수 순서로 고정한다. D1을 유지하며 전체 writer gate 통과 전 삭제 action은 비활성이다. MCP·신규 API·타 컴퓨터·최종 RC는 제외한다.
+
+현재 판정(2026-10-13): 개인 로컬 첨부 수명주기 계획 A1~A4를 완료했다. 저장 안전성은 task045, 삭제·복구/D1은 task046~049, 기존 Assets는 task050~054, 최신 실제 삭제 중단 UI 재시도·restart exact 저장 결과는 [task076](.tasks/task076.md)이 소유한다. [Task077](.tasks/task077.md)은 최종 문서/색인·전체TS·unsigned app/DMG receipt·공식5stage·actual WebView 규모·자원 정리와 요구별 증거 감사를 통과했다. Rust/storage unchanged 범위의 전체2677PASS(task069)와 조건별 성능(task057~067)을 구분해 승계하며 재실행하지 않은 과거 결과를 새 측정으로 주장하지 않는다. Source/app/DMG identity와 실제 조건은 [MVP_RELEASE](MVP_RELEASE.md)가 소유한다. 완료는 승인된 same-Mac 자동 범위이며 clean-machine·사람 GUI·production Keychain·서명/공개 RC·host 안정성 인증이 아니다. 이전 실패·phase001~029를 보존하고 MCP·신규 API·타 컴퓨터·유예 플랫폼을 자동 활성화하지 않는다.
+
+
+
+
+
 - 검증 범위: macOS 개인용 로컬 데스크톱 앱
-- 활성 계획: [.tasks/plan.md](.tasks/plan.md)의 macOS 로컬 문서·첨부 무손실 기능. REQ-04/06/13과 관련 이력·지원 migration에 한정하며 다른 부분 구현 요구는 후속 목표다. 이전 RC 마감 계획은 `.tasks/phase013/`에 보관했다.
-- 기록: 직전 활성 plan과 task/state/context 등 59개 직계 항목은 `.tasks/phase013/`에 이동 보관했다. 앞선 `.tasks/phase012/` 및 기존 phase는 유지했다. 작업 수·과거 체크박스는 제품 완료율이 아니다.
+- 선행 기능 근거: REQ-02~14 및 기존 opt-in REST read/search의 과거 focused/package 검증은 `.tasks/phase020/`에 보관돼 있다. 각 결과는 당시 source/artifact에 귀속되고 세부 receipt는 [MVP_RELEASE](MVP_RELEASE.md)가 소유한다.
+- 활성 계획: [`.tasks/plan.md`](.tasks/plan.md)는 저장 경로 보호·알려진 실패 마감 → 삭제 runtime/중단 복구 → 기존 Assets 연결 → 같은 Mac 앱·성능·문서 인수 순서로 고정한다. 복원 handoff와 old import 소유권 보호의 scoped 완료는 phase029/task001~002에서 승계한다. 전체 writer 보호·원본 삭제·최신 앱 인증은 미완료다. 실행은 plan/SCHEDULE, 요구는 PROJECT, artifact 근거는 MVP_RELEASE를 따른다.
+- 기록: 기존 활성 기록 8개를 `.tasks/phase024/`에 이동 보관하고 phase001~023과 소스 변경은 유지했다. phase024/task001~004의 focused 근거는 승계하지만 완료 cache를 복제하지 않는다. 보관된 task005의 RED/부분 구현을 phase025/task001에서 승계해 startup 집중 검증을 통과했고 공유 usecase package 전체 회귀 579/579 PASS이다. phase025/task002의 import cancel common lease와 native61 집중 회귀도 통과했다. 이는 과거 단계의 다음 작업 기록이며 현재 순서는 활성 계획을 따른다.
 - 실행 스크립트: `scripts/run_desktop_app.sh`를 데스크톱 개발 앱 구동 entry로 유지함
 - 표준 JS 검증: `node --experimental-strip-types --test --test-concurrency=1 apps/desktop/tests/*.ts`
 - 표준 Rust 검증: `cargo test --workspace --locked --offline`
-- 최신 검증 상태: [MVP_RELEASE](MVP_RELEASE.md)의 artifact별 evidence를 따른다. task004 current-source synthetic shared-asset→unlink→version restore→workspace backup/restore→process-restart readback에는 두 문서의 파생 제목 assertion도 포함되며, 동일 receipt packaged probe·영향 Rust/Tauri 회귀·직렬 p95 gate가 통과했다. 이는 이번 데이터 보존 수직 흐름의 완료만 뜻한다. MCP 제외 전체 workspace aggregate·clean-machine GUI·사람 승인과 DOC-09 결정은 미완료/유예다. task027은 별도 역사적 package·Quick Capture 기준선으로 유지한다.
+- 검증 상태: 최신 same-Mac source/artifact의 공식5stage·WebView 규모·삭제 중단 재시도/restart 저장 인수는 task074~076에서 통과했다. 마지막 문서·자원 감사는 task077이다. Phase020 receipt와 이전 단계 수치는 historical evidence이며 최종 RC/clean-machine/host 안정성 승격이 아니다. Identity·조건은 [MVP_RELEASE](MVP_RELEASE.md)를 따른다.
 - 현재 UI 기준: Home, Document, Graph, Canvas, Assets, Backup route가 공통 shell을 공유하고, 좌측 하단 문서 바로가기는 route 전환으로 바뀌지 않아야 함
 - 현재 문서 기준: 제목은 Markdown 첫 줄에서 파생하고, 내부 ID와 문서 파일명은 일반 UI에 노출하지 않아야 함
-- 현재 editor 기준: Crepe-backed Milkdown WYSIWYG/Live Preview 단일 surface가 기본 문서 화면이고, CodeMirror는 명시적 `원문 편집` modal에서만 raw Markdown source editor로 사용한다. 저장 canonical form은 Markdown source이며 Milkdown/ProseMirror 내부 상태를 저장하지 않는다.
+- 현재 editor 기준: Crepe-backed Milkdown WYSIWYG/Live Preview 단일 surface가 기본 문서 화면이고, CodeMirror는 명시적 `원문 편집` modal에서만 별도 초안을 편집한다. 적용만 canonical Markdown 저장 경로로 전달하며 취소/Escape는 문서를 바꾸지 않는다. code/blockquote/callout/raw HTML fallback은 안전한 placeholder와 source-edit action을 제공한다. Milkdown/ProseMirror 내부 상태를 저장하지 않는다.
 - 실제 macOS 승인: 과거 Graph 입력·재시작 승인은 역사적 근거이며 최신 artifact의 전체 설치·GUI 승인을 대체하지 않는다.
 - 구현/검증 상태: [PROJECT 요구사항 상태표](PROJECT.md#요구사항-상태표)의 REQ-01~26을 따른다. 로컬 보완 완료와 최종 RC 완료는 구분한다.
 - 유예 범위: MCP listener, Windows/Linux native certification, Web/iOS/Android 제품, shared production deployment, write API, SaaS, 멀티 사용자, 실시간 협업, 조직/RBAC UI와 LLM provider
 
 완료 상태는 task 체크박스나 과거 phase 이름만으로 판단하지 않는다. 현재 source fingerprint에서 실행한 테스트, durable readback, 앱 재시작 확인, UI smoke, 성능과 보안 evidence를 함께 사용한다. 로컬에 존재하지 않는 archive 경로를 현재 완료 증거로 참조하지 않는다.
+
+task003 current create/update의 공통 잠금·Known 첨부 새 버전 일치·obsolete replay와 shared adapter479/Native45 회귀를 완료했다. task004는 capture outer authority와 receipt 없는 commit failure 복구다. legacy Unknown canonical 정리, current delete와 capture outer authority·저장 전 실패 재시도, 나머지 writer/삭제 제품 흐름을 순서대로 닫는다. 좁은 집중 검증을 전체 writer·최신 package 인증으로 승격하지 않는다.
 
 ## 공통 개발 게이트
 
@@ -156,7 +167,7 @@
 - 로컬 워크스페이스 생성
 - Markdown/MDX 문서 생성, 읽기, 수정, 삭제
 - 현재 구현 범위의 Crepe-backed Milkdown WYSIWYG/Live Preview 단일 surface와 CodeMirror 기반 `원문 편집` modal. 저장 데이터는 Markdown source를 canonical form으로 유지한다.
-- unsupported block, link/asset reference, code block, blockquote/callout은 안전한 표시와 `원문에서 편집` fallback을 제공한다.
+- unsupported block, code block, blockquote/callout, raw HTML은 안전한 placeholder와 `원문에서 편집` fallback을 제공한다. Focused tests cover cancel/apply and exact source preservation; broader link/asset edge cases remain in the active plan.
 - Markdown 첫 번째 물리적 줄에서 파생되는 문서 제목. 별도 제목 입력과 독립 title mutation은 기본 사용자 흐름에서 제외한다.
 - 제목에서 파생되는 slug와 별도 관리되는 owner, tags, status, createdAt, updatedAt 메타데이터
 - Markdown link와 Wikilink 파싱

@@ -305,6 +305,12 @@ download-cache/
 
 .DS_Store
 .tasks/
+!.tasks/
+.tasks/*
+!.tasks/phase016/
+!.tasks/phase016/**
+!.tasks/phase017/
+!.tasks/phase017/**
 
 target-confirmed/
 target-upgrade/

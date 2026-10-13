@@ -1,0 +1,8 @@
+owned_profile=/tmp/cabinet-topology-scale-smoke.aJpI0P
+topology_scale_budget=passed
+source_fingerprint=8ec79610fd570a93650a636000f699e4c635c57b2fb9ec7ef242218035c51d18
+app_fingerprint=a42c9bc7869adfa36b55e6145ad0b8aa7bb0c9b16d1cd70aa950bdc505834b85
+profile_count=3
+finding_count=0
+
+topology_process_exit=0 post_receipt=passed profile_cleanup=passed

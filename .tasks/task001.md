@@ -1,37 +1,65 @@
-# 작업 001: 공유 첨부·복원·backup 기준선
+# 작업 001: production writer 보호 감사 승계와 직접 증거 마감
 Status: Completed
 
-## 목표와 범위
-- [x] REQ-04/06/07/13/14 계약을 현재 usecase·adapter·native test 근거에 연결한다.
-- [x] synthetic temp root에서 관련 crate/native 회귀를 실행하고, 개별 계약 통과와 결합 시나리오 미검증을 분리한다.
-- 제외: 기능 변경, 실제 사용자 app-data, UI 재배치, DOC-09 엔진 선택.
+## 목표
+- [x] plan Phase 1A의 실제 저장 진입점 inventory를 승계하고 미확인 authority/scope/readback을 근거로 분류한다. Phase 1 전체 gate와 독립 저장 I/O 보완은 아래 후속 작업으로 유지한다.
 
-## 방법 선택
-- 현재 순간: 첨부·복원·backup 경계 및 성공/실패/재시작 회귀가 이미 다수 존재하나 end-to-end 공유 asset round-trip coverage는 아직 확인되지 않았다.
-- 대상 언어·실행 단위: Rust workspace packages `cabinet-usecases`, `cabinet-adapters`, `cabinet-desktop-shell`; Cargo test binaries와 OS 임시 디렉터리.
-- 지배적 위험: 서로 분리된 단위/adapter 테스트를 하나의 보존 흐름 증거로 잘못 합산하는 것.
-- 선택한 방법론·패턴: 기준선·characterization 및 증거 매핑; 확인되지 않은 기능은 상태표와 별도 후속 task에 남기고 불필요한 RED를 만들지 않는다.
-- 검증 근거·종료 기준: focused crate/native suites의 정확한 pass/fail, source fingerprint 전제, 명시적 scenario-to-test matrix.
-
-## 계약 매트릭스
-
-| 계약 | 확인된 근거 | 현재 증명 범위 | 결합 흐름 gap |
-| --- | --- | --- | --- |
-| 첨부 import/link/unlink·재시도 | `import_asset_operation_tests::{import_usecase_completes_object_metadata_association_operation_and_log,import_usecase_maps_staging_metadata_and_link_failures_to_exact_states}`; `mutate_document_attachments_tests::{fresh_link_preserves_body_and_commits_known_attachment_revision,committed_operation_replays_without_new_metadata_or_commit,unlink_preserves_other_references_and_uses_unlink_operation_kind}`; desktop `asset_import_operation_runtime_tests`·`asset_import_selection_runtime_tests` | usecase 단계별 실패, 임시 저장소 import/restart, stale guard, active staging 복구, 멱등 projection handoff가 통과 | restore와 workspace backup까지 이어진 동일 shared-object scenario 여부는 별도 확인 |
-| 공유 asset 원본·Canvas 참조 | `document_attachment_mutation_runtime_tests::shared_asset_unlink_preserves_other_document_object_and_canvas_across_restart`; `asset_detail_unlink_tests::metadata_remove_requires_no_references_and_enqueues_a_tombstone_after_commit` | 실제 temp store에서 두 문서 공유, 한 문서 unlink 후 다른 연결·object bytes·Canvas node 재시작 보존 | version restore와 backup round-trip을 같은 fixture에 결합하지 않음 |
-| version restore·복구 | `local_restore_document_revision_runtime_tests::{local_restore_commits_new_revision_projects_attachments_and_replays_after_restart,interruption_after_handoff_restarts_nonterminal_and_reuses_restore_version,missing_target_asset_blocks_restore_before_new_history_or_pointer_write,stale_local_restore_does_not_publish_revision_or_attachment_projection,projection_failure_logs_primary_commit_before_recovery_required}`; `document_authoring_runtime_tests` crash/handoff tests | conflict write-free, 새 version, attachment projection, 같은 operation 재사용, 실패 후 current 보존/RecoveryRequired | backup 후 복원된 asset association까지 동일 operation 계보에서 검증하는 결합 시나리오 미확인 |
-| package·restore·upgrade | `durable_backup_package_store_tests` (manifest/checksum/object tamper/schema 1); `local_backup_restore_store_tests` (staging/rollback/startup recovery); `phase011_upgrade_backup_restore_e2e::phase011_fixture_upgrades_extends_backs_up_restores_and_reopens` | phase011 migration, current/history, 단일 imported asset bytes, Canvas와 projections의 backup/restore 재시작 readback | phase011 scenario는 하나의 문서 연결 asset이며 shared two-document unlink→revision restore는 포함하지 않음 |
-| 지원 migration·fail closed | `document_store_migration_tests::{clean_profile_initializes_authoritative_document_store_targets,clean_startup_projection_reads_revisions_created_after_runtime_construction,migrates_legacy_history_and_pointer_for_authoritative_query_without_changing_source,resumes_pointer_publish_after_version_only_partial_state,rejects_conflicting_target_and_corrupt_or_symlinked_legacy_without_overwrite,rejects_a_future_document_store_marker_without_mutating_authoritative_roots,desktop_startup_runs_document_store_migration_before_authoritative_runtimes}`; phase011 e2e 및 adapter migration tests | clean/legacy 초기화·부분 publish 재개·corrupt/future 거부, backup/restore 단일 asset readback 경로가 통과 | migration과 결합한 공유 two-document asset→restore→backup 경로는 별도 시나리오 |
+## 범위
+- phase029/task003의 매핑을 승계하며 backup start/status/cancel/recovery와 private import intent/보조 설정의 snapshot 포함 여부를 소스에서 확인한다.
+- Completed import status의 store/Doc 경합, 관련/독립 asset reservation, 손상 예약 namespace와 삭제 current 뒤 남은 pointer 회귀를 Native import suite에 추가한다. 생산 코드는 실제 새 RED가 있을 때만 해당 경계 보완으로 한정한다.
+- 예상 파일: 이 task/state/plan, Native asset_import_operation_runtime_tests.rs, 필요 시 lib.rs/source index. Core/adapter 전체 실행 source는 유지한다.
+- 제외: Inbox storage/성능 독립 보완, 삭제 action 활성화, 새 API/UI, 자동 commit.
 
 ## 검증
-- [x] RED 또는 BASELINE: `cargo test -p cabinet-usecases -p cabinet-adapters --locked --offline` exit 0; native `backup_recovery_runtime_tests`, `document_assets_runtime_tests`, `document_attachment_mutation_runtime_tests`, `document_authoring_runtime_tests`, `document_store_migration_tests`, `phase011_upgrade_backup_restore_e2e`, `asset_import_operation_runtime_tests`, `asset_import_selection_runtime_tests` 56/56 통과.
-- [x] GREEN: 기존 구현의 회귀 pass; 이 기준선 task에서는 source behavior를 바꿀 결함이 재현되지 않음.
-- [x] REFACTOR: Not required: 이 task는 source 동작·구조를 변경하지 않는다.
-- [x] DOCS: matrix를 결과와 결합 흐름 gap에 동기화; 구현 책임 변경이 없어 source index 갱신 불필요.
-- [x] REVIEW: 기능 diff 없음. 네이티브 테스트는 임시 root fixture만 사용; 기존 사용자 app-data 접근 없음.
+- [x] 승계 RED37612와 최소 GREEN을 review하고 확장 Native status 사례를 검증한다.
+- [x] 기존 core-port23855/adapter21518 terminal/source 확인. Adapter 실제 실패는 보존하고 OS lock 보완 후79975에서 전체 회귀한다.
+- [x] 실제 등록 entry→snapshot membership→authority/scope→effect/readback→직접 suite를 아래 최종 분류로 갱신한다. 안전성 gap을 완료로 승격하지 않는다.
+- [x] REVIEW/diff check, 미완료 보완과 최신 인증을 분리한다.
 
 ## 결과
-- 변경: 기능 코드 없음; 기존 계약과 결과를 REQ/test matrix로 연결
-- 테스트: `cargo test -p cabinet-usecases -p cabinet-adapters --locked --offline` — PASS (exit 0); 8개 관련 native target — PASS (56/56)
-- 문서: 완료; `source.md` 변경 불필요
-- 위험/다음: import/link/unlink, restore, backup 각각은 통과했으나 공유 2문서 asset→unlink→historical restore→workspace backup/restore→restart를 같은 fixture에서 통합한 oracle이 없음. 후속 task에서 test-first로 결합 흐름을 고정한다.
+- Import12369 로그는27 PASS/failed·ignored·filtered0. 기존 source의 import 소비자만 인증한다.
+- 실제 프로세스82588(core/ports)·82600(adapters)가 살아 있고 자식 test executable이 전진한다. 빈 로그만으로 hang/종료 판정하지 않는다.
+- Backup 확인: confirm/create/run은 Native retained WorkspaceSnapshot; restore start/cancel/cleanup/recovery는 LocalBackupRestoreStore::with_owned_admission이 WorkspaceSnapshot을 callback 전체에 유지한다. Pure restore status는 읽기만 한다. Recovery는 complete bounded discovery와 tree preflight 뒤 cleanup/rollback/status sync/readback을 수행한다. Native wrapper의 guard 부재만으로 우회라고 판정하지 않는다.
+- Snapshot target 목록에 operations/import·backup job intent·capture draft는 없고 capture-note/inbox는 포함된다. Import start는 Selected intent만 만들며 bytes/metadata/association을 변경하지 않는다. Backup job start/cancel도 intent 경계이며 snapshot 생성은 별도 retained admission에서 실행한다. 이 분류는 journal I/O durability 자체의 인증은 아니다.
+- 알려진 미완료: Inbox/import journal 저장 경계 검토, 다른 entry의 최신 소비자, QuickCapture303ms 실패, 전체 gate. 삭제 action 비활성 유지.
+- 확장 status 검증69507 terminal exit0: Native1 PASS/27 filtered, store/Doc busy no-queue + lease 해제 후 같은 요청 retry, related reservation no-queue, independent reservation repair, 모든 경우 exact completed journal 보존. 새 동작 변경은 없고 기존 보완의 직접 회귀를 추가했다. `/tmp/cabinet-status-admission-extended.log`.
+- Source identity 재확인: port81c9736b/usecase991c8b73/queue adapter1a615412는 기존 full 실행과 동일. Native lib f97baed6도 기존 import27과 동일; 이번 test 추가 결과는 focused1로 제한한다.
+- 보조 설정 분류: Graph preference `ui-settings/graph`, Canvas selection `preferences/canvas-selection`, REST credential/private draft는 restore target slot 목록 밖이며 current asset/reference를 변경하지 않는다. Canvas catalog query는 read-only, select는 selection port만 write. Backup preview의 validate_package는 manifest/payload 검사만 수행한다. 이 분류로 lifecycle writer와 preference/private intent를 구분한다.
+- 최신 import 전체86697 terminal exit0; 확장 status 포함28 PASS/failed·ignored·filtered0 (`/tmp/cabinet-status-admission-full-import.log`). 실제 status production 보완 source는 f97baed6이며 이번 변경은 tests/source index뿐이다. 후속 최신 Native 소비자는 authoring/mutation/attachment/Canvas/migration/backup operation·recovery/projection·repair 9 suites를 기존 target/log 경로에서 실행한다. QuickCapture 성능은 이 기능 회귀의 결과로 대체하지 않는다.
+- Native9 실행37169는 `/tmp/cabinet-writer-audit-latest-native-consumers.log`에 기록 중이며 최종 미확인이다. 기존23855/21518도 살아 있고 자식들이 서로 다른 target으로 전진한다(25분 시점 core asset_detail_unlink 이후, adapter 다음 target). source index의 사라진 root task 링크는 phase029 보관 근거로 정정했다. Background diff operation registry는 process-local이며 pointer/version/availability는 읽기만 하므로 canonical lifecycle writer가 아니다. `git diff --check` PASS.
+- 추가 source mapping: selected Search reader의 warm open은 FTS5 read-only; cold initialization/schema/key backfill/corrupt replacement는 `with_selected_search_store_authority`의 whole-store exclusive+complete no-active journal snapshot guard 내부다. Initialized writer는 scoped projection effect 안에서만 reopen하며 DDL/backfill을 수행하지 않는다. Projection suites의 cold reservation/corrupt sidecar/backfill busy retry/warm read-only/store contention 사례가 직접 증거이며 최신9 suite 결과를 기다린다.
+- Status 남은 사례: corrupt reservation namespace 보존과 current 삭제 후 retained pointer no-queue/no-current-recreation을 추가해44548 terminal PASS1/exit0(27 filtered)을 확인했다(`/tmp/cabinet-status-admission-final-focused.log`)。기존4+새2 시나리오이며 journal 보존도 검증한다. Test SHA256 `9e5f27dab8be17690e39d05588f2b1e76eb4874091747ab7a1e5301fa6bb63e2`; Native lib f97baed6는 그대로다. 최신 test의 unfiltered import suite는 동일 target/log에서 재실행한다. 생산 변경 없이 기존 guard의 추가 회귀를 완료한 것이며 전체 writer 완료는 아니다.
+- Terminal 결과: Native37169 exit0/161 PASS(9 summaries, ignored·filtered0/warnings0), 최신 import37308 exit0/28 PASS(ignored·filtered0)。Adapter21518 exit101/354 PASS·1 FAIL(60 summaries, ignored·filtered0/warnings0), `concurrent_local_journal_claim_has_one_claimed_and_one_existing_result`가 StorageUnavailable이다. Full adapter는 이 target에서 중단돼 뒤 target 미실행이며 전체 PASS가 아니다.
+- 우선순위 변경/필수 범위 확장: 실제 전체 회귀 실패는 LocalDocumentOperationJournal::acquire_lock의 create_new marker +64×1ms polling과 journal file sync가 경합할 때 발생했다. 고정64회 이후 StorageUnavailable으로 반환하는 source가 확인됐으나 원인을 단정하기 전 held-live-lock deterministic RED를 추가한다. 예상 추가 경계는 local_document_operation_journal.rs와 직접 journal/commit/restore/attachment 소비자 및 source index다. Core/port 변경 없이 현재 writer gate의 실제 회귀를 우선 보완한다. 기존 adapter 전체 실패 로그는 보존하며 수정 뒤 전체 회귀를 다시 실행해야 한다.
+- Actual deterministic RED67619 FAILED1/exit101(16 filtered): live operation lock를 유지한 상태에서 contender가0.10초 내 StorageUnavailable으로 반환했다. 앞선15820은 incomplete exact test name으로0 selected/17 filtered였으며 RED로 사용하지 않는다. `/tmp/cabinet-journal-live-lock-exact-red.log`를 보존한다.
+- 최소 GREEN: polling/create_new/unlink marker 대신 stable empty file의 OS exclusive lock을 유지한다. Root/plain parent/empty regular leaf를 검증하고 Unix에서는 lock 취득 뒤 dev/inode 일치를 재검증한다. Empty app root는 I/O 전 거부, guard drop은 file close만 수행하며 inode를 지우지 않는다. Schema/port/Domain/환경/로그/의존성 변경 없음; journal write durability는 별도 미완료 경계로 남긴다.
+- 검증: 최초 focused71012 PASS1/exit0; 중간 lock boundary75165 PASS2/16 filtered 및 journal7552 PASS15/unfiltered; 최종 plain/empty/inode validation source의5785 PASS2/exit0(16 filtered)。최종 journal SHA256 `5ea091a06d33a8671c09abd90f0704c561830a528e4877e6fa6921fe6287048c`. 직접 adapter5 suites2017(`/tmp/cabinet-journal-direct-consumers.log`)와 최신 full adapter/Native9를 다시 실행한다. 기존354/1 및 Native161/0는 이 journal 변경 전 결과로 유지하고 최신 gate로 승격하지 않는다. Core-port23855 production source는 변경되지 않았고 기존 실행을 유지한다.
+- 최신 재검증 handles: full adapter79975/PID69649(`/tmp/cabinet-writer-audit-full-adapters-green.log`), Native9 96422/PID69679(`/tmp/cabinet-journal-native-consumers.log`), direct adapter2017。같은 Debug target을 재사용하고 이전 full failure/actual RED 로그는 원인 증거로 보존한다. 최종 결과 전까지 source frozen; 재실행 중 미확인으로 유지한다.
+- Review: per-operation lock은 claim/complete/fail/restore recovery journal 읽기·쓰기 전체를 직렬화하며 Root/Doc admission을 대체하지 않는다. 새 workspace claim·재진입은 없고 namespace는 기존 경로다. JSON-only recovery scan은 persistent `.lock`을 candidate로 읽지 않는다. Empty legacy marker도 같은 inode에 OS lock을 취득할 수 있다. Domain/port/schema/config/log/API 변경 없음; 실제 수정은 journal lock 경계/Native status test/source index/task다. `git diff --check` PASS. 삭제 action은 계속 비활성이다.
+- 직접 소비자2017 terminal exit0: journal/create/update/restore/attachment 5 suites **59 PASS**, failed·ignored·filtered0。최종 journal source5ea091a0에서 실제 동시 claim 실패와 current/recovery 소비자 회귀를 통과했다. Full adapter/Native는 아직 진행 중이며 이59를 전체 PASS로 확대하지 않는다.
+- 다음 보완 후보의 source 근거(이번 task 구현 제외): LocalCaptureNoteStore::read는 unbounded `read_to_string`이고 write는 atomic rename만 수행한다. Inbox invalidation 뒤 upsert/remove가 missing index를 재구성·publish한 뒤 같은 index를 다시 publish한다. Import journal도 plain/bounded namespace 검증·parent sync/exact readback이 확인되지 않았다. 후속 안전성 task는 actual redirected/corrupt/partial-publication RED부터 시작하고, 성능 task는 index 중복 publication을 단계별 측정으로 판정해야 한다. Root claim 존재만으로 파일 I/O 안전성이나 durable 저장을 완료로 표시하지 않는다.
+- 최신 Native96422 terminal exit0: backup operation/recovery, Canvas, attachment, authoring, mutation, migration, projection repair/projection **161 PASS**, 9 summaries, failed·ignored·filtered0/warnings0 (`/tmp/cabinet-journal-native-consumers.log`). Journal5ea091a0/Nativef97baed6의 source identity를 다시 확인했다. 이전37169 결과와 달리 OS lock 수정 후 실제 소비자 결과다. Core23855와 adapter79975는 자식 테스트가 다음 target으로 전진 중이므로 중복 시작하지 않는다. 최신 import/Inbox는 `/tmp/cabinet-journal-import-inbox-consumers.log`에서 같은 target으로 검증한다. QuickCapture 성능은 전체 테스트 종료 뒤 독립 측정하며303ms 실패는 유지한다.
+- QuickCapture mapping 마감: 실제 main invoke→DesktopQuickCaptureRuntime::execute는 private draft만 admission 전에 저장하며, snapshot 대상 lifecycle/journal/Inbox metadata와 canonical commit은 Root Targets([])→Doc 이후 실행한다. LocalCaptureNoteExecutionRuntime::with_guards가 exact root/issuer/workspace/document와 complete physical asset scope를 검증하고 borrowed lease를 commit/handoff/canonical readback까지 유지한다. open/take는 private last-completed selection이며 canonical writer가 아니다. 이 확인은 CaptureNoteStore raw I/O의 bounded/plain/durable gap 또는303ms 성능을 해소한 증거가 아니다. 삭제 gate는 계속 미완료다.
+- 최신 import·Inbox46248 terminal exit0: **38 PASS**(import28/Inbox10), 2 summaries, failed·ignored·filtered0/warnings0。`/tmp/cabinet-journal-import-inbox-consumers.log`; journal5ea091a0/Nativef97baed6/import test9e5f27da/Inbox testf064f16f。Current CaptureNoteStore3eba0e05의 기능 회귀이며 plain/bounded/durable I/O 인증으로 확대하지 않는다.
+- Shared core·port23855 terminal exit0: **741 PASS**, 186 summaries, failed·ignored·filtered0/warnings0 (`/tmp/cabinet-writer-audit-shared-contracts.log`)。Port81c9736b/usecase991c8b73 source 일치; usecases manifest는 domain/ports/sha2/similar만 의존하므로 이후 adapter OS lock 수정은 이 실행의 production source를 바꾸지 않는다. Adapter79975는 같은 journal5ea091a0에서 계속 실행 중이며 별도 gate다.
+- QuickCapture 기능 소비자37664 terminal exit0(`/tmp/cabinet-journal-quick-capture-functional.log`): **15 PASS/failed0/ignored0/filtered1**。성능1개를 명시적으로 제외한 기능 회귀로, 전체 suite 또는 성능 PASS가 아니다. 기존303ms 실패는 full core/adapter 종료 뒤 serial/unfiltered 재검증과 별도 원인 보완 전까지 유지한다. 새로운 production 변경 없이 같은 Debug target을 재사용한다.
+
+## Production inventory 최종 분류 — 활성 gate 미완료
+
+보관 task003 표의 authority/scope를 승계하고 위 source 확인으로 빠진 항목을 채웠다. 아래 PASS는 해당 직접 소비자만 의미한다. 파일 I/O gap과 전체 회귀가 남으므로 전체 writer 보호 완료가 아니다.
+
+| 실제 entry / 효과 | retained authority·readback | 최신 직접 증거 / 남은 항목 |
+| --- | --- | --- |
+| authoring 및 canonical mutation | Root→Doc, complete physical/current/candidate scope, expected version, current/body/pointer 및 파생 handoff | Native96422 authoring41/mutation17 PASS; raw document journal I/O 별도 |
+| document asset link/unlink | target admission→Doc, append-only version/Ready association, Graph handoff | Native96422 attachment17 PASS; public direct helper는 실제 invoke와 구분 |
+| Canvas mutation/startup graph | old/new archived-inclusive refs, root lease 안 current reload/expected revision와 handoff | Native96422 Canvas16 PASS |
+| import execute/inline/status/cancel 및 startup recovery | Root→Doc; owned operation reload/complete refs/live epoch; status hidden Graph repair도 같은 lease | 최신46248 import28 PASS; import journal raw I/O 별도 |
+| QuickCapture/Inbox query·complete | Root→Doc 및 exact borrowed capture proof; Inbox Root Targets([])가 metadata/index/token 완료까지 유지 | 최신37664 기능15 PASS/성능1 filtered +46248 Inbox10 PASS; store raw I/O와303ms 별도 |
+| projection worker/reindex/reconcile 및 cold Search/repair | per-work Root→Doc complete old/new scope; reconcile WorkspaceSnapshot; cold/repair whole-store+complete no-active journal exclusion | Native96422 projection38/repair12 PASS; latest full queue adapter pending |
+| backup create/confirm/run 및 restore/cancel/startup recovery | WorkspaceSnapshot retained callback, complete discovery/preflight, cleanup/rollback/status sync/readback | Native96422 backup5/recovery6 PASS; import/claim/live epoch는 payload 밖 |
+| bootstrap document migration | whole-store+journal snapshot guard가 version/current migration/marker/readback 유지 | Native96422 migration9 PASS; asset metadata/epoch 교체 아님 |
+| Graph/Canvas preferences, REST credentials, capture draft/job intent, diff registry·query | private preference/intent는 payload 밖; current asset/reference 변경 없음. Diff/status/catalog/preview pure read는 mutation 제외 | source classification; hidden Search/Inbox/import repair는 위 writer 행에 포함 |
+
+최종 gate 증거: adapter79975 exit0/**611 PASS**, 110 summaries, failed0/ignored1/filtered0/warnings0 (`/tmp/cabinet-writer-audit-full-adapters-green.log`)。Ignored1은 `workspace_claim_child`로, 부모 `another_process_holds_the_same_lease_and_process_exit_releases_it`가 `--ignored --exact`와 격리 root stdin으로 실행하고 ready/경합/kill·wait/lease 재취득을 검증해 PASS했다. 누락된 사용자 기능 테스트가 아니다. 기존 concurrent journal claim과 신규 lock2 모두 전체 실행에서 PASS했고 journal5ea091a0/queue1a615412/Nativef97baed6 source가 일치한다. Core·port741 및 직접 Native214(성능1 filtered), adapter59는 위 scoped 결과를 따른다. 기존354/1 실패와 실제 RED는 보존한다.
+
+판정: Phase 1A의 entry 분류/status 회귀/실제 journal lock 실패 보완·전체 회귀만 완료. Phase 1 전체와 삭제 action은 미완료/비활성이다. 다음 task002는 CaptureNoteStore의 redirected namespace no-write 계약부터 실제 RED로 재현한다. 이후 bounded/durable I/O와 성능을 각각 독립 보완한다. Import `list_active`와 document restore/attachment candidate scan은 limit 도달 시 조기 반환하므로 complete snapshot authority로 사용해서는 안 된다. Source상 advisory discovery이며 각 후보는 leased reload를 거치지만 포화 시 뒤 후보 처리/재시작 진척 증거도 후속 작업으로 남긴다. 이번 task에서 독립 storage 구현은 하지 않았다. 새 바이너리/컨테이너 경로 없이 기존 target을 재사용했고 이전 실패 로그는 원인 증거로 보존한다.

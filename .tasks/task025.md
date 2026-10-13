@@ -1,0 +1,30 @@
+# 작업 025: Claimed prepared restore startup의 stale-prefix
+Status: Completed
+
+## 목표
+- [x] Phase1B/A1: primary commit 뒤 pending journal 기록 전에 중단된 Claimed restore가 stale prefix를 채워도, 뒤의 authoritative prepared restore를 fresh limit1 startup이 복구한다.
+- 인수 기준: 실제 restore usecase/port의 primary publication→runtime finalization 미실행 창, stale와 current prepared fixture; current prepared→pending→previous recovery/handoff 성공, history append/old claimed journal mutation 없음. Exact Root→Doc/identity/previous-current/prepared/asset 권한 유지.
+
+## 범위
+- 직접 restore recovery tests의 실제 RED부터 확인한다. 실패가 확인되면 private claimed after-operation page와 claimed runtime 소비만 수정한다.
+- Public prefix/schema/state/restore primary/삭제/UI/API/MCP 변경 없음. Prepared 없는 후보/Busy/unknown은 budget 소비; exact prepared와 leased pointer가 previous/result 둘 다 아님을 증명한 stale만 budget 제외.
+- 여러 actionable/Busy prefix 공정성·전체 directory allocation/Home/query/index budgets는 독립 감사이며 이 task에서 완료로 주장하지 않는다.
+
+## 검증
+- [x] RED: primary-only claimed stale prefix 뒤 authoritative prepared discovery 누락.
+- [x] GREEN/REVIEW: public prefix 유지, stale journal/current/history 보존, Root-held handoff 실패→fresh retry, 기존 claimed-before/after-publication 및 Busy/missing/redirect 경계.
+- [x] Native restore/attachment/projection/backup 영향 gate terminal/source 일치.
+
+## 결과
+- Native23972 terminal exit0/132PASS/7summaries/0failed·ignored·measured·filtered/warnings0: `/tmp/cabinet-claimed-restore-discovery-native.log`. Authoring41/mutation17/attachment17/projection38/repair12/backup recovery6/roundtrip1. 시작/종료 adapter04a1f3acfffdeed8eaf9d3e0c4d36df21b629176342d9a306effd35ad6110537/Native f1cc53da44ff5afb9d899c95a613ed7cfd88241614cddbbfa5bddb6929d5b5d1/Cargo manifest fa146d4d/lock73e5f339 일치. Direct REVIEW65PASS와 함께 claimed stale-prefix 계약만 완료한다. Node 요약45436도 같은 handle에서 terminal exit0/동일132PASS·지문을 반환했다. 저장·상태·authority review 및 local links120/missing0·git diff --check PASS. WholePhase1/삭제/제품 인증 완료는 아니며 신규 artifact/container·자동commit 없음.
+- RED77135 terminal exit101/0PASS1FAIL/13filtered/0ignored: `/tmp/cabinet-claimed-restore-discovery-red.log`. Existing primary-commit-before-pending test와 동일한 실제 usecase+prepared/current/publication port fixture, restore-a 뒤 새 update→restore-z primary publication으로 stale/current 준비를 마친 후 repaired_previous0(expected1) assertion에서 실패했다. Raw journal/pointer를 조작하거나 guard를 제거하지 않았다.
+- 최소 구현: private claimed after-operation page; exact journal+prepared document/revision 검증과 Root→Doc pointer가 previous/prepared 둘 다 아닌 stale만 budget 반환. Missing/unknown prepared·Busy/asset preflight 실패는 기존 deferred/budget 소비. Public prefix/schema/primary commit/compensation/state/환경/로그 변경 없음. GREEN59402는 journal/attachment/restore3suites 실행 중이며 terminal 전 PASS 아님.
+- GREEN59402 terminal exit0/65PASS/3summaries/0failed·ignored·measured·filtered/warnings0: `/tmp/cabinet-claimed-restore-discovery-green.log` journal29/attachment22/restore14. Production runtime8a2fd4dd90c477254c84d7ca124910e91ba36347951e49966b0cde2de3e4506a/journal818b1c118cb6d80fa853e8e3f1f20c79efe22bee18d2bbfc353fc1edb01392f3. 이후 public claimed prefix/Root-held handoff 실패→fresh retry2회/history5와 stale journal 불변 검증만 보강했다. REVIEW39775는 같은3suites 실행 중이며 terminal 전 PASS 아님. Final test8c1a130aa7f8e152112fb8de521011fb8a04b2efb9333fa6495261c1a5ab07ce.
+- REVIEW39775 terminal exit0/65PASS/3summaries/0failed·ignored·measured·filtered/warnings0: `/tmp/cabinet-claimed-restore-discovery-review.log`. Public prefix/stale claimed journal/history5 preserved; Root-held failed handoff→fresh retry2회 PASS. Existing before/after primary publication crash, Busy/missing/deleted/newer-current and exact journal scan tests PASS. Same production8a2fd4dd/818b1c11, final test8c1a130a. Source index는 종료 뒤 문서만 갱신한다. 환경/로그/schema/primary state/삭제 gate 변경 없음; git diff --check PASS, 기존 target 재사용/자동commit 없음.
+- 선행: task024 direct64PASS/Native132PASS/source 일치 종료 뒤 착수. Existing target/debug 재사용, source-only 후보이며 실제 RED 전 결함 확정 아님.
+- Native23972 시작: `/tmp/cabinet-claimed-restore-discovery-native.log`, authoring/mutation/attachment/projection/repair/backup recovery/restore roundtrip7suites, --locked/--offline/--no-fail-fast/serial/--show-output. Adapter tree04a1f3acfffdeed8eaf9d3e0c4d36df21b629176342d9a306effd35ad6110537/Native f1cc53da44ff5afb9d899c95a613ed7cfd88241614cddbbfa5bddb6929d5b5d1. Covered source/test 고정; terminal/source 판정 전 PASS/완료 아님. Whole Phase1 full/performance gate와 잔여 budgets/fairness는 별도 미완료다.
+- 재개 관측23972: 동일 handle live/Cargo45862, compile rustc48820→3:22 backup recovery51118→5:07 attachment51528→6:22 authoring53299로 전진했다. Attachment child는1:54까지 관측했으나 2초 sample 시작 시 이미 종료하여 sample 명령 exit255/결과 파일 없음; 테스트 deadlock/시작 대기 원인을 확정하지 않는다. 다음 suite 진입은 개별 PASS가 아니며 terminal 요약이 필요하다. Adapter04a1f3ac 지문 유지, source/test 변경·재시작·외부 프로세스/시스템 설정 변경 없음, git diff --check PASS.
+- 후속 진단23972: actual authoring53299(2:07 경과) sample20853 terminal exit0/174samples 모두 _dyld_start+0/loaded binary images 없음, `/tmp/cabinet-claimed-restore-native-authoring.sample.txt`; 이후 Cargo는 mutation54179로 진행했다. Mutation54179(2:56 경과)의2초/10ms sample18227 terminal exit0/172samples도 _dyld_start+0/이미지 없음, `/tmp/cabinet-claimed-restore-native-mutation.sample.txt`. 현재12:14 Cargo45862와 mutation54179 live. 이 두 관측 구간은 실행파일 시작 단계이며 application test deadlock/제품 성능 원인은 입증되지 않는다. OS 시작 지연의 정확한 원인은 미확인; 같은 실행을 유지한다.
+- 후속 독립 감사 후보: journal restore/attachment scanner는 read_dir 전체 PathBuf를 collect/sort한 뒤 limit를 적용한다. 현재 production recovery는 private after-page 메서드를 사용하고 public prefix list의 다른 production 호출은 crates/apps 범위 검색에서 미관측이다. 페이지 후보 결과 한도와 directory allocation bound를 혼동하지 않는다. Native 종료 뒤 bounded directory selection을 실제 RED부터 확인할 수 있으며 cache policy 수치 결정과 독립적이다. 이번 실행 중 scanner/source/test 변경은 없다.
+- 현재 재개 검증: 동일23972 live/Cargo45862→14:40 projection repair56298→15:42 projection58366→16:47 동일 projection live. Adapter04a1f3ac 지문 유지, terminal 미확인, 재시작/source 변경 없음. Root 주요5문서+plan 상대 링크120개를 현재 파일 존재 기준으로 확인했고 missing0, git diff --check PASS. 링크 정상은 기능/제품 전체 완료 증거가 아니다.
+- 다음: task026에서 journal discovery의 전체 directory-path allocation을 한도 내 선택으로 보완한다. 캐시 읽기 상한은 미승인 제안이며 구현하지 않는다. 삭제 action 비활성 유지.

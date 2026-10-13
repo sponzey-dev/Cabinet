@@ -1,28 +1,28 @@
-# 작업 004: 복원 이후 파생 문서 제목 readback
+# 작업 004: Document operation journal 경로 보호
 Status: Completed
 
-## 목표와 범위
-- [x] 결합 shared-asset fixture에서 workspace backup/restore와 runtime 재시작 뒤 두 연결 문서의 asset-detail title이 각각 canonical current Markdown 첫 줄의 파생 제목과 일치함을 assertion한다.
-- [x] packaged preservation restart smoke에서도 같은 title readback을 검증하고 새 current-source receipt/probe를 만든다.
-- 제외: UI/layout 변경, 제목 저장 형식 변경, 다른 제품 요구의 구현.
+## 목표
+- [x] Phase 1B/A1: journal root/부모/record redirect와 비정상 leaf에서 load/claim/complete 및 restore/attachment discovery가 typed corruption으로 실패하고 foreign record bytes를 읽거나 변경하지 않는다. Redirected empty source를 missing/empty로 보고하지 않는다.
+- 인수 기준: same-Mac synthetic root/parent/leaf symlink와 directory leaf; corruption 및 foreign bytes/redirect 보존 PASS. 정상 missing/first-run/expected identity와 recovery scan의 기존 범위·limit 및 stable operation OS lock 계약 유지.
 
-## 방법 선택
-- 현재 순간: task002/test003은 current body·history·asset bytes·metadata/association·Graph/Canvas를 읽지만 asset detail의 `linked_documents[].title`은 결합 흐름에서 직접 확인하지 않는다.
-- 대상 언어·실행 단위: Rust Tauri integration test와 packaged binary CLI process-restart smoke; `apps/desktop/src-tauri`.
-- 지배적 위험: body/history/association은 맞아도 asset detail이 stale 또는 다른 version의 title을 표시하는 경우를 놓치는 것.
-- 선택한 방법론·패턴: characterization/TDD assertion-first. 기존 title reader 계약이 통과하면 동작 코드는 바꾸지 않고 regression oracle만 보강한다.
-- 검증 근거·종료 기준: 결합 E2E와 packaged two-process test의 두 title assertion, focused Rust/Tauri regressions, 새 source/app/DMG receipt와 동일-source 5-stage probe PASS.
+## 범위
+- local_document_operation_journal.rs와 직접 tests/source index. 기존 directory validator 재사용, raw record read/write 및 두 candidate scan 경로만 보호한다.
+- 직접 adapter journal/create/update/restore/attachment와 Native document mutation/attachment/backup 소비자 회귀. Native Capture/import도 canonical revision commit을 통해 journal을 소비하므로 migration/Canvas/projection과 함께 직접 회귀에 포함한다. 관련 없는 UI/API는 변경하지 않는다.
+- 제외: bounded record/discovery, pagination, directory sync/exact durable readback, OS lock 정책 변경, port/schema/config/log/삭제 활성화.
 
 ## 검증
-- [x] RED 또는 BASELINE: 두 fixture에 title assertion을 먼저 추가. 기존 runtime에서 결함은 재현되지 않고 characterization 결과가 통과.
-- [x] GREEN: `shared_attachment_restore_backup_roundtrip_e2e` 1/1, `packaged_data_preservation_smoke_tests` 1/1, 관련 Rust/Tauri 10 targets 58/58 통과; runtime behavior 변경 불필요.
-- [x] REFACTOR: Not required: test assertion 외에 동작/구조 변경이 없어 정리할 대상 없음.
-- [x] DOCS: fresh receipt와 package identity를 `MVP_RELEASE.md` 및 실행 상태 문서에 동기화.
-- [x] REVIEW: current body→derived title authority, two-document association ordering, safe synthetic profile, no normal app-data/Keychain access 검토.
+- [x] RED: redirected record load, redirected empty journal/root, non-regular leaf의 실제 실패.
+- [x] GREEN: 같은 adapter 최소 common plain-path validation. Journal19 PASS/ignored·filtered0.
+- [x] REVIEW: 두 recovery discovery와 direct record read는 common text reader, write는 같은 preflight를 사용한다. Missing은 정상 plain namespace에서만 None/empty이며 typed mapper·기존 Root→Doc/operation lock 유지.
+- [x] 회귀: Journal19/직접 adapter63/OS lock2/Native14 suites232 PASS, source identity/terminal 확인.
 
 ## 결과
-- 변경: 결합 E2E와 packaged CLI restart readback에 current-derived linked-document title assertion 추가; behavior 변경 없이 `source.md` 인덱스 2곳 동기화.
-- 테스트: desktop TypeScript 1,031/1,031, package-probe TypeScript 14/14, title targets 2/2, 관련 Rust/Tauri 10 targets 58/58 PASS. release/serial p95: 50-doc current/history/version 0.053/0.137/0.047ms (20 samples, 0 warm-up); 1,024-line diff/version diff/restore preview 0.136/0.152/0.189ms (5 warm-up/20 samples); 120-document-asset list 7.448ms, 300-workspace-asset list 5.817ms, detail 0.215ms (40 samples); Graph 120 nodes/119 edges 0.454ms (100 samples); Canvas 2,000 nodes/4,000 edges 0.424ms (30 samples); desktop local-10k 15.341ms (20 warm-up/200 samples); loopback REST local-10k search/read 21.258/7.006ms (10,000 docs, 20 warm-up/200 samples). All observed budgets pass.
-- 패키지: macOS 27.0 arm64 unsigned RC `1.0.0-rc.1`, 1,382 source inputs. Fresh source `794ab1a99d508a980f7a193ba89ef7eda673c034a74f99740c185ff5a33e5c5e`, app `985a303e71fa26a61ef7520d2f72e25b855bd8a263b7096f4af13dcb8cb40182`, DMG `ac1328c4d7eab215696aaed31b4e1e2c2f58c0e5714cc4e93a2e9048c03ab707`; 동일 receipt의 `initial,restart,preservation,preservation_restart,rest` 모두 PASS. 경로 비포함 receipt: `.tasks/task004-local-release-receipt.json`.
-- 문서: `PROJECT.md`, `README.md`, `ROADMAP.md`, `SCHEDULE.md`, `MVP_RELEASE.md`, source index, 계획·작업·상태 기록을 현재 evidence와 일치시켰다.
-- 위험/다음: 계획의 좁은 데이터 보존 DoD는 충족했다. 이 결과는 제품 전체, MCP 제외 workspace aggregate, 실사용자 Keychain, clean-machine 설치/사람 GUI, signed/public release 또는 DOC-09 승인을 뜻하지 않는다. 실제 실행 중인 로컬 앱 bundle은 변경하지 않았다.
+- RED19169 exit101/15 PASS/4 FAIL/ignored·filtered0 (`/tmp/cabinet-journal-namespace-red.log`): symlink record는 Some, root/empty parent는 None, directory leaf는 StorageUnavailable로 기준 위반을 확인했다.
+- GREEN78759 exit0/19 PASS/ignored·filtered0/warnings0 (`/tmp/cabinet-journal-namespace-green.log`). common directory/regular leaf/read helper와 두 scan 매핑만 변경했으며 JSON schema1·OS lock·caller lease·scan limit을 유지했다. Journal SHA256 `0be0b0f89bbc514a13f1ae6743dece1c719de98594f88b36c14a8b1e6cd707b5`, test `576b4aacf0ed8a07f6bb57d6c66bad1bef48121d40382d704877d5ba7b59b5ea`.
+- 직접 adapter5 suites16269(`/tmp/cabinet-journal-namespace-direct-consumers.log`) 및 Native7 suites57828(`/tmp/cabinet-journal-namespace-native-consumers.log`) 실행 중. Capture/import source와 Native lib는 이전 완료 source에서 변경하지 않았다. 최신 whole adapter/Phase1 gate는 미완료다.
+- Adapter16269 terminal exit0/63 PASS/5 summaries/ignored·filtered0/warnings0. Journal namespace4와 concurrent claims, create/update/restore/attachment 직접 소비자 모두 PASS. Native57828는 document_assets child까지 전진한 것을 확인했으며 timeout/hang으로 재시작하지 않았다.
+- Stable OS lock86611 exit0/2 PASS/16 filtered (`/tmp/cabinet-journal-namespace-lock-regression.log`): live owner serialization와 stable empty/inode/redirect rejection 회귀. 필터는 해당 lib tests2만 선택한 것이며 integration suites를 대체하지 않는다.
+- Native57828 terminal exit0/103 PASS/7 summaries/ignored·filtered0/warnings0. 작성/current mutation·document assets·attachment mutation·backup operation/recovery·공유 첨부 복원 백업 왕복 PASS. Journal0be0b0f8 source 일치. 추가 실제 consumers7 suites29689(`/tmp/cabinet-journal-namespace-native-remaining.log`): migration/Canvas/projection/repair/Inbox/import/QuickCapture(성능 포함) 재검증 중. 이 종료 전 task는 In Progress 유지한다.
+- 최종 Native29689 exit0/129 PASS/7 summaries/ignored·filtered0/warnings0. Import28/Canvas16/migration9/Inbox10/repair12/projection38/Capture16 PASS; capture p95 **277ms**(warmup20/sample200/debug/serial). 두 Native 명령 합계232 PASS/14 suites이며 이전856ms FAIL와278/292ms 결과는 그대로 보존한다. Journal0be0b0f8·import306ec557 identity 일치, Native lib/config/port 변경 없음. 경로 보호 부분 PASS, 전체 writer/성능 안정성/배포 인증은 미완료다. `git diff --check` PASS; 기존 Debug target 재사용, 신규 배포/Docker 자원 없음, synthetic fixture만 사용했다.
+- 다음: import record의 요청/파일 identity 일치 검증을 독립 task에서 확인한다. Bounded/durable I/O와 Phase1 최종 gate는 계속 남아 있다.
+- 다음: direct terminal 확인 후 migration/Canvas/projection의 같은 journal 소비자와 stable OS lock2 회귀. 검증 중 production source 고정, 이전 실패 로그 보존.

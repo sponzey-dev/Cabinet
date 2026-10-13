@@ -4,9 +4,17 @@ Sponzey Cabinet은 개인 사용자가 자신의 PC에 설치해 문서, 파일,
 
 ## Current State
 
+2026-10-07 권장 보관 후 새 계획: 직전 활성 plan/state/task001~003 총 5개를 [phase029](.tasks/phase029/plan.md)에 이동했고 phase001~028과 소스 변경은 유지했다. [활성 계획](.tasks/plan.md)은 REQ-04의 남은 기능을 저장 경로 보호·알려진 실패 마감 → 삭제 runtime/중단 복구 → 기존 Assets 연결 → 같은 Mac 앱·성능·문서 인수 순서로 고정한다. D1을 유지하며 전체 writer gate 통과 전 삭제 action은 비활성이다. MCP·신규 API·타 컴퓨터·최종 RC는 제외한다.
+
+현재 판정(2026-10-13): 개인 로컬 첨부 수명주기 계획 A1~A4를 완료했다. 저장 안전성은 task045, 삭제·복구/D1은 task046~049, 기존 Assets는 task050~054, 최신 실제 삭제 중단 UI 재시도·restart exact 저장 결과는 [task076](.tasks/task076.md)이 소유한다. [Task077](.tasks/task077.md)은 최종 문서/색인·전체TS·unsigned app/DMG receipt·공식5stage·actual WebView 규모·자원 정리와 요구별 증거 감사를 통과했다. Rust/storage unchanged 범위의 전체2677PASS(task069)와 조건별 성능(task057~067)을 구분해 승계하며 재실행하지 않은 과거 결과를 새 측정으로 주장하지 않는다. Source/app/DMG identity와 실제 조건은 [MVP_RELEASE](MVP_RELEASE.md)가 소유한다. 완료는 승인된 same-Mac 자동 범위이며 clean-machine·사람 GUI·production Keychain·서명/공개 RC·host 안정성 인증이 아니다. 이전 실패·phase001~029를 보존하고 MCP·신규 API·타 컴퓨터·유예 플랫폼을 자동 활성화하지 않는다.
+
+
+
+
+
 현재 구현 기준은 `personal_local_macos_desktop`이다. 데스크톱 UI는 Home, Document, Graph, Canvas, Assets, Backup route를 하나의 workspace shell 안에서 전환한다. 좌측 하단 문서 바로가기는 route별 검색 결과나 현재 화면에 따라 바뀌지 않고, root에서 계산한 최근 문서 목록을 모든 route가 공유한다. 사용자가 Home에서 문서를 열었다가 다른 메뉴로 이동한 뒤 Document 메뉴로 돌아오면 검색 화면으로 점프하지 않고 마지막 작업 문서를 우선 유지해야 한다.
 
-현재 [계획](.tasks/plan.md)은 macOS 로컬 앱의 문서·첨부 무손실 기능 한 묶음(공유 첨부→버전 복원→백업/복구)을 다뤘고 좁은 목표는 완료됐다. 이전 문서 통일·RC 계획과 기록은 `.tasks/phase013/`에 보관했다. 2026-09-30 task004의 current-source synthetic 통합 및 동일 receipt packaged probe는 두 문서가 공유한 asset의 한쪽 연결 해제→버전 복원→workspace backup/restore→별도 process 재시작 뒤 current/history, bytes·metadata·association, 파생 문서 제목, Canvas/Graph readback을 통과했다. task027의 packaged initial/restart/REST, Quick Capture→Home recent·topology·P1은 별도 역사적 증거다. 이번 수직 흐름의 통과는 제품 전체 기능 완료가 아니다. REST는 합성 fixture와 in-memory credential만 사용해 실제 Keychain 계정은 인증하지 않았다. 다른 컴퓨터 검증은 사용자 요청으로 유예, MCP 제외 전체 workspace aggregate는 미실행이다. DOC-09 Git-engine RC 범위 결정도 별도로 남아 있다([artifact별 근거](MVP_RELEASE.md)). 요구 상태는 [PROJECT](PROJECT.md)를 따른다.
+현재 macOS 개인 로컬 첨부 원본 삭제 계획은 기능·같은 Mac 인수·문서/자원 감사까지 완료했다. D1: current Document와 archived 포함 current Canvas 참조 0에서만 삭제하고 history·기존 backup/export를 보존한다. 원본 없는 restore는 BlockedMissingAssets no-write이며 이후 backup에 삭제 bytes를 포함하지 않는다. 요구 상태는 [PROJECT](PROJECT.md), artifact별 근거는 [MVP_RELEASE](MVP_RELEASE.md), 완료 범위/조건은 [계획](.tasks/plan.md)을 따른다. 별도 설치·수동 GUI·공개 릴리스/다음 제품 범위는 새로운 승인 전 자동 진행하지 않는다.
 
 ## P0 Foundation and P1 Direction
 
@@ -36,13 +44,17 @@ Sponzey Cabinet은 개인 사용자가 자신의 PC에 설치해 문서, 파일,
 - 문서 current/history, Asset과 Canvas를 포함하는 로컬 backup/restore
 - route를 이동해도 좌측 사이드바의 문서 목록이 흔들리지 않는 공통 navigation shell
 
-현재 편집기는 기본 화면에서 Crepe-backed Milkdown runtime을 mount해 Milkdown playground와 가까운 WYSIWYG/Live Preview 흐름을 제공한다. Markdown heading marker, table alignment row, wikilink/source marker와 raw HTML은 일반 사용자에게 직접 노출하지 않으며, toolbar 명령은 Crepe adapter의 Milkdown command dispatch를 우선 실행하고 command 처리 결과는 Markdown source export를 통해 같은 canonical body로 반영한다. 링크/첨부 참조와 fallback block은 안전한 chip 또는 `원문에서 편집` 진입점으로 제공한다. `원문 편집` modal은 CodeMirror 기반 Markdown source editor이며, 수정 내용은 별도 적용 버튼 없이 같은 canonical body에 실시간 반영된다.
+현재 편집기는 기본 화면에서 Crepe-backed Milkdown runtime을 mount해 Milkdown playground와 가까운 WYSIWYG/Live Preview 흐름을 제공한다. Markdown heading marker, table alignment row, wikilink/source marker와 raw HTML은 일반 사용자에게 직접 노출하지 않으며, toolbar 명령은 Crepe adapter의 Milkdown command dispatch를 우선 실행하고 command 처리 결과는 Markdown source export를 통해 같은 canonical body로 반영한다. 링크/첨부 참조는 안전한 presentation을 사용하고, code block, quote/callout, raw HTML 등 지원하지 않는 블록은 `원문에서 편집`으로 안내한다. CodeMirror `원문 편집` modal은 canonical Markdown의 별도 초안이다. `적용`할 때만 전체 source를 기존 문서 저장 경로에 넘기고, `취소` 또는 Escape는 문서를 바꾸지 않는다.
 
 첨부 원본은 Markdown과 분리된 content-addressed asset store에 저장한다. 문서는 stable asset identity만 참조하며, 한 문서에서 연결을 해제해도 다른 문서나 Canvas의 참조가 남아 있으면 원본을 삭제하지 않는다.
 
 복원은 기존 이력을 덮어쓰지 않는다. 사용자가 preview한 current version이 그대로일 때 대상 snapshot을 내용으로 하는 새 version을 만들고 current를 전환하므로, 복원 직전 상태도 계속 비교하거나 다시 복원할 수 있다. 내부 version ID, 파일 경로와 Git 용어는 일반 사용자 UI에 노출하지 않는다.
 
 문서 완전 삭제는 저장 완료 문서에서 제목 기반 확인을 거친 current version을 guard로 사용한다. 삭제 성공 시 열린 문서를 빈 문서 화면으로 닫고 최근 문서, 좌측 문서 트리, Home, 검색, 링크와 Graph 삭제 작업을 동기화하지만, 과거 version history와 다른 곳에서 참조하는 asset 원본은 보존한다. 중간 fan-out 실패는 현재 문서를 유지한 `RecoveryRequired`로 남아 같은 요청으로 안전하게 재개된다.
+
+문서 복원과 시작 복구는 workspace→문서 잠금 안에서 current/target 첨부·작업 범위를 다시 확인하고 보상·검증·후속 검색/Graph 전달까지 같은 권한을 유지합니다. 잠금 충돌·삭제 예약·필수 원본이나 과거 첨부 정보 누락은 성공으로 바꾸지 않으며 삭제된 문서를 남은 version pointer로 다시 노출하지 않습니다. 이 경계와 다른 저장 writer의 참여는 task045, 삭제/복구는 task046~049, 최신 앱 인수는 task074~077에서 검증했습니다. 상세 범위는 [개발 일정](SCHEDULE.md)과 [릴리스 증거](MVP_RELEASE.md)를 따릅니다.
+
+문서 생성·저장·Quick Capture와 legacy 첨부 정리는 공통 workspace→문서 authority 및 exact version/Ready association 계약을 사용합니다. 저장 전 실패 재시도·old owner 보존·current/history 분리는 해당 계약 테스트와 전체 회귀에서 확인했고 최신 앱/restart도 자동 인수를 통과했습니다. 이는 실사용 데이터·수동 입력/IME·clean-machine 인증을 대신하지 않습니다.
 
 ## Run
 
@@ -80,7 +92,7 @@ cargo test --workspace --locked --offline
 
 과거 REST 검색 38ms·조회 14ms와 package enable/search/read/disable 결과는 당시 source의 근거다. 최신 전체 통과나 MCP/shared/서명·공개배포 인증으로 사용하지 않는다. 상세 명령·결과·receipt는 [릴리스 문서](MVP_RELEASE.md)에 모은다.
 
-2026-07-27 packaged UI/scale 및 실제 앱 입력 승인은 역사적 근거다. task020/task023/task024 receipt는 이전 artifact 결과로 보존한다. 최신 task027 로컬 receipt의 initial/restart/REST, Quick Capture/Inbox/Home recent same-identity readback 및 topology는 통과했다. 별도 clean macOS 26 machine/VM 설치와 실제 사용자 입력 승인은 사용자의 현재 요청에 따라 유예되어 있으며, 최종 RC sign-off를 재개할 때 별도로 판단한다.
+2026-07-27 UI/scale 및 실제 앱 입력 승인은 역사적 근거다. 과거 task020/task023/task024와 `.tasks/phase013/task027` receipt는 각 당시 source/app/DMG identity에만 귀속된다. 현재 Task 020 receipt와 5단계 same-receipt probe는 [MVP_RELEASE](MVP_RELEASE.md)에 기록했다. 다른 컴퓨터 설치, 사람 GUI, 실제 사용자 Keychain, signed/final RC 승인은 현재 범위에서 유예한다.
 
 ## Project Documents
 

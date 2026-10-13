@@ -1,13 +1,13 @@
 # Sponzey Cabinet Development Schedule
 
-작성일: 2026-08-16  
-최종 갱신일: 2026-09-30  
-상태: P0~P3 구현·과거 검증 기록을 유지한다. 2026-09-30 task004 current-source unsigned arm64 package가 공유 asset→unlink→version restore→backup/restore→별도 process 재시작 보존 smoke와 두 문서의 파생 제목 readback, 동일 receipt의 UI/REST probe를 통과했고 관련 회귀 및 serial p95 gate도 통과했다(세부 identity/fixture는 [MVP_RELEASE](MVP_RELEASE.md)). task027의 Quick Capture·topology·selected search/REST 10k 수치는 그 별도 artifact의 역사적 근거다. REST는 synthetic in-memory credentials만 사용하며 production Keychain을 건드리지 않았다. 다른 컴퓨터·clean-machine·사람 GUI 승인은 사용자 요청으로 유예하고 MCP 제외 workspace aggregate는 미실행이다. DOC-09 Git-engine RC 결정도 남아 있다.
-장기 제품 방향: 빠른 메모부터 회사 공유 지식과 LLM 검색까지 하나의 지식 모델로 제공한다.
+작성일: 2026-08-16
+최종 갱신일: 2026-10-13
+상태: 개인 로컬 첨부 수명주기 A1~A4와 최종 문서·색인·artifact/자원 감사를 완료했다. 기존 phase001~029는 보존하며 새 제품 기능·MCP·다른 컴퓨터·최종 RC는 자동 진행하지 않는다.
+장기 제품 방향(현재 개발 범위 아님): 빠른 메모부터 승인 후 회사 공유 지식과 LLM 검색까지 하나의 지식 모델로 확장한다.
 
 ## 1. Product Direction
 
-Sponzey Cabinet은 다음 세 사용 경험을 같은 canonical Markdown, current/history, link, asset, permission 계약 위에서 제공한다.
+장기 비전은 다음 사용 경험을 같은 canonical Markdown, current/history, link, asset, permission 계약 위에서 제공한다. 현재 작업은 개인 로컬 경험만 검증한다.
 
 1. 개인이 생각을 즉시 기록하는 빠른 메모와 로컬 제2의 두뇌
 2. 회사가 검증된 문서를 공유하고 검색하는 단일 조직 지식 저장소
@@ -20,15 +20,31 @@ Sponzey Cabinet은 다음 세 사용 경험을 같은 canonical Markdown, curren
 | Mode                     | 첫 인증 범위         | 핵심 특성                                                             |
 | ------------------------ | --------------- | ----------------------------------------------------------------- |
 | `PersonalLocalWorkspace` | macOS desktop   | 서버·외부 DB·검색 서버 없이 자동 초기화되는 개인 로컬 workspace                        |
-| `SharedWorkspace`        | 단일 조직 self-host | 사용자·그룹·역할·service account, 감사, Web/API/원격 MCP를 갖는 회사 공유 workspace |
+| `SharedWorkspace`        | `deferred_future` | 사용자의 명시적 범위 변경과 별도 계획 전까지 구현·인증하지 않는 self-host 회사 공유 workspace |
 
-두 mode는 같은 domain/usecase/port를 사용하고 storage, search, identity, transport adapter와 capability policy만 다르게 조립한다. SaaS 멀티테넌시, 과금과 실시간 공동 편집은 별도 승인 전까지 포함하지 않는다.
+두 mode는 장기적으로 같은 domain/usecase/port를 사용할 수 있도록 경계를 유지한다. `SharedWorkspace` 구현, 조직 UI, 원격 MCP, SaaS 멀티테넌시, 과금과 실시간 공동 편집은 별도 승인 전까지 포함하지 않는다.
 
 ## 3. Priority Schedule
 
+2026-10-07 권장 보관 후 새 계획: 직전 활성 plan/state/task001~003 총 5개를 [phase029](.tasks/phase029/plan.md)에 이동했고 phase001~028과 소스 변경은 유지했다. [활성 계획](.tasks/plan.md)은 REQ-04의 남은 기능을 저장 경로 보호·알려진 실패 마감 → 삭제 runtime/중단 복구 → 기존 Assets 연결 → 같은 Mac 앱·성능·문서 인수 순서로 고정한다. D1을 유지하며 전체 writer gate 통과 전 삭제 action은 비활성이다. MCP·신규 API·타 컴퓨터·최종 RC는 제외한다.
+
+현재 판정(2026-10-13): 개인 로컬 첨부 수명주기 계획 A1~A4를 완료했다. 저장 안전성은 task045, 삭제·복구/D1은 task046~049, 기존 Assets는 task050~054, 최신 실제 삭제 중단 UI 재시도·restart exact 저장 결과는 [task076](.tasks/task076.md)이 소유한다. [Task077](.tasks/task077.md)은 최종 문서/색인·전체TS·unsigned app/DMG receipt·공식5stage·actual WebView 규모·자원 정리와 요구별 증거 감사를 통과했다. Rust/storage unchanged 범위의 전체2677PASS(task069)와 조건별 성능(task057~067)을 구분해 승계하며 재실행하지 않은 과거 결과를 새 측정으로 주장하지 않는다. Source/app/DMG identity와 실제 조건은 [MVP_RELEASE](MVP_RELEASE.md)가 소유한다. 완료는 승인된 same-Mac 자동 범위이며 clean-machine·사람 GUI·production Keychain·서명/공개 RC·host 안정성 인증이 아니다. 이전 실패·phase001~029를 보존하고 MCP·신규 API·타 컴퓨터·유예 플랫폼을 자동 활성화하지 않는다.
+
+
+
+
+
 ### 최근 완료 작업: 문서·첨부 무손실 기능 계약
 
-[완료 계획](.tasks/plan.md): REQ-04/06/13과 관련 이력·지원 migration 범위의 공유 첨부→복원→백업/복구 흐름을 task004의 동일 source/app/DMG receipt로 검증했다. 합성 fixture의 두 문서 공유 asset, 한쪽 unlink 후 원본/다른 참조 보존, 과거 version 복원, workspace backup/restore, process restart 뒤 current에서 파생한 두 문서 제목 readback을 통과했다. 관련 Rust/Tauri 회귀와 release/serial 성능도 통과했다. 이는 해당 수직 기능 계획의 완료이며 다른 부분 구현 요구, 최종 RC, 사람 GUI·clean-machine 승인 완료가 아니다. 이전 문서/RC 계획은 `.tasks/phase013/`에 보관했다. task027은 별도 Quick Capture/topology/P1 historical baseline이다. [PROJECT](PROJECT.md)는 요구 상태, [MVP_RELEASE](MVP_RELEASE.md)는 artifact별 검증 근거를 소유한다.
+[완료 계획](.tasks/phase014/plan.md): REQ-04/06/13과 관련 이력·지원 migration 범위의 공유 첨부→복원→백업/복구 흐름을 task004의 동일 source/app/DMG receipt로 검증했다. 합성 fixture의 두 문서 공유 asset, 한쪽 unlink 후 원본/다른 참조 보존, 과거 version 복원, workspace backup/restore, process restart 뒤 current에서 파생한 두 문서 제목 readback을 통과했다. 관련 Rust/Tauri 회귀와 release/serial 성능도 통과했다. 이는 해당 수직 기능 계획의 완료이며 다른 부분 구현 요구, 최종 RC, 사람 GUI·clean-machine 승인 완료가 아니다. 이전 문서/RC 계획은 `.tasks/phase013/`에 보관했다. task027은 별도 Quick Capture/topology/P1 historical baseline이다. [PROJECT](PROJECT.md)는 요구 상태, [MVP_RELEASE](MVP_RELEASE.md)는 artifact별 검증 근거를 소유한다.
+
+### 최근 완료된 기능 계획: 개인용 로컬 핵심 기능
+
+[보관된 완료 계획](.tasks/phase020/plan.md)은 문서 작성·revision, 첨부, Graph/Canvas, 검색/local REST, Quick Capture/Inbox, 최초 실행/migration, workspace backup/restore와 same-Mac 통합 흐름을 검증했다. Task 018 migration 36/36, Task 019 backup/restore 115/115, Task 020 package contracts 124/124 및 동일 receipt의 app/DMG probe가 통과했다. 각 test count·receipt는 당시 identity에 귀속된다. 요구 상태는 [PROJECT](PROJECT.md), artifact receipt는 [MVP_RELEASE](MVP_RELEASE.md)가 소유한다.
+
+### 현재 활성 기능 계획: 개인 로컬 첨부 수명주기 완결
+
+현재 macOS 개인 로컬 첨부 원본 삭제 계획은 기능·같은 Mac 인수·문서/자원 감사까지 완료했다. D1: current Document와 archived 포함 current Canvas 참조 0에서만 삭제하고 history·기존 backup/export를 보존한다. 원본 없는 restore는 BlockedMissingAssets no-write이며 이후 backup에 삭제 bytes를 포함하지 않는다. 요구 상태는 [PROJECT](PROJECT.md), artifact별 근거는 [MVP_RELEASE](MVP_RELEASE.md), 완료 범위/조건은 [계획](.tasks/plan.md)을 따른다. 별도 설치·수동 GUI·공개 릴리스/다음 제품 범위는 새로운 승인 전 자동 진행하지 않는다.
 
 아래 P0~P3의 날짜·수치는 당시 구현/검증 기록이지 최신 RC 통과가 아니다. P4~P6은 자동 다음 작업으로 활성화되지 않는다. 
 

@@ -1,0 +1,44 @@
+# 작업 077: 주요 문서 통일과 전체 계획 완료 감사
+Status: Completed
+
+## 목표
+- [x] Phase4/A4/C6: PROJECT/README/ROADMAP/SCHEDULE/MVP_RELEASE와 plan의 현재·과거·유예·미실행 상태를 통일하고 A1~A4 모든 요구를 현재 증거에 대조했다.
+- 인수 기준: 문서 모순0·요구→test/task/receipt 연결·local links/source indices 유효·diff check PASS. 누락/실패/미검증 요구 또는 필수 자원 정리가 남으면 전체 완료를 선언하지 않는다.
+
+## 범위
+- 주요5문서/plan/state/task의 실제 현재 설명만 정정한다. 과거 실패/task/receipts·보관phase001~029·dirty source는 보존한다. 개발 목표/수치/서명·OS권한/플랫폼 범위를 확장하지 않는다.
+- Task074 source8ec79610…/1445·fullTS1134/직접83·공식5stage, Task075 latest topology, Task076 actual deletion retry/restart·exact store evidence를 최신 current로 연결한다. Rust/storage unchanged 범위의 task069 및 release performance057~067은 조건/제외를 확인한 뒤 승계한다.
+- Current fixed outputs·owned app/profile/staging/mount와 이전 owned 비교 profile의 보존/정리 상태를 확인한다. 다른 프로젝트·실사용 자원은 건드리지 않는다.
+- Same-Mac 자동 인증이며 clean-machine/사람GUI/productionKeychain/서명·공개RC/MCP/유예플랫폼을 완료로 주장하지 않는다.
+
+## 검증
+- [x] 현재 문서 contradictions→정정→현재 안내와 D1/범위/성능 계약 일치. README stale writer/QuickCapture 후속 문구와 SCHEDULE top status도 정정했다.
+- [x] A1~A4 각 인수 기준의 source/실제 terminal/필수marker/coverage/제외를 아래 표로 대조했다.
+- [x] Final local links108/missing0·anchors2/missing0·changedSources248/index missing0; full changed+untracked source251files credential/implementation placeholder findings0·diff check PASS.
+- [x] Final c58 source/receipt/app/DMG readback·synthetic profiles/staging/mount/own app cleanup PASS.
+
+## 결과
+- 변경: 주요5문서의 반복된 stale task074/부분 구현 단락을 최신 task074~076 완료·task077 감사 진행으로 통일했고 PROJECT REQ-04 제품 흐름 미완성 셀과 old package-only 문구, ROADMAP 검증 상태, MVP_RELEASE current hardening, plan 우선 작업을 정정했다. 보관 수치/실패는 historical로 분리했다. Root 문서만 변경해 release source8ec79610…는 유지한다.
+- 감사: local links120개 missing0. Worktree changed source248개에 대한 literal filename source-index audit는 FAIL이었다. Existing wildcard 및 sibling src/source.md references가 누락으로 오인될 수 있어 기존 index 표현을 해석하는 보완 후 다시 대조한다. Literal 미기재가 모두 현재 목표의 필수 누락이라는 결론이나 완료 주장은 아직 하지 않는다. Source-index 추가가 필요하면 receipt fingerprint 영향도 별도로 처리한다. Trash는 현재 empty이며 비교 profile을 agent가 삭제했다고 주장하지 않는다.
+- 재대조: wildcard와 sibling index의 실제 상대 경로를 해석한 뒤 source-index 미기재 후보32개가 남았다(248 changed sources). Local links120/missing0, diff check PASS·release source8ec79610…/1445 unchanged. 이32개는 next inspection 대상이며 기존 사용자 변경을 광범위하게 정리하거나 인수 기준을 면제하지 않는다.
+- 후보 분류/확장 근거:32개 파일의 실제 imports/exports 및 테스트명을 확인했다. Existing sibling/wildcard로도 연결되지 않는32개는 현재 UI action/첨부/editor, 저장 projection/journal/Home와 삭제 port/usecase의 직접 파일·계약 테스트다. 코드 변경 없이 기존7개 source index(app src/tests, adapter/port/usecase/platform src)에 책임·I/O/검증 경계만 추가한다. 이 index들은 receipt source 집합에 포함되므로 8ec artifact는 변경 전 근거로 보존하고 최종 docs source의 fixed-output build/receipt를 새로 검증한다. 수치·표본·타깃·release scope는 변경하지 않는다. Non-Markdown source fingerprint를 전·후 비교해 문서-only 변경임도 확인한다.
+- Index actual PASS: local links121/missing0·changedSources248/missingIndices0, `.tasks/task077-link-index-final.log`. 실제32개 responsibility entries만 기존7개 index에 추가했고 adapter index의 stale current unfinished 문구는 historical checkpoints와 현재 task045/046~054/074~076 판정으로 구분했다. Placeholder/credential-like added diff scan0·diff check PASS. `.tasks/task077-nonmarkdown-{before,after}.json`의 non-Markdown files1432/SHA1530148e… 동일(코드/manifest/resource bytes unchanged).
+- Whole TS:9302 exit0/1134PASS0skip(첫 index sourcecdd38…), 이후 adapter의 status 문구만 정정하고 final18822 exit0/1134PASS/0FAIL/0skip. `.tasks/task077-final-desktop-ts.log`; final sourcec58de2a462a9dbcba3ee1cc05be5e96c5f0b18cd1b631e87587feeca2e2e9e36/1445 pre/post 동일. 이 source는 문서-only 변경이며 Native/runtime·timeout·성능 조건은 그대로다.
+- Final build47792 actual exit0·새 `.tasks/task077-final-release-receipt.json`·DMG 내부 앱 identity/dmgAppVerified/readback PASS. Sourcec58de2a4…/1445, appa42c9bc7869adfa36b55e6145ad0b8aa7bb0c9b16d1cd70aa950bdc505834b85는 task074~076 실제 앱과 byte-identical, DMG069a64624a0b844b7690d5ce2c348e69028e1b3fb0092ca48308b3d630193f8d. `.tasks/task077-final-receipt-readback.json`에 비교 근거를 보존했다. Fixed staging 없음·macos/dmg/share만 유지. 새 source는 docs-only이고 기존 actual app storage/retry/restart 증거는 같은 app bytes·nonMarkdown digest로 승계 가능하다. 새 receipt-bound 공식probe82599는 실행 중이며 성공을 선취하지 않는다.
+- Final actual gates:82599 official CLI exit0/package_probe=passed/5stages·same c58/app/DMG; `.tasks/task077-final-package-probe.log`. Final topology57090 actual exit0/3profiles0findings·exact c58/app markers/pre-post receipt·owned profile cleanup PASS, `.tasks/task077-final-topology.log`. Original sample/budgets unchanged; query fixture/reducer and residentBytes proxy scope stays explicit. Task076's actual retry/restart/storage snapshot is the byte-identical appa42c9bc7… and unchanged nonMarkdown code/resource input, not a different artifact's behavior substituted for this one.
+- Resource actual audit: `.tasks/task077-final-resource-audit.json` exit0/c58 same source/readback PASS/probe profiles0/topology profile absent/replacement staging absent; own app and Cabinet mounts absent. Trash currently empty; earlier profiles/tmp logs disappeared around reboot and were not deleted/recovered by this audit. Fixed Debug/Release/arm64/dist locations are retained as distinct existing build configurations; no binary copies/new Docker resources were created. Real workspace/other project resources were untouched.
+- 최종 판정: 주요5문서/plan 현재 상태와 아래 요구별 증거 연결·final links/index/diff/safety·source/receipt 재대조가 모두 PASS. Task077와 승인된 A1~A4 전체 계획을 완료한다. 외부/사람GUI/서명/host 인증은 별도 NOT RUN/deferred이며 다음 목표를 자동 활성화하지 않는다. Raw/tmp 소실·과거 실패·조건별 scoped 근거를 보존하고 자동 commit/재보관 없이 dirty worktree를 유지했다.
+
+## 전체 요구별 완료 감사
+
+| 요구 / 실패 판정 | 직접 근거와 현재 적용 범위 | 판정 |
+| --- | --- | --- |
+| A1 고정 writer inventory, plain/bounded I/O, authority/admission/publication/readback, redirect/corrupt/limit/drift no-write | Task001 고정 inventory→task045 9 entry/6 잔여 분류·actual port/usecase/adapter1649/Native242·미확인0. Current publication043/Graph-control-Root044와 캐시64MiB/제어기록1MiB의 실제 boundary tests를 승계. 이후 deletion/new writers는046~049·전체069에 포함 | PASS |
+| A2 current Document/archived current Canvas 참조0만 삭제, exact expected version/operation, 단계별 recovery/replay와 stale owner 방지 | Task046 Native17, 047 workspace recovery, 048 journal-only startup discovery;049 actual Native88/core43/adapter246. Latest076 actual recovery_required→same-request retry→completed; checksum journal1개/version1/completed·object/metadata/FTS/key absent·shared Document1/archived Canvas1·restart snapshot 동일 | PASS |
+| D1 history/기존 export 보존, 실제 원본 삭제 후 missing restore no-write, 이후 backup bytes 제외 | Task049의 실제 create/link/unlink/delete→restore preview/command blocked/reopen와 old/new backup membership/bytes 비교. Changed code 없이 당시 Native88/whole069와 byte-identical app evidence를 승계; 일반 문서 삭제 preservation marker와 원본 삭제 검증을 혼동하지 않음 | PASS |
+| A3 existing Assets preview/confirm/blocked/cancel, backend eligibility, same-request retry, failure selection 보존/success refresh, unlink 별도 | Task050 Native/Tauri/TS,051 actual DOM121,052~054 actual app flows, latest076 actual locked cancel/RecoveryRequired/same request와 selected context·workspace refresh/typed NotFound/preserved references 확인. 직접 destructive IPC로 UI를 우회하지 않음 | PASS |
+| A4 전체 기능 회귀와 실제 종료/skip 분류 | Task069 실제 workspace command2677PASS/503summaries/8Doc-tests/exit0, ignored15=dev timing4/helpers2/release-only7/deferred MCP2; helper 실제 실행 및 release tests057~061/064 근거 대조. Rust/runtime/manifest 변경 없음으로 승계하되 c58에서 재실행했다고 주장하지 않음. 최신 desktop command18822 actual1134PASS/0skip/c58 pre-post 동일 | PASS |
+| A4 current/history/search/links/asset metadata/diff/restore preview p95≤300ms, current/history scan 분리·10k/freshness/Graph/Canvas/Capture 기존 budget | Task057~067의 실제 release/serial 조건·데이터/표본/수치와 직접 응답 검증을 승계. Current.495/history1.189, diff.347/.303/preview.486, selected search14.508/freshness299.942, links1.358, asset list1.721/detail.285ms. Task062~067 기존 query/Capture/REST/P1/presentation gate도 유지. Code bytes unchanged; 기존 raw/tmp 소실은 명시하고 새 측정으로 주장하지 않음 | PASS |
+| A4 최신 unsigned app/DMG/source identity, 실제 initial/restart/preservation/REST, topology, exact deletion retry/restart, cleanup | Final47792 build/DMG/readback,82599 official5stage,57090 actual topology; c58/1445·appa42…·DMG069… 동일. Task076 저장 증거는 exact same app bytes. Synthetic profiles/staging/mount/own app cleanup 확인 | PASS |
+| C1~C4/C6 범위·Clean/Layered·Markdown canonical·bootstrap config·state/error/log·TDD/Tidy와 문서 통일 | 기존 contract tests/위 gate 승계, 이번 변경은7개 index/주요5문서/task만. NonMarkdown1432files content fingerprint 동일·added diff 및 full changed/untracked source safety scan0. No public API/OS setting/env/서명/real profile 변경. Major docs·REQ-04와 historical/current/deferred 구분·links108/index248/anchors2 검증 | PASS |
+| 유예/별도 인증 | Clean-machine/macOS26 install·human GUI·production Keychain·signing/notarization/public RC·host stability·MCP/타 플랫폼/remote/API 확대는 현 승인 범위 밖. 이번 goal 완료와 해당 인증 완료를 분리 | NOT RUN / deferred |

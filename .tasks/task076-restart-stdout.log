@@ -1,0 +1,7 @@
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+phase015_packaged_ui_smoke_restart=passed
+attachment_restart_readback_verified=true
+canvas_text_restart_readback_verified=true
+quick_capture_document_restart_readback_verified=true
+inbox_empty_restart_readback_verified=true
+error_count=0
