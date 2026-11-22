@@ -674,10 +674,8 @@ export async function runPackagedQuickCaptureWindowSmoke(
       metaKey: true,
     }));
     await waitUntil(options.document, () =>
-      options.document.querySelector('[role="status"]')?.textContent?.trim() === "저장했습니다."
-        && options.document.querySelector(".quick-capture-open") !== null,
+      options.document.querySelector('.quick-capture-surface[data-quick-capture-state="saved"][data-quick-capture-window-state="hidden"]') !== null,
     delay, timeout);
-    click(options.document, ".quick-capture-open");
     return PackagedUiSmokeState.Passed;
   } catch {
     return PackagedUiSmokeState.Failed;
@@ -694,7 +692,15 @@ async function runQuickCaptureInboxWorkflow(
   await waitForInboxEmpty(options.document, delay, timeout);
   setFailureStage("quickCaptureWindowOpen");
   await options.invoke("start_packaged_ui_quick_capture_smoke");
+  setFailureStage("quickCaptureInboxPending");
+  await waitUntil(options.document, () => {
+    const open = options.document.querySelector('.inbox-summary li [data-action="open-inbox-document"]');
+    return open?.textContent?.trim() === PACKAGED_QUICK_CAPTURE_SMOKE_TITLE
+      && options.document.querySelector(".inbox-summary li:nth-child(2)") === null
+      && options.document.querySelector('.inbox-summary li [data-action="complete-inbox-item"]')?.textContent?.trim() === "완료";
+  }, delay, timeout);
   setFailureStage("quickCaptureHandoff");
+  focusAndClick(options.document, '.inbox-summary li [data-action="open-inbox-document"]');
   await waitUntil(options.document, () => {
     const route = options.document.querySelector("[data-shell-route]")?.getAttribute("data-shell-route");
     const title = options.document.querySelector(".authoring-title-display")?.textContent?.trim();
@@ -711,10 +717,10 @@ async function runQuickCaptureInboxWorkflow(
     const firstItem = options.document.querySelector(".inbox-summary li");
     return firstItem !== null
       && options.document.querySelector(".inbox-summary li:nth-child(2)") === null
-      && options.document.querySelector(".inbox-summary li button")?.textContent?.trim() === "완료";
+      && options.document.querySelector('.inbox-summary li [data-action="complete-inbox-item"]')?.textContent?.trim() === "완료";
   }, delay, timeout);
   setFailureStage("quickCaptureInboxComplete");
-  focusAndClick(options.document, ".inbox-summary li button");
+  focusAndClick(options.document, '.inbox-summary li [data-action="complete-inbox-item"]');
   setFailureStage("quickCaptureInboxReadback");
   await waitForInboxEmpty(options.document, delay, timeout);
   return { actionCount: 5, durableReadbackCount: 3 };

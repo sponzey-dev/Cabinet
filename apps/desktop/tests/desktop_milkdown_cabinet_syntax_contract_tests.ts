@@ -143,6 +143,34 @@ test("Milkdown Cabinet syntax contract avoids broken editor images when preview 
   assert.equal(restoreCabinetMarkdownSyntaxWithRegistry(result.markdown, result.assetImageRegistry), canonical);
 });
 
+test("unavailable inline asset preview gives connection guidance without claiming an active load", () => {
+  const canonical = "문서\n\n![[asset:unlinked-image|공유 <이미지> & 자료]]\n\n보존할 본문";
+  const result = presentCabinetMarkdownForEditorWithRegistry(canonical, {
+    resolveAssetPreviewDataUrl() { return undefined; },
+  });
+  const placeholder = result.assetImageRegistry[0].source;
+  const svg = Buffer.from(placeholder.split(",")[1], "base64").toString("utf8");
+
+  assert.doesNotMatch(svg, /불러오는 중|로딩|loading/iu);
+  assert.match(svg, /첨부 파일에서 연결을 확인하세요/u);
+  assert.match(svg, /공유 &lt;이미지&gt; &amp; 자료/u);
+  assert.doesNotMatch(svg, /unlinked-image|<이미지>/u);
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry(result.markdown, result.assetImageRegistry), canonical);
+});
+
+test("canonical export preserves unchanged leading hashtag and escaped literal paragraph lines", () => {
+  const original = "문서\n\n#인수/하위 #인수\n\n\\#리터럴\n\n#동일\n\n\\#동일\n\n끝";
+  const exported = "문서\n\n\\#인수/하위 #인수\n\n\\#리터럴\n\n\\#동일\n\n\\#동일\n\n끝에 추가";
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry(exported, [], original), original.replace(/끝$/u, "끝에 추가"));
+  const code = "문서\n\n#인수\n\n```text\n\\#인수\n```\n\n끝";
+  const codeExport = "문서\n\n\\#인수\n\n```text\n\\#인수\n```\n\n끝에 추가";
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry(codeExport, [], code), code.replace(/끝$/u, "끝에 추가"));
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry("\\#명시적 리터럴", [], "\\#명시적 리터럴"), "\\#명시적 리터럴");
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry("\\#새 입력", [], "이전 본문"), "\\#새 입력");
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry("\\#동일\n\n\\#동일", [], "#동일"), "\\#동일\n\n\\#동일");
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry("\\#인수\n다른 줄 변경", [], "#인수\n이전 줄"), "\\#인수\n다른 줄 변경");
+});
+
 test("Milkdown Cabinet syntax contract restores registry-backed images without exposing asset identity", () => {
   const canonical = "# 문서\n\n![[asset:asset-image|첨부 이미지]]";
   const result = presentCabinetMarkdownForEditorWithRegistry(canonical, {

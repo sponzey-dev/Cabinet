@@ -1100,8 +1100,14 @@ fn viewport_request() -> DesktopCanvasRequestDto {
 }
 
 fn seed_base_graph(root: &std::path::Path) {
+    use cabinet_adapters::local_create_document_revision_runtime::LOCAL_DOCUMENT_POINTER_ROOT;
+    use cabinet_adapters::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
+    use cabinet_domain::version::VersionId;
+    use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
     let workspace = WorkspaceId::new("workspace-1").unwrap();
     let center = DocumentId::new("doc-1").unwrap();
+    LocalCurrentDocumentVersionPointer::new(root.join(LOCAL_DOCUMENT_POINTER_ROOT))
+        .compare_and_set_current_version(&workspace, &center, None, VersionId::new("doc-v1").unwrap()).unwrap();
     let graph = KnowledgeGraph::new_with_center(
         center.clone(),
         vec![GraphNode::new_document(center)],

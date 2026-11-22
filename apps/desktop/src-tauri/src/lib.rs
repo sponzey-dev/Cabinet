@@ -4,6 +4,7 @@
 //! DTOs into platform boundary calls without embedding business rules.
 
 pub mod quick_capture_host;
+pub mod document_backlinks_runtime;
 pub mod asset_original_deletion_runtime;
 pub mod asset_original_deletion_presentation;
 mod selected_search_projection_writer;
@@ -307,7 +308,9 @@ use cabinet_usecases::graph::{
     GetLocalKnowledgeGraphError, GetLocalKnowledgeGraphInput, GetLocalKnowledgeGraphUsecase,
     LocalGraphDirection,
 };
-use cabinet_usecases::list_inbox::{ListInboxError, ListInboxInput, ListInboxUsecase};
+use cabinet_usecases::list_inbox::ListInboxInput;
+use cabinet_usecases::current_inbox::{CurrentInboxError, CurrentInboxDocumentInput,
+    ListCurrentInboxUsecase, ReadCurrentInboxDocumentUsecase};
 use cabinet_usecases::list_related_knowledge::{
     ListRelatedKnowledgeInput, ListRelatedKnowledgeUsecase,
 };
@@ -5829,10 +5832,30 @@ impl DesktopQuickCaptureRuntime {
         self.execute_with_stage_observer(request, |_| {})
     }
 
+    /// Invokes the host's publication hook only after durable capture success and
+    /// release of its Root→Doc admission and state mutex. The hook does not create
+    /// another capture; the host dispatches existing queued projection work.
+    pub fn execute_with_publication(
+        &self,
+        request: DesktopQuickCaptureRequestDto,
+        publish: impl FnMut(&WorkspaceId, &DocumentId),
+    ) -> DesktopQuickCaptureResponse {
+        self.execute_with_observer_and_publication(request, |_| {}, publish)
+    }
+
     fn execute_with_stage_observer(
         &self,
         request: DesktopQuickCaptureRequestDto,
+        observe: impl FnMut(&'static str),
+    ) -> DesktopQuickCaptureResponse {
+        self.execute_with_observer_and_publication(request, observe, |_, _| {})
+    }
+
+    fn execute_with_observer_and_publication(
+        &self,
+        request: DesktopQuickCaptureRequestDto,
         mut observe: impl FnMut(&'static str),
+        mut publish: impl FnMut(&WorkspaceId, &DocumentId),
     ) -> DesktopQuickCaptureResponse {
         if request.text.trim().is_empty() || request.text.len() > CAPTURE_NOTE_MAX_BODY_BYTES {
             return DesktopQuickCaptureResponse::failed("QUICK_CAPTURE_INVALID_INPUT", false);
@@ -5972,6 +5995,13 @@ impl DesktopQuickCaptureRuntime {
             Err(error) => map_quick_capture_error(error),
         };
         observe("discard");
+        drop(claimed_execution);
+        drop(document_guard);
+        drop(root_guard);
+        drop(state);
+        if response.ok {
+            publish(&workspace, facts.document_id());
+        }
         response
     }
 
@@ -6171,6 +6201,7 @@ pub struct DesktopInboxQueryResponse {
 #[serde(rename_all = "camelCase")]
 pub struct DesktopInboxItemDto {
     pub completion_token: String,
+    pub title: String,
     pub captured_at: i64,
     pub status: String,
 }
@@ -6182,7 +6213,10 @@ pub struct DesktopInboxRuntime {
 struct DesktopInboxState {
     metadata: LocalCaptureNoteStore,
     pointers: LocalCurrentDocumentVersionPointer,
+    documents: LocalDocumentRepository,
+    versions: LocalVersionStore,
     tokens: HashMap<String, (DocumentId, u64)>,
+    tokens_by_revision: HashMap<(String, u64), String>,
     next_token: u64,
 }
 
@@ -6195,7 +6229,10 @@ impl DesktopInboxRuntime {
                 pointers: LocalCurrentDocumentVersionPointer::new(
                     app_data_root.join(LOCAL_DOCUMENT_POINTER_ROOT),
                 ),
+                documents: LocalDocumentRepository::new(app_data_root.join(LOCAL_CURRENT_DOCUMENT_PROJECTION_ROOT)),
+                versions: LocalVersionStore::new(app_data_root.join(LOCAL_DOCUMENT_VERSION_ROOT)),
                 tokens: HashMap::new(),
+                tokens_by_revision: HashMap::new(),
                 next_token: 0,
             }),
         }
@@ -6229,7 +6266,7 @@ impl DesktopInboxRuntime {
                 "INBOX_RECOVERY_REQUIRED", asset_mutation_guard_retryable(error),
             ),
         };
-        match ListInboxUsecase::new().execute(
+        match ListCurrentInboxUsecase::new().execute(
             ListInboxInput::new(
                 "workspace-1",
                 request.cursor.as_deref(),
@@ -6237,22 +6274,31 @@ impl DesktopInboxRuntime {
                 request.limit,
             ),
             &state.metadata,
+            &state.documents,
             &state.pointers,
+            &state.versions,
         ) {
             Ok(output) => DesktopInboxQueryResponse {
                 ok: true,
                 items: output
                     .items()
                     .iter()
-                    .map(|item| {
-                        state.next_token += 1;
-                        let token = format!("inbox-{}", state.next_token);
-                        state.tokens.insert(
-                            token.clone(),
-                            (item.document_id().clone(), item.revision().as_u64()),
-                        );
+                    .map(|current| {
+                        let item = current.item();
+                        let identity = (item.document_id().clone(), item.revision().as_u64());
+                        let key = (item.document_id().as_str().to_string(), item.revision().as_u64());
+                        let token = if let Some(token) = state.tokens_by_revision.get(&key) {
+                            token.clone()
+                        } else {
+                            state.next_token += 1;
+                            let token = format!("inbox-{}", state.next_token);
+                            state.tokens.insert(token.clone(), identity.clone());
+                            state.tokens_by_revision.insert(key, token.clone());
+                            token
+                        };
                         DesktopInboxItemDto {
                             completion_token: token,
+                            title: current.title().as_str().to_string(),
                             captured_at: item.captured_at().as_unix_millis(),
                             status: match item.status() {
                                 CaptureInboxStatus::Pending => "pending".to_string(),
@@ -6265,13 +6311,7 @@ impl DesktopInboxRuntime {
                 error_code: None,
                 retryable: false,
             },
-            Err(error) => match error {
-                ListInboxError::InvalidInput => inbox_failure("INBOX_INVALID_INPUT", false),
-                ListInboxError::CacheLimitExceeded => inbox_failure("INBOX_CACHE_LIMIT_EXCEEDED", false),
-                ListInboxError::IndexUnavailable | ListInboxError::CurrentCatalogUnavailable => {
-                    inbox_failure("INBOX_UNAVAILABLE", true)
-                }
-            },
+            Err(error) => { let (code, retryable) = inbox_current_error(error); inbox_failure(code, retryable) },
         }
     }
 }
@@ -6286,6 +6326,55 @@ impl DesktopInboxCompletionRequestDto {
         Self {
             completion_token: completion_token.to_string(),
         }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopInboxOpenResponse {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub document_id: Option<String>,
+    pub error_code: Option<String>,
+    pub retryable: bool,
+}
+
+impl DesktopInboxRuntime {
+    pub fn open(&self, request: DesktopInboxCompletionRequestDto) -> DesktopInboxOpenResponse {
+        let failure = |code: &str, retryable| DesktopInboxOpenResponse {
+            ok: false, document_id: None, error_code: Some(code.to_string()), retryable,
+        };
+        let Ok(state) = self.state.lock() else { return failure("INBOX_UNAVAILABLE", true); };
+        let Some((document, revision)) = state.tokens.get(&request.completion_token) else {
+            return failure("INBOX_COMPLETION_TOKEN_INVALID", false);
+        };
+        if self.app_data_root.as_os_str().is_empty() { return failure("INBOX_UNAVAILABLE", false); }
+        let workspace = WorkspaceId::new("workspace-1").expect("constant workspace");
+        let claims = LocalWorkspaceMutationClaim::new(self.app_data_root.clone());
+        let _lease = match AcquireWorkspaceAssetMutationGuardUsecase::new().execute(
+            &workspace, WorkspaceAssetMutationScope::Targets(&[]), &claims,
+            &DurableAssetOriginalDeletionOperationRepository::new(self.app_data_root.clone()),
+        ) {
+            Ok(lease) => lease,
+            Err(error) => return failure("INBOX_RECOVERY_REQUIRED", asset_mutation_guard_retryable(error)),
+        };
+        match ReadCurrentInboxDocumentUsecase::new().execute(
+            CurrentInboxDocumentInput::new(workspace.as_str(), document.as_str(), *revision),
+            &state.metadata, &state.documents, &state.pointers, &state.versions,
+        ) {
+            Ok(output) => DesktopInboxOpenResponse { ok: true,
+                document_id: Some(output.document_id().as_str().to_string()), error_code: None, retryable: false },
+            Err(error) => { let (code, retryable) = inbox_current_error(error); failure(code, retryable) },
+        }
+    }
+}
+fn inbox_current_error(error: CurrentInboxError) -> (&'static str, bool) {
+    match error {
+        CurrentInboxError::InvalidInput => ("INBOX_INVALID_INPUT", false),
+        CurrentInboxError::NotFound => ("INBOX_NOT_FOUND", false),
+        CurrentInboxError::StaleRevision => ("INBOX_STALE", false),
+        CurrentInboxError::CacheLimitExceeded => ("INBOX_CACHE_LIMIT_EXCEEDED", false),
+        CurrentInboxError::Unavailable => ("INBOX_UNAVAILABLE", true),
+        CurrentInboxError::CorruptedData => ("INBOX_RECOVERY_REQUIRED", false),
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -6326,11 +6415,20 @@ impl DesktopInboxRuntime {
                 "INBOX_RECOVERY_REQUIRED", asset_mutation_guard_retryable(error),
             ),
         };
+        if let Err(error) = ReadCurrentInboxDocumentUsecase::new().execute(
+            CurrentInboxDocumentInput::new(workspace.as_str(), document.as_str(), revision),
+            &state.metadata, &state.documents, &state.pointers, &state.versions,
+        ) {
+            let (code, retryable) = inbox_current_error(error);
+            return inbox_completion_failure(code, retryable);
+        }
         match CompleteInboxItemUsecase::new().execute(
             CompleteInboxItemInput::new("workspace-1", document.as_str(), revision),
             &mut state.metadata,
         ) {
             Ok(output) => {
+                state.tokens_by_revision.remove(&(document.as_str().to_string(), revision));
+                state.tokens_by_revision.insert((document.as_str().to_string(), output.revision().as_u64()), request.completion_token.clone());
                 state.tokens.insert(
                     request.completion_token,
                     (document, output.revision().as_u64()),
@@ -8986,11 +9084,14 @@ impl RestoreProductLogger for DesktopDocumentProductLogSink {
 #[derive(Debug, Clone)]
 pub struct DesktopDocumentNavigatorRuntime {
     projection_store: LocalDocumentNavigatorProjectionStore,
+    current_titles: cabinet_adapters::local_current_title_navigator_projection::LocalCurrentTitleNavigatorProjection,
 }
 
 impl DesktopDocumentNavigatorRuntime {
     pub fn new(projection_root: PathBuf, capacity: usize) -> Result<Self, &'static str> {
         Ok(Self {
+            current_titles: cabinet_adapters::local_current_title_navigator_projection::LocalCurrentTitleNavigatorProjection::new(projection_root.clone(), capacity)
+                .map_err(|error| error.code())?,
             projection_store: LocalDocumentNavigatorProjectionStore::new(projection_root, capacity)
                 .map_err(|error| error.code())?,
         })
@@ -9003,17 +9104,20 @@ impl DesktopDocumentNavigatorRuntime {
         let Some(view) = parse_navigator_view(&request.view) else {
             return DesktopDocumentNavigatorCommandResponse::invalid_input();
         };
-        match execute_document_navigator_command(
-            DocumentNavigatorCommandRequest {
-                workspace_id: request.workspace_id,
-                view,
-                view_key: request.view_key,
-                filter: request.filter,
-                limit: request.limit,
-                cursor: request.cursor,
-            },
-            &self.projection_store,
-        ) {
+        let input = DocumentNavigatorCommandRequest {
+            workspace_id: request.workspace_id,
+            view,
+            view_key: request.view_key,
+            filter: request.filter,
+            limit: request.limit,
+            cursor: request.cursor,
+        };
+        let result = if view == cabinet_platform::document_navigator_command::DocumentNavigatorCommandView::Tree {
+            execute_document_navigator_command(input, &self.current_titles)
+        } else {
+            execute_document_navigator_command(input, &self.projection_store)
+        };
+        match result {
             Ok(result) => DesktopDocumentNavigatorCommandResponse::success(result),
             Err(error) => DesktopDocumentNavigatorCommandResponse::failure(error),
         }
@@ -11877,6 +11981,8 @@ fn graph_preference_save_failure(
 pub struct DesktopKnowledgeGraphRuntime {
     projection_store: DesktopCompositeGraphProjectionStore,
     documents: LocalDocumentRepository,
+    links: DurableLocalLinkIndex,
+    current_versions: LocalCurrentDocumentVersionPointer,
     assets: DurableAssetMetadataCatalog,
 }
 
@@ -12155,6 +12261,8 @@ impl DesktopKnowledgeGraphRuntime {
         Self {
             projection_store: desktop_composite_graph_store(&app_data_root),
             documents: LocalDocumentRepository::new(app_data_root.join("authoring-current")),
+            links: DurableLocalLinkIndex::new(app_data_root.clone()),
+            current_versions: LocalCurrentDocumentVersionPointer::new(app_data_root.join(LOCAL_DOCUMENT_POINTER_ROOT)),
             assets: DurableAssetMetadataCatalog::new(app_data_root),
         }
     }
@@ -12195,7 +12303,7 @@ impl DesktopKnowledgeGraphRuntime {
                 _ => return DesktopKnowledgeGraphCommandResponse::invalid_input(),
             };
 
-        match GetLocalKnowledgeGraphUsecase::new().execute(input, &self.projection_store) {
+        match GetLocalKnowledgeGraphUsecase::new().execute_with_current_incoming(input, &self.projection_store, &self.links, &self.documents, &self.current_versions) {
             Ok(output) => DesktopKnowledgeGraphCommandResponse::success(
                 output,
                 &workspace_id,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Window } from "happy-dom";
 
 import { createPersonalLocalDesktopCapabilityProfile } from "@sponzey-cabinet/client-core";
 import { createPersonalWorkspaceHomeModel } from "@sponzey-cabinet/ui";
@@ -72,4 +73,39 @@ test("Canvas catalog empty and failed states expose create and retry actions", (
   assert.match(failed, /캔버스 목록을 불러오지 못했습니다/);
   assert.match(failed, /data-action="retry-canvas-catalog"/);
   assert.doesNotMatch(failed, /canvas_catalog\.unavailable/);
+});
+
+test("archived-only Canvas catalog starts with an explicit empty picker selection", () => {
+  const html = renderToStaticMarkup(createDesktopCanvasElement(model, createDesktopCanvasSnapshot("workspace-1"), {
+    ...callbacks,
+    canvasCatalog: {
+      state: "Empty", workspaceId: "workspace-1", generation: 1, selectionSource: "empty",
+      entries: [{ canvasId: "private-archived", title: "보관 지도", lifecycle: "archived", revision: 4 }],
+    },
+  }));
+  const window = new Window();
+  window.document.body.innerHTML = html;
+  const picker = window.document.querySelector<HTMLSelectElement>('[data-action="select-canvas-catalog"]')!;
+  assert.equal(picker.value, "", "unopened archived Canvas must not appear already selected");
+  const placeholder = picker.querySelector<HTMLOptionElement>('option[value=""]')!;
+  assert.equal(placeholder.disabled, true);
+  assert.equal(placeholder.hasAttribute("selected"), true);
+  assert.equal(placeholder.textContent, "캔버스를 선택하세요");
+  const archived = [...picker.options].find(option => option.value === "private-archived")!;
+  assert.equal(archived.disabled, false);
+  picker.value = archived.value;
+  assert.equal(picker.value, "private-archived", "explicit choice changes the selection even for a single archived entry");
+});
+
+test("archived-only Canvas catalog distinguishes preserved entries from an empty workspace", () => {
+  const html = renderToStaticMarkup(createDesktopCanvasElement(model, createDesktopCanvasSnapshot("workspace-1"), {
+    ...callbacks,
+    canvasCatalog: {
+      state: "Empty", workspaceId: "workspace-1", generation: 1, selectionSource: "empty",
+      entries: [{ canvasId: "private-archived", title: "보관 지도", lifecycle: "archived", revision: 4 }],
+    },
+  }));
+  assert.doesNotMatch(html, /아직 캔버스가 없습니다|첫 캔버스를 만들어/u);
+  assert.match(html, /보관된 캔버스를 선택해 열 수 있습니다/u);
+  assert.match(html, /data-action="create-canvas"/u);
 });

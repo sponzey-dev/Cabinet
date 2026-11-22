@@ -253,7 +253,7 @@ export function createMilkdownDocumentSurfaceAdapter(
             ctx.set(rootCtx, root);
             ctx.set(defaultValueCtx, currentPresentedBody);
             ctx.get(listenerCtx).markdownUpdated((_, markdown) => {
-              const restoredMarkdown = restoreCabinetMarkdownSyntaxWithRegistry(markdown, currentAssetImageRegistry);
+              const restoredMarkdown = restoreCabinetMarkdownSyntaxWithRegistry(markdown, currentAssetImageRegistry, currentBody);
               if (inputReplacementInProgress || restoredMarkdown === currentBody) return;
               currentBody = restoredMarkdown;
               currentPresentation = presentEditorMarkdown(restoredMarkdown, cabinetSyntax);
@@ -288,6 +288,7 @@ export function createMilkdownDocumentSurfaceAdapter(
         const exported = restoreCabinetMarkdownSyntaxWithRegistry(
           editor.action(getMarkdown()),
           currentAssetImageRegistry,
+          currentBody,
         );
         lastExportStatus = "Succeeded";
         lastExportErrorCode = undefined;
@@ -322,6 +323,7 @@ export function createMilkdownDocumentSurfaceAdapter(
         const exported = restoreCabinetMarkdownSyntaxWithRegistry(
           editor.action(getMarkdown()),
           currentAssetImageRegistry,
+          currentBody,
         );
         lastExportStatus = "Succeeded";
         lastExportErrorCode = undefined;

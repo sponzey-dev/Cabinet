@@ -16,3 +16,8 @@ edition = "2024"
 license = "GPL-3.0-only"
 publish = false
 rust-version = "1.94"
+
+# macOS 27 rejects some stripped proc-macro dylibs (rust-lang/rust#157750).
+# This affects compiler-loaded build dependencies, not runtime release settings.
+[profile.release.build-override]
+strip = "none"

@@ -15,6 +15,7 @@ pub struct ListInboxInput {
     limit: usize,
 }
 impl ListInboxInput {
+    pub fn workspace_id(&self) -> &str { &self.workspace_id }
     pub fn new(
         workspace_id: &str,
         cursor: Option<&str>,

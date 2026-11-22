@@ -83,6 +83,8 @@ export type DocumentLinkSuggestionEvent =
   | { readonly type: "TriggerDetected"; readonly context: DocumentLinkSuggestionContext }
   | { readonly type: "QueryChanged"; readonly context: DocumentLinkSuggestionContext }
   | { readonly type: "CompositionStarted" }
+  | { readonly type: "CompositionQueryChanged"; readonly context: DocumentLinkSuggestionContext }
+  | { readonly type: "CompositionContextCleared" }
   | { readonly type: "CompositionEnded"; readonly context: DocumentLinkSuggestionContext }
   | {
       readonly type: "SelectionMoved";
@@ -120,37 +122,38 @@ export function createIndexedDocumentLinkSuggestionProvider(
     },
     async search(query): Promise<DocumentLinkSuggestionResult> {
       validateProviderQuery(query);
-      const navigatorQuery: DocumentNavigatorQuery = {
-        workspaceId: query.workspaceHandle,
-        view: "Tree",
-        ...(query.normalizedQuery ? { filter: query.normalizedQuery } : {}),
-        limit: PROVIDER_FETCH_LIMIT,
-      };
-      const result = await client.getDocumentNavigator(navigatorQuery);
-      validateNavigatorResult(query, result);
-      if (result.state === "Degraded") {
-        throw new DocumentLinkSuggestionProviderError(
-          "DOCUMENT_LINK_SUGGESTION_UNAVAILABLE",
-        );
+      const variants = [...new Set([query.normalizedQuery.normalize("NFC"), query.normalizedQuery.normalize("NFD")])]
+        .filter(value => Array.from(value).length <= 128);
+      if (variants.length === 0) throw new DocumentLinkSuggestionProviderError("DOCUMENT_LINK_SUGGESTION_INVALID_QUERY");
+      const results = await Promise.all(variants.map(filter => {
+        const navigatorQuery: DocumentNavigatorQuery = {
+          workspaceId: query.workspaceHandle, view: "Tree", ...(filter ? { filter } : {}), limit: PROVIDER_FETCH_LIMIT,
+        };
+        return client.getDocumentNavigator(navigatorQuery);
+      }));
+      const sources = new Map<string, DocumentLinkSuggestionSource>();
+      let bounded = false;
+      for (const result of results) {
+        validateNavigatorResult(query, result);
+        if (result.state === "Degraded") throw new DocumentLinkSuggestionProviderError("DOCUMENT_LINK_SUGGESTION_UNAVAILABLE");
+        bounded ||= Boolean(result.nextCursor);
+        for (const item of result.items) {
+          if (item.documentId === query.currentDocumentHandle) continue;
+          const previous = sources.get(item.documentId);
+          if (previous && previous.title.normalize("NFC") !== item.title.normalize("NFC")) {
+            throw new DocumentLinkSuggestionProviderError("DOCUMENT_LINK_SUGGESTION_UNAVAILABLE");
+          }
+          sources.set(item.documentId, { documentHandle: item.documentId, title: item.title, contextLabel: groupBreadcrumb(item.collections) });
+        }
       }
-
-      const sources = result.items
-        .filter((item) => item.documentId !== query.currentDocumentHandle)
-        .map<DocumentLinkSuggestionSource>((item) => ({
-          documentHandle: item.documentId,
-          title: item.title,
-          contextLabel: groupBreadcrumb(item.collections),
-        }));
+      const ranked = rankDocumentLinkSuggestions([...sources.values()], query.normalizedQuery, query.limit);
       return Object.freeze({
         requestGeneration: query.requestGeneration,
-        completeness: result.nextCursor
-          ? "BoundedMatchSet"
-          : "CompleteMatchSet",
-        candidates: rankDocumentLinkSuggestions(
-          sources,
-          query.normalizedQuery,
-          query.limit,
-        ),
+        completeness: bounded ? "BoundedMatchSet" : "CompleteMatchSet",
+        candidates: bounded ? Object.freeze(ranked.map(candidate => Object.freeze({
+          documentHandle: candidate.documentHandle, title: candidate.title, contextLabel: candidate.contextLabel,
+          availability: "Ambiguous" as const,
+        }))) : ranked,
       });
     },
   });
@@ -172,13 +175,22 @@ export function createDocumentLinkSuggestionController(
 
   const startQuery = async (
     context: DocumentLinkSuggestionContext,
+    composing = false,
   ): Promise<void> => {
     const requestGeneration = current.requestGeneration + 1;
+    const previous = current;
+    const retainDuringComposition = composing && previous.status === "AwaitingQuery" && previous.context
+      && previous.context.workspaceHandle === context.workspaceHandle
+      && previous.context.documentHandle === context.documentHandle
+      && previous.context.from === context.from;
+    const retainedCandidates = retainDuringComposition ? previous.candidates : Object.freeze([]);
+    const retainedCompleteness = retainDuringComposition ? previous.completeness : undefined;
     publish(Object.freeze({
-      status: "Loading",
+      status: composing ? "AwaitingQuery" : "Loading",
       requestGeneration,
       context: copyContext(context),
-      candidates: Object.freeze([]),
+      candidates: retainedCandidates,
+      completeness: retainedCompleteness,
     }));
     try {
       const result = await provider.search({
@@ -188,24 +200,26 @@ export function createDocumentLinkSuggestionController(
         limit: CANDIDATE_LIMIT_MAX,
         requestGeneration,
       });
-      if (!isCurrentRequest(current, context, requestGeneration)) return;
+      if (!isCurrentRequest(current, context, requestGeneration, composing ? "AwaitingQuery" : "Loading")) return;
       if (result.requestGeneration !== requestGeneration) return;
       const candidates = Object.freeze(result.candidates.slice(0, CANDIDATE_LIMIT_MAX));
+      const keepRetained = composing && candidates.length === 0;
       publish(Object.freeze({
-        status: candidates.length > 0 ? "Ready" : "Empty",
+        status: composing ? "AwaitingQuery" : candidates.length > 0 ? "Ready" : "Empty",
         requestGeneration,
         context: copyContext(context),
-        candidates,
-        selectedIndex: firstSelectableIndex(candidates),
-        completeness: result.completeness,
+        candidates: keepRetained ? retainedCandidates : candidates,
+        selectedIndex: composing ? undefined : firstSelectableIndex(candidates),
+        completeness: keepRetained ? retainedCompleteness : result.completeness,
       }));
     } catch (error) {
-      if (!isCurrentRequest(current, context, requestGeneration)) return;
+      if (!isCurrentRequest(current, context, requestGeneration, composing ? "AwaitingQuery" : "Loading")) return;
       publish(Object.freeze({
-        status: "Failed",
+        status: composing ? "AwaitingQuery" : "Failed",
         requestGeneration,
         context: copyContext(context),
-        candidates: Object.freeze([]),
+        candidates: composing ? retainedCandidates : Object.freeze([]),
+        completeness: composing ? retainedCompleteness : undefined,
         errorCode: error instanceof DocumentLinkSuggestionProviderError
           ? error.code
           : "DOCUMENT_LINK_SUGGESTION_FAILED",
@@ -217,12 +231,24 @@ export function createDocumentLinkSuggestionController(
     snapshot: () => current,
     async dispatch(event): Promise<void> {
       if (event.type === "CompositionStarted") {
+        const candidates = current.status === "Ready" ? current.candidates : Object.freeze([]);
         publish(Object.freeze({
           status: "AwaitingQuery",
           requestGeneration: current.requestGeneration + 1,
           context: current.context ? copyContext(current.context) : undefined,
-          candidates: Object.freeze([]),
+          candidates,
+          completeness: current.status === "Ready" ? current.completeness : undefined,
         }));
+        return;
+      }
+      if (event.type === "CompositionQueryChanged") {
+        if (current.status === "AwaitingQuery") await startQuery(event.context, true);
+        return;
+      }
+      if (event.type === "CompositionContextCleared") {
+        if (current.status === "AwaitingQuery") {
+          publish(Object.freeze({ status: "AwaitingQuery", requestGeneration: current.requestGeneration + 1, candidates: Object.freeze([]) }));
+        }
         return;
       }
       if (
@@ -335,8 +361,9 @@ function isCurrentRequest(
   snapshot: DocumentLinkSuggestionSnapshot,
   context: DocumentLinkSuggestionContext,
   requestGeneration: number,
+  status: "Loading" | "AwaitingQuery" = "Loading",
 ): boolean {
-  return snapshot.status === "Loading"
+  return snapshot.status === status
     && snapshot.requestGeneration === requestGeneration
     && snapshot.context !== undefined
     && sameContext(snapshot.context, context);

@@ -1,6 +1,6 @@
 # Native Quick-Capture Dependency Gate
 
-This gate records the P2 macOS personal-local quick-capture dependency decision and historical verification. It does not itself add dependencies or enable capabilities. The 2026-08-18 user acceptance below applies to that package, not the latest RC. Current certification and pending clean-machine approval are owned by [MVP_RELEASE.md](MVP_RELEASE.md).
+This gate records the P2 macOS personal-local quick-capture dependency decision and historical verification. It does not itself add dependencies or enable capabilities. The 2026-08-18 user acceptance below applies to that package, not the latest RC. Current certification and pending clean-machine approval are owned by [MVP_RELEASE.md](.docs/release/evidence.md).
 
 | Capability | Candidate | License evidence | macOS / permission boundary | Decision |
 | --- | --- | --- | --- | --- |

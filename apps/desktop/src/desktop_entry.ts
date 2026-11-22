@@ -20,6 +20,7 @@ import { applyMarkdownFormattingCommand, findAssetReferenceDecorations } from "@
 import type { DocumentDiffQuery, DocumentNavigatorView } from "@sponzey-cabinet/client-core";
 
 import { loadDesktopDocumentNavigator } from "./desktop_navigator_controller.ts";
+import { createDesktopHomeQueryCoordinator, createDesktopHomeLoadingModel } from "./desktop_home_query_coordinator.ts";
 import {
   cancelDesktopBackupOperation,
   cancelDesktopRestore,
@@ -39,6 +40,7 @@ import {
   createDesktopLinkOverviewSnapshot,
   loadDesktopLinkOverview,
   requestDesktopLinkOverviewLoad,
+  requestDesktopLinkOverviewNextPage,
   type DesktopLinkOverviewSnapshot,
 } from "./desktop_link_overview_controller.ts";
 import {
@@ -152,6 +154,9 @@ import {
   createDesktopKnowledgeGraphElement,
 } from "./react_exploration_surfaces.ts";
 import { createTauriDesktopTransport } from "./tauri_desktop_transport.ts";
+import { createTauriDocumentBacklinksClient } from "./tauri_document_backlinks_transport.ts";
+import { subscribeDesktopCaptureSaved, type DesktopCaptureSaved } from "./desktop_capture_saved_refresh.ts";
+import { ReactCaptureRefreshNotice } from "./react_capture_refresh_notice.ts";
 import { getGlobalTauriInvoke } from "./tauri_home_transport.ts";
 import { applyLocalRestCopyStatus, createLocalRestSettingsState, clearLocalRestToken } from "./local_rest_settings_controller.ts";
 import { executeLocalRestSettingsAction, type LocalRestSettingsAction } from "./desktop_local_rest_settings_runtime.ts";
@@ -319,10 +324,12 @@ const homeQuery = Object.freeze({
   unfinishedItems: 20,
 });
 const bootstrapInvoke = getGlobalTauriInvoke();
+const bootstrapListen = getGlobalTauriEventListen();
 const localRestClipboardWriter = createBrowserLocalRestClipboardWriter(globalThis.navigator?.clipboard);
 const desktopClient = bootstrapInvoke
   ? createLocalDesktopCommandClient(createTauriDesktopTransport(bootstrapInvoke))
   : undefined;
+const documentBacklinksClient = bootstrapInvoke ? createTauriDocumentBacklinksClient(bootstrapInvoke) : undefined;
 const documentLinkSuggestionProvider = desktopClient
   ? createIndexedDocumentLinkSuggestionProvider(desktopClient)
   : undefined;
@@ -373,6 +380,13 @@ function DesktopApp(): React.ReactElement {
   const [homeModel, setHomeModel] = useState<PersonalWorkspaceHomeModel>(() =>
     createPersonalWorkspaceHomeModel({ profile, healthState: "Loading" }),
   );
+  const [homeQueryCoordinator] = useState(() => createDesktopHomeQueryCoordinator({
+    load: () => desktopClient
+      ? loadDesktopWorkspaceHome(desktopClient, homeQuery)
+      : Promise.resolve(createPersonalWorkspaceHomeFailedModel(profile, "COMMAND_BRIDGE_FAILED", false)),
+    publish: setHomeModel,
+    failed: () => createPersonalWorkspaceHomeFailedModel(profile, "COMMAND_BRIDGE_FAILED", false),
+  }));
   const [documentTreePreference, setDocumentTreePreference] = useState(() =>
     loadDesktopDocumentTreePreference(documentTreeStorage),
   );
@@ -465,6 +479,14 @@ function DesktopApp(): React.ReactElement {
   const [linkOverviewSnapshot, setLinkOverviewSnapshot] = useState<DesktopLinkOverviewSnapshot>(
     () => createDesktopLinkOverviewSnapshot("workspace-1", "unloaded"),
   );
+  const linkOverviewSnapshotRef = useRef(linkOverviewSnapshot);
+  linkOverviewSnapshotRef.current = linkOverviewSnapshot;
+  const [inboxRefreshRevision, setInboxRefreshRevision] = useState(0);
+  const [captureListenerAttempt, setCaptureListenerAttempt] = useState(0);
+  const [captureRefreshFeedback, setCaptureRefreshFeedback] = useState<
+    { state: "Ready" | "Unavailable" | "Reconnecting" }
+    | { state: "RetryAvailable" | "Retrying"; notification: DesktopCaptureSaved }
+  >({ state: "Ready" });
   const [graphSnapshot, setGraphSnapshot] = useState<DesktopGraphSurfaceSnapshot>(() =>
     createDesktopGraphSnapshot("workspace-1"),
   );
@@ -1081,13 +1103,25 @@ function DesktopApp(): React.ReactElement {
   }, []);
 
   const synchronizeAssetProjection = useCallback(async (snapshot: DesktopAssetSurfaceSnapshot) => {
-    if (snapshot.scope !== "Document" || !snapshot.documentId || !projectionClient) return;
-    return synchronizeDocumentKnowledgeSurfaces(
+    if (snapshot.scope !== "Document" || !snapshot.documentId) return false;
+    let authoringSynchronized = true;
+    const opened = authoringController?.snapshot();
+    if (authoringController && opened?.workspaceId === snapshot.workspaceId && opened.documentId === snapshot.documentId) {
+      const reconciled = await authoringController.synchronizeAttachmentRevision({
+        queryName: "get-current-document",
+        workspaceId: snapshot.workspaceId,
+        documentId: snapshot.documentId,
+      });
+      setAuthoringSnapshot(reconciled.snapshot);
+      authoringSynchronized = reconciled.accepted;
+    }
+    await synchronizeDocumentKnowledgeSurfaces(
       snapshot.workspaceId,
       snapshot.documentId,
       "AssetAssociationChanged",
     );
-  }, [synchronizeDocumentKnowledgeSurfaces]);
+    return authoringSynchronized;
+  }, [authoringController, synchronizeDocumentKnowledgeSurfaces]);
 
   const openDocumentAssetLibrary = useCallback(async (documentId: string | undefined) => {
     const loading = requestDocumentAssetLibraryOpen(documentAssetLibraryStateRef.current, documentId);
@@ -1212,7 +1246,8 @@ function DesktopApp(): React.ReactElement {
     );
     if (assetSnapshotRef.current.importGeneration === importGeneration) commitAssetSnapshot(result);
     if (result.importState === "Completed") {
-      if (authoringController && result.documentId && authoringController.snapshot().documentId === result.documentId) {
+      const authoringSynchronized = await synchronizeAssetProjection(result);
+      if (authoringSynchronized && authoringController && result.documentId && authoringController.snapshot().documentId === result.documentId) {
         const current = authoringController.snapshot();
         const nextBody = appendCompletedImageAssetReferences(
           current.body ?? "",
@@ -1223,7 +1258,6 @@ function DesktopApp(): React.ReactElement {
           setAuthoringSnapshot(authoringController.changeContent(nextBody));
         }
       }
-      await synchronizeAssetProjection(result);
     }
     return result;
   }, [commitAssetSnapshot, synchronizeAssetProjection]);
@@ -1244,7 +1278,7 @@ function DesktopApp(): React.ReactElement {
         workspaceId: snapshot.workspaceId,
         documentId: snapshot.documentId,
       });
-      const expectedCurrentVersionToken = currentDocument.versionId.trim();
+      let expectedCurrentVersionToken = currentDocument.versionId.trim();
       if (!expectedCurrentVersionToken) return;
 
       const replacements = [];
@@ -1274,6 +1308,14 @@ function DesktopApp(): React.ReactElement {
           });
         }
         if (result.state !== "completed" || !result.assetId) return;
+        const reconciled = await authoringController.synchronizeAttachmentRevision({
+          queryName: "get-current-document",
+          workspaceId: snapshot.workspaceId,
+          documentId: snapshot.documentId,
+        });
+        setAuthoringSnapshot(reconciled.snapshot);
+        if (!reconciled.accepted || !reconciled.snapshot.expectedVersionId) return;
+        expectedCurrentVersionToken = reconciled.snapshot.expectedVersionId;
         replacements.push({
           sourceText: reference.sourceText,
           assetId: result.assetId,
@@ -1281,6 +1323,9 @@ function DesktopApp(): React.ReactElement {
         });
       }
 
+      const latest = authoringController.snapshot();
+      if (latest.workspaceId !== snapshot.workspaceId || latest.documentId !== snapshot.documentId
+        || latest.revision !== snapshot.revision) return;
       const canonicalBody = restoreCabinetMarkdownSyntax(
         replaceEditorBlobImageReferences(editorMarkdown, replacements),
       );
@@ -1711,23 +1756,17 @@ function DesktopApp(): React.ReactElement {
   const loadHome = useCallback(async (background = false) => {
     if (background) {
       if (!desktopClient) return;
-      setHomeModel(await loadDesktopWorkspaceHome(desktopClient, homeQuery));
+      await homeQueryCoordinator.refresh();
       return;
     }
     const started = beginDesktopRouteQuery(routeQueryLifecycleRef.current, "Home");
     routeQueryLifecycleRef.current = started.state;
     if (!started.ticket) return;
     const ticket = started.ticket;
-    setHomeModel(createPersonalWorkspaceHomeModel({ profile, healthState: "Loading" }));
-    if (!desktopClient) {
-      if (canApplyDesktopRouteQuery(routeQueryLifecycleRef.current, ticket)) {
-        setHomeModel(createPersonalWorkspaceHomeFailedModel(profile, "COMMAND_BRIDGE_FAILED", false));
-      }
-      return;
-    }
-    const result = await loadDesktopWorkspaceHome(desktopClient, homeQuery);
-    if (canApplyDesktopRouteQuery(routeQueryLifecycleRef.current, ticket)) setHomeModel(result);
-  }, []);
+    setHomeModel(current => createDesktopHomeLoadingModel(current,
+      createPersonalWorkspaceHomeModel({ profile, healthState: "Loading" })));
+    await homeQueryCoordinator.refresh(() => canApplyDesktopRouteQuery(routeQueryLifecycleRef.current, ticket));
+  }, [homeQueryCoordinator]);
 
   const loadNavigator = useCallback((next: DocumentNavigatorModel) => {
     setNavigatorModel(next);
@@ -1946,6 +1985,33 @@ function DesktopApp(): React.ReactElement {
         }
       });
   }, [beginAuthoringDiffGeneration, requestDesktopRoute, routeState, searchReturnContext]);
+
+  const refreshCapturedDocument = useCallback(async (notification: DesktopCaptureSaved) => {
+    setCaptureRefreshFeedback({ state: "Retrying", notification });
+    try {
+      await loadHome(true);
+      setInboxRefreshRevision(value => value + 1);
+      documentLinkSuggestionProvider?.invalidate();
+      const result = await synchronizeDocumentKnowledgeSurfaces(notification.workspaceId, notification.documentId, "DocumentCreated");
+      setCaptureRefreshFeedback(result?.state === "Completed" ? { state: "Ready" } : { state: "RetryAvailable", notification });
+    } catch { setCaptureRefreshFeedback({ state: "RetryAvailable", notification }); }
+  }, [loadHome, synchronizeDocumentKnowledgeSurfaces]);
+
+  useEffect(() => {
+    if (!bootstrapListen) return undefined;
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
+    void subscribeDesktopCaptureSaved(bootstrapListen, "workspace-1", refreshCapturedDocument, notification => {
+      if (!disposed) setCaptureRefreshFeedback({ state: "RetryAvailable", notification });
+    }).then(release => {
+      if (disposed) release();
+      else {
+        unsubscribe = release;
+        setCaptureRefreshFeedback(current => current.state === "Reconnecting" || current.state === "Unavailable" ? { state: "Ready" } : current);
+      }
+    }).catch(() => { if (!disposed) setCaptureRefreshFeedback({ state: "Unavailable" }); });
+    return () => { disposed = true; unsubscribe?.(); };
+  }, [captureListenerAttempt, refreshCapturedDocument]);
 
   useEffect(() => {
     const listen = getGlobalTauriEventListen();
@@ -2960,19 +3026,33 @@ function DesktopApp(): React.ReactElement {
   useEffect(() => {
     const workspaceId = authoringSnapshot.workspaceId;
     const documentId = authoringSnapshot.documentId;
-    if (surface !== "Authoring" || !desktopClient || !workspaceId || !documentId) return undefined;
+    if (surface !== "Authoring" || !documentBacklinksClient || !workspaceId || !documentId) return undefined;
     let active = true;
     const loading = requestDesktopLinkOverviewLoad(
-      createDesktopLinkOverviewSnapshot(workspaceId, documentId),
+      { ...linkOverviewSnapshotRef.current, workspaceId, documentId },
     );
+    linkOverviewSnapshotRef.current = loading;
     setLinkOverviewSnapshot(loading);
-    void loadDesktopLinkOverview(desktopClient, loading).then((snapshot) => {
+    void loadDesktopLinkOverview(documentBacklinksClient, loading).then((snapshot) => {
       if (active) setLinkOverviewSnapshot(snapshot);
     });
     return () => {
       active = false;
     };
-  }, [surface, authoringSnapshot.workspaceId, authoringSnapshot.documentId]);
+  }, [surface, authoringSnapshot.workspaceId, authoringSnapshot.documentId, authoringSnapshot.expectedVersionId]);
+
+  const loadMoreLinkedDocuments = useCallback(() => {
+    if (!documentBacklinksClient) return;
+    const loading = linkOverviewSnapshot.nextCursor
+      ? requestDesktopLinkOverviewNextPage(linkOverviewSnapshot)
+      : requestDesktopLinkOverviewLoad(linkOverviewSnapshot);
+    if (loading === linkOverviewSnapshot || linkOverviewSnapshotRef.current.generation !== linkOverviewSnapshot.generation) return;
+    linkOverviewSnapshotRef.current = loading;
+    setLinkOverviewSnapshot(loading);
+    void loadDesktopLinkOverview(documentBacklinksClient, loading).then(result => {
+      setLinkOverviewSnapshot(current => current.documentId === result.documentId && current.workspaceId === result.workspaceId && current.generation === result.generation ? result : current);
+    });
+  }, [linkOverviewSnapshot]);
 
   useEffect(() => {
     setDocumentInspectorState(createDocumentInspectorState());
@@ -3015,14 +3095,26 @@ function DesktopApp(): React.ReactElement {
     onDeleteDocumentGroup: deleteDocumentTreeGroup,
     onMoveDocumentToGroup: moveDocumentToTreeGroup,
     sidebarAfterDocumentTree: React.createElement(React.Fragment, null,
-      React.createElement(InboxSurface, { invoke: getGlobalTauriInvoke() }),
+      React.createElement(InboxSurface, { invoke: bootstrapInvoke, refreshRevision: inboxRefreshRevision, onOpenDocument: openDocument }),
+      React.createElement(ReactCaptureRefreshNotice, {
+        state: captureRefreshFeedback.state === "RetryAvailable" ? "Failed" : captureRefreshFeedback.state === "Retrying" || captureRefreshFeedback.state === "Reconnecting" ? "Refreshing" : captureRefreshFeedback.state,
+        onRetry: () => {
+          if (captureRefreshFeedback.state === "RetryAvailable") void refreshCapturedDocument(captureRefreshFeedback.notification);
+          else if (captureRefreshFeedback.state === "Unavailable") {
+            setCaptureRefreshFeedback({ state: "Reconnecting" });
+            setCaptureListenerAttempt(value => value + 1);
+            void loadHome(true);
+            setInboxRefreshRevision(value => value + 1);
+          }
+        },
+      }),
       React.createElement(ReactLocalRestSettingsNavigation, { onOpen: openLocalRestSettings }),
     ),
   };
 
   if (surface === "Home") {
     return createDesktopWorkspaceHomeElement(homeModel, {
-      inbox: React.createElement(InboxSurface, { invoke: getGlobalTauriInvoke() }),
+      inbox: React.createElement(InboxSurface, { invoke: bootstrapInvoke, refreshRevision: inboxRefreshRevision, onOpenDocument: openDocument }),
         ...sidebarDocumentTree,
         onRetry: loadHome,
         onCreateDocument: createNewDocument,
@@ -3408,6 +3500,7 @@ function DesktopApp(): React.ReactElement {
       onAssets: () => requestDesktopRoute({ kind: "Assets", documentId: authoringSnapshot.documentId }, { workspaceId: "workspace-1", documentId: authoringSnapshot.documentId, originRoute: activeRoute.kind }),
       onBackup: () => requestDesktopRoute({ kind: "Backup" }, { workspaceId: "workspace-1", documentId: authoringSnapshot.documentId, originRoute: activeRoute.kind }),
       onOpenLinkedDocument: openDocument,
+      onLoadMoreLinkedDocuments: loadMoreLinkedDocuments,
       onInspectorTab: (tab) => {
         setDocumentInspectorState((current) => transitionDocumentInspector(current, { type: "SelectTab", tab }));
         if (tab === "attachments") void runAssetQuery();

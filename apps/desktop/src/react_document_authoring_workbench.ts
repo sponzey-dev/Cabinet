@@ -178,6 +178,7 @@ export interface DesktopDocumentAuthoringWorkbenchCallbacks extends DocumentAtta
   readonly onBackup?: () => void;
   readonly onCreateDocument?: () => void;
   readonly onOpenLinkedDocument?: (documentId: string) => void;
+  readonly onLoadMoreLinkedDocuments?: () => void;
   readonly onInspectorTab?: (tab: DocumentInspectorTab) => void;
 }
 
@@ -479,6 +480,7 @@ function DesktopDocumentAuthoringWorkbench({
           ),
         ),
         e(ReactDocumentSourceEditorController, {
+          key: snapshot.documentId ?? "unsaved-source-document",
           ref: sourceEditor,
           body,
           onApply: callbacks.onBodyChange,
@@ -984,11 +986,13 @@ function renderConnectedDocuments(
     e("h2", { id: "connected-title" }, "연결된 문서"),
     links?.state === "Loading"
       ? e("p", { className: "empty-label" }, "연결된 문서를 불러오는 중입니다")
-      : links?.state === "Failed"
-        ? e("p", { className: "state-text failed", role: "alert" }, "연결된 문서를 불러오지 못했습니다")
-        : backlinks.length === 0
-          ? e("p", { className: "empty-label" }, "연결된 문서가 없습니다")
-          : e(
+      : null,
+    links?.state === "Failed" ? e("p", { className: "state-text failed", role: "alert" }, "연결된 문서를 불러오지 못했습니다") : null,
+    backlinks.length === 0
+      ? links?.nextCursor
+        ? e("p", { className: "empty-label" }, "다음 연결을 확인할 수 있습니다")
+        : links?.state === "Loading" || links?.state === "Failed" ? null : e("p", { className: "empty-label" }, "연결된 문서가 없습니다")
+      : e(
               "ol",
               { className: "connected-document-list" },
               backlinks.map((backlink) => e(
@@ -1008,6 +1012,9 @@ function renderConnectedDocuments(
                 ),
               )),
             ),
+    links?.nextCursor || (links?.state === "Failed" && links.retryable)
+      ? e("button", { type: "button", "data-action": "load-more-linked-documents", onClick: callbacks.onLoadMoreLinkedDocuments, disabled: !callbacks.onLoadMoreLinkedDocuments || links.state === "Loading" }, links.state === "Failed" ? "다시 시도" : "연결 더 보기")
+      : null,
   );
 }
 

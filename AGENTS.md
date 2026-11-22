@@ -2,6 +2,35 @@
 
 이 문서는 Sponzey Cabinet 개발에 참여하는 코드 생성 에이전트, 개발자, 리뷰어가 반드시 따라야 하는 운영 지침서다. 모든 변경은 Layered Architecture, Clean Architecture, Tidy First, TDD를 기준으로 판단한다.
 
+## 0. 작업 범위와 문서 탐색
+
+- 프로젝트 기획 조사는 [README.md](README.md)에서 시작하고 [.docs/README.md](.docs/README.md)의 문서 지도를 따라라. 제품 목표·REQ 상태·정책·계약·다음 계획·실제 검증 결과의 소유 문서를 구분하라.
+- 현재 다음 목표는 [기존 macOS 앱 실사용 준비](.docs/plans/plan.md)다. DOC-09에 따라 현재 file-backed 버전 저장소를 유지하며 Git migration을 선행 조건으로 추가하지 마라.
+- 현재 실행 기준은 [개발 계획](.tasks/plan.md)이다. 완료된 첨부 A1~A4의 plan/state/task001~077과 증거 117개는 2026-11-03 사용자 선택에 따라 [phase030](.tasks/phase030/README.md)에 보관했다. 과거 기록을 재개·덮어쓰지 말고 새 계획의 실제 실행 결과와 구분하라. 계획 작성만으로 구현·앱 실행·commit을 시작하지 마라.
+- 루트 PROJECT/ROADMAP/SCHEDULE/MVP_RELEASE/TECHNICAL_DECISIONS는 이관 링크다. `.docs/archive/`와 `.tasks/phaseNNN/`의 당시 활성·미완료 표현을 현재 지시로 해석하지 마라.
+- 상세 제품 규칙은 `.docs`의 소유 문서로 연결하고, 이 문서의 기존 강제 규칙을 약화하지 마라. 범위/정책을 바꾸려면 사용자 결정과 기준 문서·규칙의 일치를 먼저 확보하라.
+- 기존 Layered/Clean/Tidy First/TDD의 책임·의존 방향·검증 절차를 적용하라. 이번 문서 정리만으로 SOLID 전체 체크리스트나 별도 SDD 절차를 새 의무로 추가하지 마라.
+- 더 가까운 하위 AGENTS가 있으면 그 디렉터리 범위에 적용하되 사용자 지시와 기존 강제 경계를 존중하라. 이 파일은 일반 Markdown 작업 지침이며 별도 설정 스키마를 요구하지 않는다.
+
+### 확인된 개발·검증 진입점
+
+- UI 생성: `node scripts/build_desktop_assets.mjs`.
+- desktop TS: `node --experimental-strip-types --test --test-concurrency=1 apps/desktop/tests/*.ts`. 브라우저 필수 회귀는 Chrome/Chromium이 없으면 성공으로 건너뛰지 마라.
+- Rust: `cargo test --workspace --locked --offline`. ignored는 dev/helper/release-only/deferred를 구분하고 필요한 별도 실행을 대조하라. MCP/유예 플랫폼을 현재 gate로 활성화하지 마라.
+- 기능별 release 측정은 [.docs/architecture/quality-targets.md](.docs/architecture/quality-targets.md)와 연결된 task057~067의 실제 명령·fixture·표본을 사용하라.
+- 개발 앱 실행은 `scripts/run_desktop_app.sh`, unsigned build는 `node scripts/build_unsigned_macos_release.mjs --receipt-file <새 receipt>`다. 실행 요청이 있을 때만 사용하라.
+- 기존 artifact probe는 `node scripts/probe_unsigned_macos_package.mjs --receipt <절대 JSON> --app <절대 app> --dmg <절대 dmg>`다. fresh-build REST wrapper와 구분하라.
+- Cargo build/성능 측정과 GUI smoke를 중첩하지 마라. 과거 hang을 무조건 timeout 증가로 통과시키지 말고 실제 process/terminal·typed 오류·durable 결과를 확인하라.
+- 변경별 필수 검증을 통과하고 local link·기준 ID·`git diff --check`를 확인하라. 문서만 바꿀 때는 build/GUI를 불필요하게 실행하지 말고 제품 PASS를 새로 주장하지 마라.
+
+### 리소스와 실행 산출물
+
+- [.docs/architecture/system.md](.docs/architecture/system.md)의 리소스 표와 교체 절차를 적용하라. 기존 target/debug·target/release·arm64 release·desktop dist를 용도별로 재사용하라.
+- 같은 target/profile 실행 파일은 고정 경로의 검증된 최신 버전만 유지하라. 새 app/DMG의 build·내부 app identity·readback 검증 전 마지막 정상본을 지우지 마라. 검증된 교체 후 이전 실행 파일·중복 배포물·staging을 정리하고 확인하라.
+- 불가피한 이전 실행 파일 보존은 정확한 대상·사유·사용자 확인·해소 조건·정리 시점을 기록하라. 서로 다른 개발 config cache와 영속 receipt를 불필요한 실행 파일 복제로 취급하지 마라.
+- 격리 fixture·child process·mount의 소유권을 확인하고 정확한 소유 대상만 정리하라. 실제 개인 데이터·다른 프로젝트·host-wide Docker/cache·OS 보안 설정을 변경하지 마라.
+- 계획 수립에서는 위 절차를 정의하며 실제 리소스 생성·교체·삭제는 해당 실행 요청 범위에서만 수행하라.
+
 ## 1. Project Development Principles
 
 - Layered Architecture를 기본 구조로 사용하라.
@@ -447,7 +476,7 @@ from Publishing on PublishFailed -> PublishFailed
 - 인프라 테스트는 경계 구현을 검증하고 도메인 규칙을 중복 검증하지 마라.
 - E2E 테스트는 핵심 사용자 흐름과 배포 조합을 검증하되, 단위 테스트를 대체하지 마라.
 - 플랫폼별 테스트는 공통 유스케이스를 중복 검증하지 말고 platform adapter, UI flow, storage/auth/notification/network integration을 검증하라.
-- 현재 활성 플랫폼의 핵심 smoke test는 해당 phase와 `PROJECT.md`가 정의한 개인용 로컬 workflow를 검증하라.
+- 현재 활성 플랫폼의 핵심 smoke test는 해당 phase와 `.docs/product/overview.md`, `.docs/plans/macos-personal-readiness.md`가 정의한 개인용 로컬 workflow를 검증하라.
 - 유예 플랫폼의 smoke test를 현재 release gate의 필수 조건으로 만들지 말고 capability matrix에 `deferred_future`로 기록하라.
 - Web/iOS/Android 또는 서버형 로그인, 댓글, 협업, AI 질의 smoke는 해당 제품 범위를 사용자가 명시적으로 활성화한 뒤에만 필수화하라.
 - 문서 현재 조회, 문서 이력 조회, 검색, 링크/백링크 조회, 첨부 metadata 조회는 성능 테스트 대상에 포함하라.

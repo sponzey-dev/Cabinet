@@ -29,6 +29,28 @@ import {
   requestDesktopGraphLoad,
   selectDesktopGraphNode,
 } from "../src/desktop_graph_controller.ts";
+
+test("authoring shell renders a saved unresolved Korean wikilink whose native label equals its target identity", () => {
+  const loading = requestDesktopGraphLoad(createDesktopGraphSnapshot("workspace-1"), { scope: "local", centerDocumentId: "white-screen-document" });
+  const graph = applyDesktopGraphResult(loading, loading.generation, {
+    centerDocumentId: "white-screen-document", status: "clean",
+    nodes: [
+      { id: "white-screen-document", kind: "document", label: "추천 입력 검증", availability: "available", canNavigate: true },
+      { id: "인수", kind: "unresolved_link", label: "인수", availability: "missing", canNavigate: false },
+    ],
+    edges: [{ id: "saved-link", sourceId: "white-screen-document", targetId: "인수", kind: "document_link" }],
+  });
+  let markup = "";
+  assert.doesNotThrow(() => {
+    markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement({
+      ...snapshot(), documentId: "white-screen-document", title: "추천 입력 검증",
+      body: "추천 입력 검증\n\n[[인수]]",
+    }, callbacks(), { graph }));
+  });
+  assert.match(markup, /data-action="save-document"/u);
+  assert.match(markup, /미해결 링크: 인수/u);
+  assert.match(markup, /authoring-shell/u);
+});
 import {
   createDocumentDeletePresentationState,
   transitionDocumentDeletePresentation,
@@ -1126,6 +1148,14 @@ test("React authoring workbench renders real backlink identities and bounded lin
   assert.match(markup, /data-link-overview-state="Ready"/);
   assert.match(markup, /data-linked-document-id="doc-linked"/);
   assert.match(markup, /Linked architecture/);
+  assert.doesNotMatch(markup, /연결된 문서가 없습니다/);
+});
+
+test("React backlinks expose explicit pagination instead of a false empty result", () => {
+  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(snapshot(), { ...callbacks(), onLoadMoreLinkedDocuments() {} }, {
+    links: { state: "Ready", workspaceId: "workspace-1", documentId: "doc-1", generation: 1, panel: { backlinks: [] }, nextCursor: "50" },
+  }));
+  assert.match(markup, /data-action="load-more-linked-documents"/);
   assert.doesNotMatch(markup, /연결된 문서가 없습니다/);
 });
 

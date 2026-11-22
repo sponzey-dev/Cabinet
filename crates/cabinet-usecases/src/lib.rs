@@ -59,6 +59,7 @@ pub mod group;
 pub mod guarded_authoring;
 pub mod import;
 pub mod list_inbox;
+pub mod current_inbox;
 pub mod list_recent_knowledge_changes;
 pub mod list_related_knowledge;
 pub mod local_bearer_credential;

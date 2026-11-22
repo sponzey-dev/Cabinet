@@ -1,11 +1,16 @@
+mod local_graph;
+
 use std::collections::HashSet;
 
-use cabinet_domain::document::DocumentId;
+use cabinet_domain::document::{DocumentId, DocumentMetadata, DocumentTitle};
 use cabinet_domain::graph::{GraphEdge as DomainGraphEdge, KnowledgeGraph};
 use cabinet_domain::link::{Backlink, DocumentLink, LinkTarget};
 use cabinet_domain::permission::{AccessResource, Permission, PermissionDecisionResult};
 use cabinet_domain::user::UserId;
 use cabinet_domain::workspace::WorkspaceId;
+use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
+use cabinet_ports::document_existence::DocumentExistenceReader;
+use cabinet_ports::document_repository::DocumentRepository;
 use cabinet_ports::graph_projection::{
     GraphProjectionError, GraphProjectionRecord, GraphProjectionStore,
 };
@@ -57,6 +62,7 @@ impl GetLinkOverviewOutput {
 pub enum GetLinkOverviewError {
     InvalidInput,
     ProjectionUnavailable,
+    DocumentNotFound,
 }
 
 impl GetLinkOverviewError {
@@ -64,6 +70,7 @@ impl GetLinkOverviewError {
         match self {
             Self::InvalidInput => "link_overview.invalid_input",
             Self::ProjectionUnavailable => "link_overview.projection_unavailable",
+            Self::DocumentNotFound => "link_overview.document_not_found",
         }
     }
 }
@@ -71,9 +78,100 @@ impl GetLinkOverviewError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GetLinkOverviewUsecase;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GetCurrentLinkOverviewOutput {
+    sources: Vec<DocumentMetadata>,
+    next_cursor: Option<String>,
+}
+impl GetCurrentLinkOverviewOutput {
+    pub fn sources(&self) -> &[DocumentMetadata] {
+        &self.sources
+    }
+    pub fn next_cursor(&self) -> Option<&str> {
+        self.next_cursor.as_deref()
+    }
+}
+
 impl GetLinkOverviewUsecase {
     pub const fn new() -> Self {
         Self
+    }
+
+    pub fn execute_current(
+        &self,
+        input: GetLinkOverviewInput,
+        reader: &impl BacklinkPageReader,
+        documents: &impl DocumentRepository,
+        projections: &impl GraphProjectionStore,
+        versions: &impl CurrentDocumentVersionPointerPort,
+    ) -> Result<GetCurrentLinkOverviewOutput, GetLinkOverviewError> {
+        let workspace = WorkspaceId::new(&input.workspace_id)
+            .map_err(|_| GetLinkOverviewError::InvalidInput)?;
+        let target = DocumentId::new(&input.target_document_id)
+            .map_err(|_| GetLinkOverviewError::InvalidInput)?;
+        // Validate the page before reading any external port.
+        let offset = input
+            .cursor
+            .as_deref()
+            .map(str::parse::<usize>)
+            .transpose()
+            .map_err(|_| GetLinkOverviewError::InvalidInput)?
+            .unwrap_or(0);
+        BacklinkPageRequest::new(offset, input.limit)
+            .map_err(|_| GetLinkOverviewError::InvalidInput)?;
+        documents
+            .get_current_by_id(&workspace, &target)
+            .map_err(|_| GetLinkOverviewError::ProjectionUnavailable)?
+            .ok_or(GetLinkOverviewError::DocumentNotFound)?;
+        let page = self.execute(input, reader)?;
+        let mut seen = HashSet::new();
+        let mut sources = Vec::new();
+        for backlink in page.backlinks() {
+            if backlink.target_document_id() != &target {
+                return Err(GetLinkOverviewError::ProjectionUnavailable);
+            }
+            if !seen.insert(backlink.source_document_id().as_str().to_string()) {
+                continue;
+            }
+            if let Some(current) = documents
+                .get_current_by_id(&workspace, backlink.source_document_id())
+                .map_err(|_| GetLinkOverviewError::ProjectionUnavailable)?
+            {
+                let version = versions
+                    .load_current_version(&workspace, backlink.source_document_id())
+                    .map_err(|_| GetLinkOverviewError::ProjectionUnavailable)?
+                    .ok_or(GetLinkOverviewError::ProjectionUnavailable)?;
+                let projection = projections
+                    .get_projection(&workspace, backlink.source_document_id())
+                    .map_err(|_| GetLinkOverviewError::ProjectionUnavailable)?
+                    .ok_or(GetLinkOverviewError::ProjectionUnavailable)?;
+                if projection.graph().center_document_id() != backlink.source_document_id()
+                    || projection.freshness_revision() != version.as_str()
+                    || projection.graph().status() != cabinet_domain::graph::GraphProjectionStatus::Clean
+                {
+                    return Err(GetLinkOverviewError::ProjectionUnavailable);
+                }
+                if !projection.graph().edges().iter().any(|edge| {
+                    edge.kind() == cabinet_domain::graph::GraphEdgeKind::DocumentLink
+                        && edge.source_id() == backlink.source_document_id().as_str()
+                        && edge.target_id() == target.as_str()
+                }) {
+                    continue;
+                }
+                sources.push(
+                    DocumentMetadata::new(
+                        current.document_id().clone(),
+                        DocumentTitle::from_markdown_body(current.body()),
+                        current.path().clone(),
+                    )
+                    .map_err(|_| GetLinkOverviewError::ProjectionUnavailable)?,
+                );
+            }
+        }
+        Ok(GetCurrentLinkOverviewOutput {
+            sources,
+            next_cursor: page.next_cursor().map(str::to_string),
+        })
     }
 
     pub fn execute(
@@ -213,103 +311,25 @@ impl GetLocalKnowledgeGraphUsecase {
         Self
     }
 
+    /// Traverses source-owned current relations without rewriting any projection.
+    pub fn execute_with_current_incoming(
+        &self,
+        input: GetLocalKnowledgeGraphInput,
+        projection_store: &impl GraphProjectionStore,
+        backlinks: &impl BacklinkPageReader,
+        documents: &impl DocumentExistenceReader,
+        versions: &impl CurrentDocumentVersionPointerPort,
+    ) -> Result<GetLocalKnowledgeGraphOutput, GetLocalKnowledgeGraphError> {
+        local_graph::query_current(&input, projection_store, backlinks, documents, versions)
+    }
+
     pub fn execute(
         &self,
         input: GetLocalKnowledgeGraphInput,
         projection_store: &impl GraphProjectionStore,
     ) -> Result<GetLocalKnowledgeGraphOutput, GetLocalKnowledgeGraphError> {
-        let workspace_id = WorkspaceId::new(&input.workspace_id)
-            .map_err(|_| GetLocalKnowledgeGraphError::InvalidInput)?;
-        let center_document_id = DocumentId::new(&input.center_document_id)
-            .map_err(|_| GetLocalKnowledgeGraphError::InvalidInput)?;
-        if !matches!(input.depth, 1 | 2) || input.node_limit == 0 || input.edge_limit == 0 {
-            return Err(GetLocalKnowledgeGraphError::InvalidInput);
-        }
-
-        let record = projection_store
-            .get_projection(&workspace_id, &center_document_id)
-            .map_err(GetLocalKnowledgeGraphError::from_projection_error)?
-            .ok_or(GetLocalKnowledgeGraphError::ProjectionNotFound)?;
-
-        bounded_local_graph(record, &input)
+        local_graph::query_projections(&input, projection_store)
     }
-}
-
-fn bounded_local_graph(
-    record: GraphProjectionRecord,
-    input: &GetLocalKnowledgeGraphInput,
-) -> Result<GetLocalKnowledgeGraphOutput, GetLocalKnowledgeGraphError> {
-    let freshness_revision = record.freshness_revision().to_string();
-    let source = record.graph();
-    let candidate_count = source.nodes().len();
-    let center_id = source.center_document_id().as_str();
-    let allowed_node_ids = source
-        .nodes()
-        .iter()
-        .filter(|node| match node.kind() {
-            cabinet_domain::graph::GraphNodeKind::UnresolvedLink => input.include_unresolved,
-            cabinet_domain::graph::GraphNodeKind::Attachment => input.include_assets,
-            _ => true,
-        })
-        .map(|node| node.id().to_string())
-        .collect::<HashSet<_>>();
-
-    let mut edges = source
-        .edges()
-        .iter()
-        .filter(|edge| {
-            allowed_node_ids.contains(edge.source_id())
-                && allowed_node_ids.contains(edge.target_id())
-                && match input.direction {
-                    LocalGraphDirection::Incoming => edge.target_id() == center_id,
-                    LocalGraphDirection::Outgoing => edge.source_id() == center_id,
-                    LocalGraphDirection::Both => true,
-                }
-        })
-        .take(input.edge_limit)
-        .cloned()
-        .collect::<Vec<_>>();
-
-    let mut referenced_ids = HashSet::from([center_id.to_string()]);
-    for edge in &edges {
-        referenced_ids.insert(edge.source_id().to_string());
-        referenced_ids.insert(edge.target_id().to_string());
-    }
-
-    let mut retained_ids = HashSet::from([center_id.to_string()]);
-    for node in source.nodes() {
-        if retained_ids.len() >= input.node_limit {
-            break;
-        }
-        if referenced_ids.contains(node.id()) {
-            retained_ids.insert(node.id().to_string());
-        }
-    }
-    edges.retain(|edge| {
-        retained_ids.contains(edge.source_id()) && retained_ids.contains(edge.target_id())
-    });
-    let nodes = source
-        .nodes()
-        .iter()
-        .filter(|node| retained_ids.contains(node.id()))
-        .cloned()
-        .collect::<Vec<_>>();
-
-    let graph = KnowledgeGraph::new_with_center(
-        source.center_document_id().clone(),
-        nodes,
-        edges,
-        source.status(),
-    )
-    .map_err(|_| GetLocalKnowledgeGraphError::CorruptedProjection)?;
-    let filtered_count = candidate_count.saturating_sub(graph.nodes().len());
-
-    Ok(GetLocalKnowledgeGraphOutput {
-        graph,
-        candidate_count,
-        filtered_count,
-        freshness_revision,
-    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

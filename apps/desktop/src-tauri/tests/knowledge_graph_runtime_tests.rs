@@ -4,6 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cabinet_adapters::durable_asset_metadata_catalog::DurableAssetMetadataCatalog;
 use cabinet_adapters::durable_local_graph_projection::DurableLocalGraphProjectionStore;
+use cabinet_adapters::local_create_document_revision_runtime::LOCAL_DOCUMENT_POINTER_ROOT;
+use cabinet_adapters::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
 use cabinet_adapters::local_document_repository::LocalDocumentRepository;
 use cabinet_desktop_shell::{
     DesktopKnowledgeGraphRuntime, DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto,
@@ -18,9 +20,10 @@ use cabinet_domain::document::{
 use cabinet_domain::graph::{
     GraphEdge, GraphEdgeKind, GraphNode, GraphProjectionStatus, KnowledgeGraph,
 };
-use cabinet_domain::version::CurrentDocumentSnapshot;
+use cabinet_domain::version::{CurrentDocumentSnapshot, VersionId};
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
+use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
 use cabinet_ports::document_repository::{CurrentDocumentRecord, DocumentRepository};
 use cabinet_ports::graph_projection::{GraphProjectionRecord, GraphProjectionStore};
 
@@ -87,20 +90,33 @@ fn native_graph_runtime_returns_stable_missing_and_invalid_failures() {
 }
 
 #[test]
-fn native_graph_runtime_uses_safe_non_navigable_labels_for_missing_documents() {
+fn native_graph_runtime_rejects_a_missing_center_despite_retained_projection_and_pointer() {
     let temp = TempRoot::new("missing-document-label");
     seed_projection(&temp.path);
     let response = DesktopKnowledgeGraphRuntime::new(temp.path.clone())
         .execute(request("outgoing", false, 10, 10));
 
-    assert!(response.ok);
-    let data = response.data.expect("data");
-    assert!(data.nodes.iter().all(|node| {
-        node.label == "찾을 수 없는 문서"
-            && node.availability == "missing"
-            && !node.can_navigate
-            && node.label != node.id
-    }));
+    assert!(!response.ok);
+    assert_eq!(response.error_code.as_deref(), Some("GRAPH_PROJECTION_NOT_FOUND"));
+    assert!(response.data.is_none());
+}
+
+#[test]
+fn native_graph_runtime_excludes_a_deleted_endpoint_and_its_edges() {
+    let temp = TempRoot::new("deleted-endpoint");
+    seed(&temp.path);
+    let workspace = WorkspaceId::new("workspace-1").unwrap();
+    let neighbor = DocumentId::new("neighbor-doc").unwrap();
+    LocalCurrentDocumentVersionPointer::new(temp.path.join(LOCAL_DOCUMENT_POINTER_ROOT))
+        .compare_and_set_current_version(&workspace, &neighbor, None, VersionId::new("neighbor-v1").unwrap()).unwrap();
+    LocalDocumentRepository::new(temp.path.join("authoring-current"))
+        .delete_current(&workspace, &neighbor).unwrap();
+    let response = DesktopKnowledgeGraphRuntime::new(temp.path.clone()).execute(request("outgoing", false, 10, 10));
+    assert!(response.ok, "response={response:?}");
+    let data = response.data.unwrap();
+    assert_eq!(data.nodes.len(), 1);
+    assert_eq!(data.nodes[0].id, "center-doc");
+    assert!(data.edges.is_empty());
 }
 
 #[test]
@@ -235,6 +251,8 @@ fn seed(root: &PathBuf) {
 
 fn seed_projection(root: &PathBuf) {
     let workspace = WorkspaceId::new("workspace-1").expect("workspace");
+    LocalCurrentDocumentVersionPointer::new(root.join(LOCAL_DOCUMENT_POINTER_ROOT))
+        .compare_and_set_current_version(&workspace, &DocumentId::new("center-doc").unwrap(), None, VersionId::new("version-9").unwrap()).unwrap();
     let mut store = DurableLocalGraphProjectionStore::new(root.clone());
     store
         .replace_projection(
@@ -307,6 +325,8 @@ fn seed_asset_metadata(root: &PathBuf, workspace: &WorkspaceId, id: &str, file_n
 
 fn seed_safe_label_projection(root: &PathBuf, workspace: &WorkspaceId, asset_id: &str) {
     let center_id = DocumentId::new("center-doc").unwrap();
+    LocalCurrentDocumentVersionPointer::new(root.join(LOCAL_DOCUMENT_POINTER_ROOT))
+        .compare_and_set_current_version(workspace, &center_id, None, VersionId::new("version-safe-labels").unwrap()).unwrap();
     let center = GraphNode::new_document(center_id.clone());
     let attachment = GraphNode::new_attachment(asset_id).unwrap();
     let unresolved = GraphNode::new_unresolved("Missing Note").unwrap();

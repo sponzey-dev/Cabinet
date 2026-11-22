@@ -36,10 +36,12 @@ test("CodeMirror source modal is explicit, accessible, and does not serialize ra
   assert.doesNotMatch(markup, /globalThis\.privateValue|<script>|# Source/);
 });
 
-test("CodeMirror source modal keeps edits draft-only until apply and discards them on cancel", async () => {
+test("CodeMirror source modal keeps edits draft-only until apply and discards them on cancel", { timeout: 2_000 }, async () => {
   const { root, restore } = createMilkdownTestDomRoot();
   const reactRoot = createRoot(root);
   const applied: string[] = [];
+  let completeApply!: () => void;
+  const appliedOnce = new Promise<void>(resolve => { completeApply = resolve; });
   const source = "# Canonical\n\n```rust\nfn main() {}\n```\n\n<script>safe-in-source</script>";
 
   try {
@@ -48,6 +50,7 @@ test("CodeMirror source modal keeps edits draft-only until apply and discards th
         body: source,
         onApply(body) {
           applied.push(body);
+          completeApply();
         },
       }));
     });
@@ -108,6 +111,9 @@ test("CodeMirror source modal keeps edits draft-only until apply and discards th
     const apply = root.querySelector<HTMLButtonElement>('[data-action="apply-markdown-source"]');
     assert.ok(apply);
     flushSync(() => apply.click());
+    assert.equal(apply.disabled, true);
+    await appliedOnce;
+    await waitForReactLifecycle();
     assert.deepEqual(applied, [`${source}${appliedEdit}`]);
   } finally {
     flushSync(() => reactRoot.unmount());

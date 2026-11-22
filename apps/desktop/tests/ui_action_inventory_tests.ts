@@ -88,7 +88,7 @@ test("reverse coverage reports a connected contract absent from current source",
 test("every current React literal data action belongs to the unified current-source catalog", async () => {
   const sourceDirectory = new URL("../src/", import.meta.url);
   const sourceNames = (await readdir(sourceDirectory))
-    .filter((name) => (name.startsWith("react_") || name === "codemirror_document_editor.ts")
+    .filter((name) => (name.startsWith("react_") || name === "codemirror_document_editor.ts" || name === "inbox_surface.ts" || name === "quick_capture_surface.ts")
       && name.endsWith(".ts"))
     .sort();
   const inventory = (await Promise.all(sourceNames.map(async (name) =>

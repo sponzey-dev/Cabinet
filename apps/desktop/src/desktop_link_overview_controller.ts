@@ -1,12 +1,11 @@
 import {
   LocalDesktopCommandClientError,
   createLinkOverviewQuery,
-  type LocalDesktopCommandClient,
 } from "@sponzey-cabinet/client-core";
 import {
-  createLinkPanelViewModel,
   type LinkPanelViewModel,
 } from "@sponzey-cabinet/ui";
+import type { DesktopDocumentBacklinksClient } from "./tauri_document_backlinks_transport.ts";
 
 export type DesktopLinkOverviewState = "Idle" | "Loading" | "Ready" | "Empty" | "Failed";
 
@@ -15,7 +14,8 @@ export interface DesktopLinkOverviewSnapshot {
   readonly workspaceId: string;
   readonly documentId: string;
   readonly generation: number;
-  readonly panel?: LinkPanelViewModel;
+  readonly panel?: Pick<LinkPanelViewModel, "backlinks">;
+  readonly nextCursor?: string;
   readonly errorCode?: string;
   readonly retryable?: boolean;
 }
@@ -37,26 +37,29 @@ export function requestDesktopLinkOverviewLoad(
     panel: undefined,
     errorCode: undefined,
     retryable: undefined,
+    nextCursor: undefined,
   });
 }
 
 export async function loadDesktopLinkOverview(
-  client: Pick<LocalDesktopCommandClient, "getLinkOverview">,
+  client: DesktopDocumentBacklinksClient,
   loading: DesktopLinkOverviewSnapshot,
 ): Promise<DesktopLinkOverviewSnapshot> {
   if (loading.state !== "Loading") return loading;
   try {
     const overview = await client.getLinkOverview(
-      createLinkOverviewQuery(loading.workspaceId, loading.documentId),
+      { ...createLinkOverviewQuery(loading.workspaceId, loading.documentId), ...(loading.panel ? { cursor: loading.nextCursor } : {}) },
     );
-    const panel = createLinkPanelViewModel(overview);
-    const itemCount = panel.backlinks.length
-      + panel.unresolvedLinks.length
-      + panel.orphanDocuments.length;
+    if (overview.nextCursor && overview.nextCursor === loading.nextCursor) throw new LocalDesktopCommandClientError("COMMAND_BRIDGE_FAILED", false);
+    const merged = new Map((loading.panel?.backlinks ?? []).map(item => [item.sourceDocumentId, item]));
+    for (const item of overview.backlinks) merged.set(item.sourceDocumentId, item);
+    const panel = { backlinks: [...merged.values()] };
+    const itemCount = panel.backlinks.length;
     return Object.freeze({
       ...loading,
-      state: itemCount === 0 ? "Empty" : "Ready",
+      state: itemCount === 0 && !overview.nextCursor ? "Empty" : "Ready",
       panel,
+      nextCursor: overview.nextCursor,
       errorCode: undefined,
       retryable: undefined,
     });
@@ -67,9 +70,14 @@ export async function loadDesktopLinkOverview(
     return Object.freeze({
       ...loading,
       state: "Failed",
-      panel: undefined,
+      panel: loading.panel,
       errorCode: mapped.code,
       retryable: mapped.retryable,
     });
   }
+}
+
+export function requestDesktopLinkOverviewNextPage(snapshot: DesktopLinkOverviewSnapshot): DesktopLinkOverviewSnapshot {
+  if (!snapshot.nextCursor || snapshot.state === "Loading") return snapshot;
+  return Object.freeze({ ...snapshot, state: "Loading", generation: snapshot.generation + 1, errorCode: undefined, retryable: undefined });
 }

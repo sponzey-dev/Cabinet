@@ -37,10 +37,14 @@ export function presentGraphNodes(
 ): readonly GraphDisplayNode[] {
   return Object.freeze(nodes.map((node) => {
     const available = node.availability === "available";
+    const title = node.label?.trim() || missingLabels[node.kind];
+    const label = node.kind === "unresolved_link" && title === node.id.trim()
+      ? `미해결 링크: ${title}`
+      : title;
     return Object.freeze({
       identity: node.id,
       kind: node.kind,
-      label: node.label?.trim() || missingLabels[node.kind],
+      label,
       breadcrumbLabel: node.breadcrumbLabel?.trim() || "",
       kindLabel: kindLabels[node.kind],
       state: available ? "resolved" : "missing",

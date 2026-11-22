@@ -2,6 +2,10 @@ use cabinet_adapters::local_asset_external_opener::{
     ExternalPathLauncher, LocalAssetExternalOpener,
 };
 use cabinet_adapters::local_document_store_migration::LocalDocumentStoreMigration;
+use cabinet_desktop_shell::document_backlinks_runtime::{
+    DesktopDocumentBacklinksRequest, DesktopDocumentBacklinksResponse,
+    DesktopDocumentBacklinksRuntime,
+};
 use cabinet_desktop_shell::asset_original_deletion_runtime::DesktopAssetOriginalDeletionRuntime;
 use cabinet_desktop_shell::asset_original_deletion_presentation::{
     DesktopOriginalDeletionPreviewRequest, DesktopOriginalDeletionPreviewResponse,
@@ -44,7 +48,7 @@ use cabinet_desktop_shell::{
     DesktopGraphPreferenceLoadResponse, DesktopGraphPreferenceRuntime,
     DesktopGraphPreferenceSaveRequestDto, DesktopGraphPreferenceSaveResponse,
     DesktopInboxCompletionRequestDto, DesktopInboxCompletionResponse, DesktopInboxQueryRequestDto,
-    DesktopInboxQueryResponse, DesktopInboxRuntime, DesktopInlineImageAssetImportRequestDto,
+    DesktopInboxQueryResponse, DesktopInboxRuntime, DesktopInboxOpenResponse, DesktopInlineImageAssetImportRequestDto,
     DesktopKnowledgeGraphCommandResponse, DesktopKnowledgeGraphRuntime,
     DesktopLocalCommandRequestDto, DesktopLocalCommandRuntimeResponse,
     DesktopProjectionFreshnessResponse, DesktopProjectionIdentityRequestDto,
@@ -110,10 +114,14 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 mod bounded_child_process;
 mod packaged_asset_deletion_fault;
 mod packaged_data_preservation_smoke;
+mod local_acceptance_profile;
+use local_acceptance_profile::{ACCEPTANCE_FLAG, DesktopDataRoot, OwnedAcceptanceProfile};
+
+struct NativeLocalAcceptanceSession;
 
 const ASSET_DRAG_STATE_EVENT: &str = "cabinet-asset-drag-state";
 const ASSET_DROP_SELECTION_EVENT: &str = "cabinet-asset-drop-selection";
-const QUICK_CAPTURE_WINDOW_LABEL: &str = "quick-capture";
+const QUICK_CAPTURE_WINDOW_LABEL: &str = quick_capture_host::QUICK_CAPTURE_WINDOW_LABEL;
 
 #[derive(Debug, Clone, Copy)]
 struct NativeQuickCaptureCapability {
@@ -146,6 +154,7 @@ fn request_quick_capture_window(app: &tauri::AppHandle) {
         WebviewUrl::App("index.html?quick-capture=1".into()),
     )
     .title("빠른 입력")
+    .incognito(app.try_state::<NativeLocalAcceptanceSession>().is_some())
     .inner_size(520.0, 520.0)
     .resizable(false)
     .visible(false)
@@ -397,6 +406,19 @@ fn native_process_resident_bytes() -> Result<u64, ()> {
 
 fn main() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+
+    if args.first().is_some_and(|arg| arg == ACCEPTANCE_FLAG) {
+        let temporary_root = std::env::temp_dir();
+        let profile = match OwnedAcceptanceProfile::from_args(&args, &temporary_root) {
+            Ok(profile) => profile,
+            Err(error) => {
+                eprintln!("local_acceptance=failed error_code={}", error.code());
+                std::process::exit(1);
+            }
+        };
+        run_tauri_app_with_data_root(DesktopDataRoot::LocalAcceptance(profile), None, None);
+        return;
+    }
 
     if args.first().is_some_and(|arg| arg == "--shell-smoke") {
         run_shell_smoke(args.get(1).cloned());
@@ -886,6 +908,14 @@ fn search_desktop_documents(
 }
 
 #[tauri::command]
+fn get_desktop_document_backlinks(
+    request: DesktopDocumentBacklinksRequest,
+    runtime: tauri::State<'_, DesktopDocumentBacklinksRuntime>,
+) -> DesktopDocumentBacklinksResponse {
+    runtime.execute(request)
+}
+
+#[tauri::command]
 fn search_desktop_v2_knowledge(
     request: DesktopV2KnowledgeSearchRequestDto,
     runtime: tauri::State<'_, DesktopV2KnowledgeSearchRuntime>,
@@ -927,10 +957,26 @@ fn execute_desktop_document_authoring(
 
 #[tauri::command]
 fn execute_desktop_quick_capture(
+    app: tauri::AppHandle,
     request: DesktopQuickCaptureRequestDto,
     runtime: tauri::State<'_, DesktopQuickCaptureRuntime>,
 ) -> DesktopQuickCaptureResponse {
-    runtime.execute(request)
+    runtime.execute_with_publication(request, |workspace, document| {
+        let app = app.clone();
+        let workspace_id = workspace.as_str().to_string();
+        let document_id = document.as_str().to_string();
+        tauri::async_runtime::spawn_blocking(move || {
+            let projection = app.state::<DesktopProjectionRuntime>();
+            let _ = projection.run_once();
+            let freshness = projection.get_freshness(&workspace_id, &document_id);
+            let projection_ready = freshness.ok && freshness.state.as_deref() == Some("ready");
+            let _ = app.emit_to("main", "cabinet-quick-capture-saved", serde_json::json!({
+                "workspaceId": workspace_id,
+                "documentId": document_id,
+                "projectionReady": projection_ready,
+            }));
+        });
+    })
 }
 
 #[tauri::command]
@@ -953,6 +999,31 @@ fn discard_desktop_quick_capture_draft(
     runtime: tauri::State<'_, DesktopQuickCaptureRuntime>,
 ) -> DesktopQuickCaptureResponse {
     runtime.discard_draft()
+}
+
+#[tauri::command]
+fn dismiss_desktop_quick_capture_window(
+    window: tauri::WebviewWindow,
+) -> DesktopQuickCaptureResponse {
+    struct CaptureWindow(tauri::WebviewWindow);
+    impl quick_capture_host::QuickCaptureDismissWindow for CaptureWindow {
+        fn label(&self) -> &str { self.0.label() }
+        fn hide(&self) -> Result<(), quick_capture_host::QuickCaptureDismissError> {
+            self.0.hide().map_err(|_| quick_capture_host::QuickCaptureDismissError::HideFailed)
+        }
+        fn is_visible(&self) -> Result<bool, quick_capture_host::QuickCaptureDismissError> {
+            self.0.is_visible().map_err(|_| quick_capture_host::QuickCaptureDismissError::HideFailed)
+        }
+    }
+    match quick_capture_host::dismiss_quick_capture_window(&CaptureWindow(window)) {
+        Ok(()) => DesktopQuickCaptureResponse { ok: true, error_code: None, retryable: false },
+        Err(quick_capture_host::QuickCaptureDismissError::UnexpectedWindow) => DesktopQuickCaptureResponse {
+            ok: false, error_code: Some("QUICK_CAPTURE_WINDOW_INVALID".into()), retryable: false,
+        },
+        Err(quick_capture_host::QuickCaptureDismissError::HideFailed) => DesktopQuickCaptureResponse {
+            ok: false, error_code: Some("QUICK_CAPTURE_WINDOW_DISMISS_FAILED".into()), retryable: true,
+        },
+    }
 }
 
 #[tauri::command]
@@ -985,6 +1056,14 @@ fn get_desktop_inbox(
     runtime: tauri::State<'_, DesktopInboxRuntime>,
 ) -> DesktopInboxQueryResponse {
     runtime.execute(request)
+}
+
+#[tauri::command]
+fn resolve_desktop_inbox_document(
+    request: DesktopInboxCompletionRequestDto,
+    runtime: tauri::State<'_, DesktopInboxRuntime>,
+) -> DesktopInboxOpenResponse {
+    runtime.open(request)
 }
 
 #[tauri::command]
@@ -2169,16 +2248,40 @@ fn complete_packaged_ui_smoke_restart(
     std::process::exit(exit_code);
 }
 
+fn apply_local_acceptance_window_policy(config: &mut tauri::utils::config::Config, acceptance: bool) {
+    if acceptance {
+        for window in &mut config.app.windows {
+            window.incognito = true;
+        }
+    }
+}
+
 fn run_tauri_app(
     packaged_ui_smoke_root: Option<PathBuf>,
     packaged_ui_smoke_stage: Option<PackagedUiSmokeStage>,
     packaged_topology_scale_identity: Option<PackagedTopologyScaleIdentity>,
 ) {
+    let data_root = packaged_ui_smoke_root.map_or(DesktopDataRoot::Default, DesktopDataRoot::PackagedSmoke);
+    run_tauri_app_with_data_root(data_root, packaged_ui_smoke_stage, packaged_topology_scale_identity);
+}
+
+fn run_tauri_app_with_data_root(
+    data_root: DesktopDataRoot,
+    packaged_ui_smoke_stage: Option<PackagedUiSmokeStage>,
+    packaged_topology_scale_identity: Option<PackagedTopologyScaleIdentity>,
+) {
+    let local_acceptance = data_root.is_local_acceptance();
+    let packaged_ui_smoke_root = data_root.smoke_root().map(Path::to_path_buf);
+    let mut context = tauri::generate_context!();
+    apply_local_acceptance_window_policy(context.config_mut(), local_acceptance);
     let smoke_mode = packaged_ui_smoke_stage
         .map_or_else(PackagedUiSmokeMode::disabled, PackagedUiSmokeMode::enabled);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(move |app| {
+            if local_acceptance {
+                app.manage(NativeLocalAcceptanceSession);
+            }
             #[cfg(target_os = "macos")]
             let quick_capture_capability = {
                 let plugin_registered = app
@@ -2238,8 +2341,8 @@ fn run_tauri_app(
                     }
                 }
             }
-            let app_data_dir = match packaged_ui_smoke_root.clone() {
-                Some(root) => root,
+            let app_data_dir = match data_root.explicit_root() {
+                Some(root) => root.to_path_buf(),
                 None => app.path().app_data_dir()?,
             };
             let original_deletion_runtime = DesktopAssetOriginalDeletionRuntime::new(app_data_dir.clone())
@@ -2307,6 +2410,7 @@ fn run_tauri_app(
                 .map_err(std::io::Error::other)?,
             );
             app.manage(DesktopKnowledgeGraphRuntime::new(app_data_dir.clone()));
+            app.manage(DesktopDocumentBacklinksRuntime::new(app_data_dir.clone()));
             app.manage(DesktopGlobalKnowledgeGraphRuntime::new(
                 app_data_dir.clone(),
             ));
@@ -2577,9 +2681,11 @@ fn run_tauri_app(
             load_desktop_quick_capture_draft,
             save_desktop_quick_capture_draft,
             discard_desktop_quick_capture_draft,
+            dismiss_desktop_quick_capture_window,
             open_desktop_quick_capture_document,
             take_desktop_quick_capture_document,
             get_desktop_inbox,
+            resolve_desktop_inbox_document,
             complete_desktop_inbox_item,
             execute_desktop_document_mutation,
             execute_desktop_document_query,
@@ -2591,6 +2697,7 @@ fn run_tauri_app(
             get_desktop_canvas_catalog,
             select_desktop_canvas,
             get_desktop_knowledge_graph,
+            get_desktop_document_backlinks,
             get_desktop_global_knowledge_graph,
             get_desktop_graph_preference,
             save_desktop_graph_preference,
@@ -2642,7 +2749,7 @@ fn run_tauri_app(
             complete_packaged_ui_smoke,
             complete_packaged_ui_smoke_restart
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building Sponzey Cabinet desktop app")
         .run(|app, event| {
             #[cfg(target_os = "macos")]
@@ -2745,6 +2852,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     use super::native_process_resident_bytes;
     use super::{
+        apply_local_acceptance_window_policy,
         PACKAGED_LOCAL_REST_SMOKE_MARKER, PackagedUiSmokeMode, PackagedUiSmokeStage,
         PackagedUiSmokeVisualSummary, packaged_local_rest_response_contains_fixture,
         response_is_complete, seed_packaged_upgrade_profile, should_focus_packaged_smoke_window,
@@ -2771,6 +2879,23 @@ mod tests {
             accessibility_focus_error_count: 0,
             accessibility_internal_exposure_count: 0,
         }
+    }
+
+    #[test]
+    fn local_acceptance_windows_use_nonpersistent_webview_storage() {
+        let mut config = tauri::utils::config::Config::default();
+        config.app.windows.push(tauri::utils::config::WindowConfig::default());
+        config.app.windows.push(tauri::utils::config::WindowConfig::default());
+        apply_local_acceptance_window_policy(&mut config, true);
+        assert!(config.app.windows.iter().all(|window| window.incognito));
+    }
+
+    #[test]
+    fn local_acceptance_policy_does_not_change_default_or_smoke_windows() {
+        let mut config = tauri::utils::config::Config::default();
+        config.app.windows.push(tauri::utils::config::WindowConfig::default());
+        apply_local_acceptance_window_policy(&mut config, false);
+        assert!(!config.app.windows[0].incognito);
     }
 
     #[test]

@@ -6,7 +6,7 @@
 | `../tests/projection_work_repository_contract_tests.rs`, `../tests/asset_original_deletion_operation_repository_contract_tests.rs` | Bounded projection publication and exact deletion reservation/replay/error contracts | Fake-port contracts; errors never certify absence or successful storage |
 | `../tests/current_asset_reference_reader_contract_tests.rs`, `../tests/workspace_mutation_claim_contract_tests.rs` | Current reference fail-closed values and exclusive claim/lease contracts | Pure/fake boundary tests, not actual OS or storage certification |
 
-`asset_store.rs` now includes the focused `AssetOriginalDeletionStore` delete/exact-presence contract. Existing `AssetStore` implementations retain behavior through a blanket bridge; current-publisher deletion can verify absence without reading original bytes or implementing an unrelated import API. Workspace admission remains caller-owned. Contract and actual-store evidence is in [task046](../../../.tasks/task046.md).
+`asset_store.rs` now includes the focused `AssetOriginalDeletionStore` delete/exact-presence contract. Existing `AssetStore` implementations retain behavior through a blanket bridge; current-publisher deletion can verify absence without reading original bytes or implementing an unrelated import API. Workspace admission remains caller-owned. Contract and actual-store evidence is in [task046](../../../.tasks/phase030/task046.md).
 
 Usecase가 소비하고 adapter가 구현하는 boundary contracts다. 이 디렉터리는 domain value에만 의존하며, database, filesystem, network, framework와 concrete adapter 구현을 소유하지 않는다.
 

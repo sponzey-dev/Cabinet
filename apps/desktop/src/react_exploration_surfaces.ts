@@ -646,6 +646,9 @@ function DesktopCanvas({
                 disabled: catalog.state === "Loading" || catalog.state === "Selecting",
                 onChange: (event: React.ChangeEvent<HTMLSelectElement>) => callbacks.onCanvasSelect?.(event.currentTarget.value),
               },
+              !callbacks.displayedCanvasId && !catalog.selectedCanvasId
+                ? e("option", { value: "", disabled: true }, "캔버스를 선택하세요")
+                : null,
               catalog.entries.map((entry) => e(
                 "option",
                 { key: entry.canvasId, value: entry.canvasId },
@@ -798,11 +801,12 @@ function canvasCatalogStateMessage(
 ): React.ReactElement {
   const e = React.createElement;
   if (catalog.state === "Empty") {
+    const hasArchivedEntries = catalog.entries.length > 0;
     return e(
       "div",
       { className: "canvas-empty" },
-      e("strong", null, "아직 캔버스가 없습니다"),
-      e("p", null, "첫 캔버스를 만들어 문서와 파일을 자유롭게 배치하세요."),
+      e("strong", null, hasArchivedEntries ? "보관된 캔버스가 있습니다" : "아직 캔버스가 없습니다"),
+      e("p", null, hasArchivedEntries ? "보관된 캔버스를 선택해 열 수 있습니다." : "첫 캔버스를 만들어 문서와 파일을 자유롭게 배치하세요."),
       e("button", { type: "button", "data-action": "create-canvas", onClick: callbacks.onCanvasCreate }, "새 캔버스 만들기"),
     );
   }

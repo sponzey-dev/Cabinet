@@ -25,15 +25,29 @@ export function applyGraphTimelineRendererVisibility(
       throw new Error("GRAPH_TIMELINE_VISIBLE_EDGE_ENDPOINT_HIDDEN");
     }
   }
+  const renderedNodeKeys = new Set(visibleNodeKeys);
+  const renderedEdgeKeys = new Set(visibleEdgeKeys);
+  const nodesByKey = new Map(model.nodes.map(node => [node.key, node]));
+  for (const edge of model.edges) {
+    if (
+      edge.kind === "tag_relation"
+      && visibleNodeKeys.has(edge.sourceKey)
+      && nodesByKey.get(edge.sourceKey)?.kind === "document"
+      && nodesByKey.get(edge.targetKey)?.kind === "tag"
+    ) {
+      renderedNodeKeys.add(edge.targetKey);
+      renderedEdgeKeys.add(edge.key);
+    }
+  }
   return Object.freeze({
     ...model,
     nodes: Object.freeze(model.nodes.map((node) => Object.freeze({
       ...node,
-      hidden: !visibleNodeKeys.has(node.key),
+      hidden: !renderedNodeKeys.has(node.key),
     }))),
     edges: Object.freeze(model.edges.map((edge) => Object.freeze({
       ...edge,
-      hidden: !visibleEdgeKeys.has(edge.key),
+      hidden: !renderedEdgeKeys.has(edge.key),
     }))),
   });
 }

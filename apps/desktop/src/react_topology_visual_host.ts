@@ -151,13 +151,18 @@ export function ReactTopologyVisualHost({
     () => applyGraphTimelineRendererVisibility(model, timelineVisibility),
     [model, timelineVisibility],
   );
-  const visibleNodeKeys = useMemo(
-    () => new Set(timelineVisibility.visibleNodeKeys),
-    [timelineVisibility.visibleNodeKeys],
-  );
   const visibleSemanticNodes = useMemo(
-    () => semanticNodes.filter((node) => visibleNodeKeys.has(node.identity)),
-    [semanticNodes, visibleNodeKeys],
+    () => {
+      const visibleKeys = new Set(timelineModel.nodes.filter(node => node.hidden !== true).map(node => node.key));
+      const semanticKeys = new Set(semanticNodes.map(node => node.identity));
+      return [
+        ...semanticNodes.filter(node => visibleKeys.has(node.identity)),
+        ...timelineModel.nodes
+          .filter(node => node.kind === "tag" && visibleKeys.has(node.key) && !semanticKeys.has(node.key))
+          .map(node => ({ identity: node.key, label: node.title, kind: "tag" as const, kindLabel: "태그", canNavigate: false })),
+      ];
+    },
+    [semanticNodes, timelineModel],
   );
   const visibleEdges = useMemo(
     () => timelineModel.edges.filter((edge) => edge.hidden !== true),

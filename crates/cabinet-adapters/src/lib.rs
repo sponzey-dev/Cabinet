@@ -69,6 +69,7 @@ pub mod local_document_mutation_lock;
 mod local_document_asset_mutation_scope;
 pub mod local_workspace_mutation_claim;
 pub mod local_document_navigator_projection;
+pub mod local_current_title_navigator_projection;
 pub mod local_document_operation_journal;
 pub mod local_document_repository;
 pub mod local_document_revision_metadata;

@@ -420,7 +420,7 @@ fn remove_file_if_exists(path: PathBuf) -> Result<(), DocumentRepositoryError> {
     }
 }
 
-fn encode_path_segment(value: &str) -> String {
+pub(crate) fn encode_path_segment(value: &str) -> String {
     let mut encoded = String::new();
     for byte in value.bytes() {
         if byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_' {

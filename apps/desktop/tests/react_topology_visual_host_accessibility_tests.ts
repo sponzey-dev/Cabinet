@@ -82,6 +82,25 @@ test("topology semantic list exposes one roving tab stop and a safe selected sum
   assert.doesNotMatch(markup, />edge-secret</);
 });
 
+test("visible presentation tags have accessible labels and relations without document open actions", () => {
+  const markup = renderToStaticMarkup(React.createElement(ReactTopologyVisualHost, {
+    model: {
+      nodes: [
+        { key: "private-document", title: "태그 문서", kind: "document", selected: false, center: false, canNavigate: true, emphasis: "normal" },
+        { key: "private-tag", title: "#인수", kind: "tag", selected: false, center: false, canNavigate: false, emphasis: "normal" },
+      ],
+      edges: [{ key: "private-tag-edge", sourceKey: "private-document", targetKey: "private-tag", kind: "tag_relation", emphasis: "normal" }],
+    },
+    semanticNodes: [{ identity: "private-document", label: "태그 문서", kind: "document", kindLabel: "문서", canNavigate: true }],
+    onNodeSelected() {}, onNodeActivated() {},
+  }));
+
+  assert.match(markup, /<strong>#인수<\/strong><small>태그<\/small>/u);
+  assert.match(markup, />태그 문서 → #인수</u);
+  assert.match(markup, /노드 2개, 연결 1개/u);
+  assert.doesNotMatch(markup, /알 수 없는 항목|aria-label="#인수 열기"|>private-tag</u);
+});
+
 test("summary topology host exposes the shared surface without graph camera or layout controls", () => {
   const markup = renderToStaticMarkup(React.createElement(ReactTopologyVisualHost, {
     mode: "summary",

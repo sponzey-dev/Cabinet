@@ -73,6 +73,7 @@ test("commit is produced only for the current ready selectable range", () => {
     createWikilinkSuggestionCommit({ ...snapshot, selectedIndex: 1 }, context),
     undefined,
   );
+  assert.equal(createWikilinkSuggestionCommit({ ...snapshot, completeness: "BoundedMatchSet" }, context), undefined);
 });
 
 test("popup renders accessible safe candidates and pointer commit without moving editor focus", () => {
@@ -113,6 +114,34 @@ test("popup renders accessible safe candidates and pointer commit without moving
   } finally {
     restore();
   }
+});
+
+test("bounded recommendation windows explain that the title must be narrowed", () => {
+  const { root, restore } = createMilkdownTestDomRoot();
+  const popup = createDocumentLinkSuggestionPopup(root.ownerDocument, { onSelect() {}, onCommit() {} });
+  try {
+    const snapshot = readySnapshot();
+    popup.render({ ...snapshot, completeness: "BoundedMatchSet", selectedIndex: undefined,
+      candidates: snapshot.candidates.map(candidate => ({ documentHandle: candidate.documentHandle, title: candidate.title, availability: "Ambiguous" })),
+    }, { left: 0, top: 0 });
+    assert.match(popup.element.textContent ?? "", /제목을 더 입력/u);
+    assert.doesNotMatch(popup.element.textContent ?? "", /같은 제목의 문서가 여러 개/u);
+    assert.ok([...popup.element.querySelectorAll('[role="option"]')].every(option => option.getAttribute("aria-disabled") === "true"));
+  } finally { popup.destroy(); restore(); }
+});
+
+test("duplicate title guidance explains why suggestions cannot be selected", () => {
+  const { root, restore } = createMilkdownTestDomRoot();
+  const popup = createDocumentLinkSuggestionPopup(root.ownerDocument, { onSelect() {}, onCommit() {} });
+  try {
+    const snapshot = readySnapshot();
+    popup.render({ ...snapshot, completeness: "CompleteMatchSet", selectedIndex: undefined,
+      candidates: snapshot.candidates.map(candidate => ({ documentHandle: candidate.documentHandle, title: "같은 제목", availability: "Ambiguous" })),
+    }, { left: 0, top: 0 });
+    const status = popup.element.querySelector('[role="status"]');
+    assert.match(status?.textContent ?? "", /같은 제목.*선택할 수 없습니다/u);
+    assert.equal(popup.element.querySelectorAll('[role="option"][aria-disabled="true"]').length, 2);
+  } finally { popup.destroy(); restore(); }
 });
 
 test("Crepe runtime mounts and destroys one injected suggestion popup without querying on inactive text", async () => {
@@ -288,7 +317,7 @@ test("Crepe runtime commits one keyboard-selected candidate as canonical wikilin
   }
 });
 
-test("Crepe runtime waits for Korean composition end and pointer-commits one canonical wikilink", async () => {
+test("Crepe runtime keeps Korean composition suggestions visible but prevents premature commit", async () => {
   const { root, restore } = createMilkdownTestDomRoot();
   const { editorViewCtx } = await import("@milkdown/core");
   const { Crepe, CrepeFeature } = await import("@milkdown/crepe");
@@ -317,9 +346,9 @@ test("Crepe runtime waits for Korean composition end and pointer-commits one can
           completeness: "CompleteMatchSet",
           candidates: [{
             documentHandle: "doc-cabinet",
-            title: "캐비닛",
+            title: "인수 기준선",
             availability: "Selectable",
-            insertionText: "[[캐비닛]]",
+            insertionText: "[[인수 기준선]]",
           }],
         };
       },
@@ -336,25 +365,40 @@ test("Crepe runtime waits for Korean composition end and pointer-commits one can
     const view = crepe.editor.ctx.get(editorViewCtx);
     view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
     view.dom.dispatchEvent(new window.Event("compositionstart", { bubbles: true }));
-    view.dispatch(view.state.tr.insertText("[[캐"));
-    const changesBeforeCommit = changes.length;
+    view.dispatch(view.state.tr.insertText("[[인"));
+    await waitFor(() => root.querySelectorAll("#cabinet-document-link-suggestions [role='option']").length === 1);
+    const popup = root.querySelector<HTMLElement>("#cabinet-document-link-suggestions")!;
+    assert.equal(popup.hidden, false);
+    assert.match(popup.textContent ?? "", /한글 입력 중/u);
+    assert.equal(popup.querySelector("[role='option']")?.getAttribute("aria-disabled"), "true");
+    assert.equal(view.dom.getAttribute("aria-expanded"), "true");
+    const cursor = view.state.selection.from;
+    view.dispatch(view.state.tr.delete(cursor - 3, cursor));
+    await waitFor(() => popup.hidden);
+    view.dispatch(view.state.tr.insertText("[[인"));
+    await waitFor(() => requests.length === 2 && !popup.hidden);
+    view.dispatch(view.state.tr.insertText("수"));
+    await waitFor(() => requests.includes("인수"));
+    popup.querySelector<HTMLElement>("[role='option']")?.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     view.dom.dispatchEvent(new window.KeyboardEvent("keydown", {
       key: "Enter",
       bubbles: true,
       cancelable: true,
     }));
     await Promise.resolve();
-    assert.deepEqual(requests, []);
+    assert.deepEqual(requests, ["인", "인", "인수"]);
     assert.match(
       restoreCabinetMarkdownSyntax(crepe.getMarkdown()).trimEnd(),
-      /\[\[캐$/u,
+      /\[\[인수$/u,
     );
 
     view.dom.dispatchEvent(new window.Event("compositionend", { bubbles: true }));
     await waitFor(() =>
       root.querySelectorAll("#cabinet-document-link-suggestions [role='option']").length === 1,
     );
-    assert.deepEqual(requests, ["캐"]);
+    await waitFor(() => popup.querySelector("[role='option']")?.getAttribute("aria-disabled") === "false");
+    assert.deepEqual(requests, ["인", "인", "인수", "인수"]);
+    const changesBeforeCommit = changes.length;
 
     root
       .querySelector<HTMLElement>("#cabinet-document-link-suggestions [role='option']")
@@ -363,11 +407,11 @@ test("Crepe runtime waits for Korean composition end and pointer-commits one can
         cancelable: true,
       }));
     await waitFor(() =>
-      restoreCabinetMarkdownSyntax(crepe.getMarkdown()).includes("[[캐비닛]]")
+      restoreCabinetMarkdownSyntax(crepe.getMarkdown()).includes("[[인수 기준선]]")
       && changes.length === changesBeforeCommit + 1,
     );
     assert.equal(changes.length, changesBeforeCommit + 1);
-    assert.match(changes.at(-1) ?? "", /\[\[캐비닛\]\]/u);
+    assert.match(changes.at(-1) ?? "", /\[\[인수 기준선\]\]/u);
   } finally {
     await crepe.destroy();
     restore();

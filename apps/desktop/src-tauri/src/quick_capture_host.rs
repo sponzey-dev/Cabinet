@@ -83,6 +83,81 @@ impl<R: ShortcutRegistry> QuickCaptureHost<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+
+    struct FakeWindow {
+        label: &'static str,
+        visible: Cell<bool>,
+        calls: Cell<usize>,
+        failure: Option<&'static str>,
+    }
+    impl QuickCaptureDismissWindow for FakeWindow {
+        fn label(&self) -> &str {
+            self.label
+        }
+        fn hide(&self) -> Result<(), QuickCaptureDismissError> {
+            self.calls.set(self.calls.get() + 1);
+            if self.failure == Some("hide") {
+                return Err(QuickCaptureDismissError::HideFailed);
+            }
+            if self.failure != Some("still_visible") {
+                self.visible.set(false);
+            }
+            Ok(())
+        }
+        fn is_visible(&self) -> Result<bool, QuickCaptureDismissError> {
+            if self.failure == Some("readback") {
+                return Err(QuickCaptureDismissError::HideFailed);
+            }
+            Ok(self.visible.get())
+        }
+    }
+    fn window(label: &'static str, failure: Option<&'static str>) -> FakeWindow {
+        FakeWindow {
+            label,
+            visible: Cell::new(true),
+            calls: Cell::new(0),
+            failure,
+        }
+    }
+    #[test]
+    fn successful_dismiss_hides_only_capture_and_next_open_reuses_it() {
+        let mut single = SingleQuickCaptureWindow::default();
+        assert_eq!(
+            single.request_open(),
+            QuickCaptureWindowAction::CreateAndFocus
+        );
+        let capture = window(QUICK_CAPTURE_WINDOW_LABEL, None);
+        assert_eq!(dismiss_quick_capture_window(&capture), Ok(()));
+        assert!(!capture.visible.get());
+        assert_eq!(capture.calls.get(), 1);
+        assert_eq!(
+            single.request_open(),
+            QuickCaptureWindowAction::FocusExisting
+        );
+    }
+    #[test]
+    fn dismissal_refuses_main_and_unknown_windows_without_hiding_them() {
+        for label in ["main", "other"] {
+            let capture = window(label, None);
+            assert_eq!(
+                dismiss_quick_capture_window(&capture),
+                Err(QuickCaptureDismissError::UnexpectedWindow)
+            );
+            assert!(capture.visible.get());
+            assert_eq!(capture.calls.get(), 0);
+        }
+    }
+    #[test]
+    fn hide_error_or_failed_visibility_readback_never_reports_success() {
+        for failure in ["hide", "still_visible", "readback"] {
+            let capture = window(QUICK_CAPTURE_WINDOW_LABEL, Some(failure));
+            assert_eq!(
+                dismiss_quick_capture_window(&capture),
+                Err(QuickCaptureDismissError::HideFailed)
+            );
+        }
+    }
 
     #[derive(Clone, Copy)]
     struct FakeRegistry {
@@ -138,4 +213,30 @@ mod tests {
             QuickCaptureWindowAction::CreateAndFocus
         );
     }
+}
+pub const QUICK_CAPTURE_WINDOW_LABEL: &str = "quick-capture";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuickCaptureDismissError {
+    UnexpectedWindow,
+    HideFailed,
+}
+
+pub trait QuickCaptureDismissWindow {
+    fn label(&self) -> &str;
+    fn hide(&self) -> Result<(), QuickCaptureDismissError>;
+    fn is_visible(&self) -> Result<bool, QuickCaptureDismissError>;
+}
+
+pub fn dismiss_quick_capture_window(
+    window: &impl QuickCaptureDismissWindow,
+) -> Result<(), QuickCaptureDismissError> {
+    if window.label() != QUICK_CAPTURE_WINDOW_LABEL {
+        return Err(QuickCaptureDismissError::UnexpectedWindow);
+    }
+    window.hide()?;
+    if window.is_visible()? {
+        return Err(QuickCaptureDismissError::HideFailed);
+    }
+    Ok(())
 }

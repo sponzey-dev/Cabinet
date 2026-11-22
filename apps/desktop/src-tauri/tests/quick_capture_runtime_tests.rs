@@ -641,6 +641,7 @@ fn corrupt_reservation_namespace_preserves_capture_draft_without_lifecycle_write
 }
 
 #[test]
+#[cfg_attr(debug_assertions, ignore = "release-only timing gate: --release, warmup20/samples200/p95<=300ms")]
 fn durable_quick_capture_success_p95_is_within_three_hundred_milliseconds() {
     const WARM_UP_SAMPLES: usize = 20;
     const MEASURED_SAMPLES: usize = 200;

@@ -93,6 +93,7 @@ export function createWikilinkSuggestionCommit(
     return undefined;
   }
   const selected = snapshot.candidates[snapshot.selectedIndex];
+  if (snapshot.completeness === "BoundedMatchSet") return undefined;
   if (selected?.availability !== "Selectable") return undefined;
   return Object.freeze({
     from: currentContext.from,
@@ -139,18 +140,32 @@ export function createDocumentLinkSuggestionPopup(
       element.style.left = `${Math.max(8, anchor.left)}px`;
       element.style.top = `${Math.max(8, anchor.top)}px`;
       element.replaceChildren();
-      if (snapshot.status === "Closed" || snapshot.status === "AwaitingQuery") {
+      if (!isSuggestionPopupOpen(snapshot)) {
         element.hidden = true;
         return;
       }
       element.hidden = false;
-      if (snapshot.status !== "Ready") {
+      if (snapshot.status === "AwaitingQuery") {
+        const message = ownerDocument.createElement("div");
+        message.className = "document-link-suggestion-status";
+        message.setAttribute("role", "status");
+        message.textContent = "한글 입력 중입니다. 조합을 마치면 선택할 수 있습니다.";
+        element.appendChild(message);
+      } else if (snapshot.status !== "Ready") {
         const message = ownerDocument.createElement("div");
         message.className = "document-link-suggestion-status";
         message.setAttribute("role", "status");
         message.textContent = suggestionStatusLabel(snapshot.status);
         element.appendChild(message);
         return;
+      }
+      if (snapshot.status === "Ready" && snapshot.completeness !== "BoundedMatchSet"
+          && snapshot.candidates.some(candidate => candidate.availability === "Ambiguous")) {
+        const message = ownerDocument.createElement("div");
+        message.className = "document-link-suggestion-status document-link-suggestion-warning";
+        message.setAttribute("role", "status");
+        message.textContent = "같은 제목의 문서가 있어 선택할 수 없습니다. 문서 제목을 구분해 주세요.";
+        element.appendChild(message);
       }
       snapshot.candidates.forEach((candidate, index) => {
         const option = ownerDocument.createElement("div");
@@ -164,7 +179,7 @@ export function createDocumentLinkSuggestionPopup(
         );
         option.setAttribute(
           "aria-disabled",
-          String(candidate.availability !== "Selectable"),
+          String(snapshot.status === "AwaitingQuery" || candidate.availability !== "Selectable"),
         );
         const title = ownerDocument.createElement("span");
         title.className = "document-link-suggestion-title";
@@ -179,7 +194,9 @@ export function createDocumentLinkSuggestionPopup(
         if (candidate.availability === "Ambiguous") {
           const reason = ownerDocument.createElement("span");
           reason.className = "document-link-suggestion-reason";
-          reason.textContent = "같은 제목의 문서가 여러 개 있습니다";
+          reason.textContent = snapshot.completeness === "BoundedMatchSet"
+            ? "결과가 많습니다. 제목을 더 입력하세요"
+            : "같은 제목의 문서가 여러 개 있습니다";
           option.appendChild(reason);
         }
         element.appendChild(option);
@@ -209,12 +226,15 @@ function createSuggestionPluginView(
 ): { readonly update: (view: EditorView) => void; readonly destroy: () => void } {
   let view = initialView;
   let composing = false;
+  let compositionBlurred = false;
   let anchor = { left: 8, top: 8 };
   const popup = createDocumentLinkSuggestionPopup(view.dom.ownerDocument, {
     onSelect(index) {
+      if (composing) return;
       void controller.dispatch({ type: "SelectionSelected", index });
     },
     onCommit(index) {
+      if (composing) return;
       void controller.dispatch({ type: "SelectionSelected", index });
       commitCurrentSelection();
     },
@@ -240,7 +260,7 @@ function createSuggestionPluginView(
     viewportFrame = ownerWindow.requestAnimationFrame(() => {
       viewportFrame = undefined;
       const snapshot = controller.snapshot();
-      if (snapshot.status === "Closed" || snapshot.status === "AwaitingQuery") {
+      if (!isSuggestionPopupOpen(snapshot)) {
         return;
       }
       anchor = caretAnchor(view);
@@ -255,22 +275,26 @@ function createSuggestionPluginView(
 
   const evaluate = (): void => {
     const context = readCurrentContext();
+    const snapshot = controller.snapshot();
     if (!context) {
-      if (controller.snapshot().status !== "Closed") {
+      if (composing && !compositionBlurred && snapshot.status === "AwaitingQuery") {
+        if (snapshot.context) void controller.dispatch({ type: "CompositionContextCleared" });
+      } else if (snapshot.status !== "Closed") {
         void controller.dispatch({ type: "CaretLeftRange" });
       }
       return;
     }
+    if (composing && compositionBlurred) return;
     anchor = caretAnchor(view);
-    const snapshot = controller.snapshot();
     if (snapshot.context && sameContext(snapshot.context, context)) {
       popup.render(snapshot, anchor);
       return;
     }
-    void controller.dispatch({
-      type: snapshot.status === "Closed" ? "TriggerDetected" : "QueryChanged",
-      context,
-    });
+    if (composing) {
+      void controller.dispatch({ type: "CompositionQueryChanged", context });
+    } else {
+      void controller.dispatch({ type: snapshot.status === "Closed" ? "TriggerDetected" : "QueryChanged", context });
+    }
   };
 
   const commitCurrentSelection = (): void => {
@@ -309,16 +333,24 @@ function createSuggestionPluginView(
   };
   const onCompositionStart = (): void => {
     composing = true;
+    compositionBlurred = false;
     void controller.dispatch({ type: "CompositionStarted" });
   };
   const onCompositionEnd = (): void => {
     composing = false;
+    if (compositionBlurred) {
+      void controller.dispatch({ type: "Dismissed" });
+      return;
+    }
     const context = readCurrentContext();
     if (context) {
       void controller.dispatch({ type: "CompositionEnded", context });
+    } else {
+      void controller.dispatch({ type: "CaretLeftRange" });
     }
   };
   const onBlur = (): void => {
+    if (composing) compositionBlurred = true;
     void controller.dispatch({ type: "Dismissed" });
   };
   view.dom.addEventListener("keydown", onKeyDown, { capture: true });
@@ -330,7 +362,7 @@ function createSuggestionPluginView(
   return Object.freeze({
     update(nextView) {
       view = nextView;
-      if (!composing) evaluate();
+      evaluate();
     },
     destroy() {
       unsubscribeInvalidation?.();
@@ -413,7 +445,7 @@ function updateEditorAccessibility(
   view: EditorView,
   snapshot: DocumentLinkSuggestionSnapshot,
 ): void {
-  const open = !["Closed", "AwaitingQuery"].includes(snapshot.status);
+  const open = isSuggestionPopupOpen(snapshot);
   view.dom.setAttribute("aria-expanded", String(open));
   view.dom.setAttribute("aria-controls", POPUP_ID);
   view.dom.setAttribute("aria-autocomplete", "list");
@@ -425,6 +457,10 @@ function updateEditorAccessibility(
   } else {
     view.dom.removeAttribute("aria-activedescendant");
   }
+}
+
+function isSuggestionPopupOpen(snapshot: DocumentLinkSuggestionSnapshot): boolean {
+  return snapshot.status !== "Closed" && (snapshot.status !== "AwaitingQuery" || snapshot.context !== undefined);
 }
 
 function restoreEditorAccessibility(view: EditorView): void {

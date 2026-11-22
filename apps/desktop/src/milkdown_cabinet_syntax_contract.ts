@@ -137,8 +137,11 @@ export function restoreCabinetMarkdownSyntax(markdown: string): string {
 export function restoreCabinetMarkdownSyntaxWithRegistry(
   markdown: string,
   registry: readonly MilkdownCabinetAssetImageRegistryEntry[] = [],
+  originalSource?: string,
 ): string {
-  if (registry.length === 0) return restoreCabinetMarkdownSyntax(markdown);
+  if (registry.length === 0) {
+    return restoreUnchangedParagraphHashEscapes(restoreCabinetMarkdownSyntax(markdown), originalSource);
+  }
   const byExactImage = new Map<string, MilkdownCabinetAssetImageRegistryEntry>();
   const bySource = new Map<string, MilkdownCabinetAssetImageRegistryEntry | "ambiguous">();
   for (const entry of registry) {
@@ -154,7 +157,42 @@ export function restoreCabinetMarkdownSyntaxWithRegistry(
     const safeLabel = label.trim() || resolved.label || "첨부 이미지";
     return `![[asset:${resolved.assetId}|${safeLabel}]]`;
   });
-  return restoreCabinetMarkdownSyntax(restored);
+  return restoreUnchangedParagraphHashEscapes(restoreCabinetMarkdownSyntax(restored), originalSource);
+}
+
+function restoreUnchangedParagraphHashEscapes(markdown: string, originalSource?: string): string {
+  if (originalSource === undefined || !/^#\S/mu.test(originalSource)) return markdown;
+  const originalParagraphs = collectHashParagraphs(originalSource);
+  const exportedParagraphs = collectHashParagraphs(markdown);
+  const replacements: Array<{ range: EditorSourceRange; source: string }> = [];
+  for (const [key, originals] of originalParagraphs) {
+    const exported = exportedParagraphs.get(key);
+    // A different occurrence count cannot identify which literal/tag survived.
+    if (!exported || exported.length !== originals.length) continue;
+    for (let index = 0; index < originals.length; index += 1) {
+      if (originals[index].source === exported[index].source) continue;
+      replacements.push({ range: exported[index].range, source: originals[index].source });
+    }
+  }
+  let restored = markdown;
+  for (const replacement of replacements.sort((left, right) => right.range.start - left.range.start)) {
+    restored = `${restored.slice(0, replacement.range.start)}${replacement.source}${restored.slice(replacement.range.end)}`;
+  }
+  return restored;
+}
+
+function collectHashParagraphs(source: string): Map<string, Array<{ range: EditorSourceRange; source: string }>> {
+  const paragraphs = new Map<string, Array<{ range: EditorSourceRange; source: string }>>();
+  for (const block of createWysiwygMarkdownPresentationModel({ source }).blocks) {
+    if (block.blockType !== "paragraph") continue;
+    const text = source.slice(block.sourceRange.start, block.sourceRange.end);
+    if (!/^\\?#\S/mu.test(text)) continue;
+    const key = text.replace(/^#(?=\S)/gmu, "\\#");
+    const matches = paragraphs.get(key) ?? [];
+    matches.push({ range: block.sourceRange, source: text });
+    paragraphs.set(key, matches);
+  }
+  return paragraphs;
 }
 
 function createWikilinkTokens(
@@ -243,7 +281,7 @@ function isSafeImageDataUrl(value: string | undefined): value is string {
 
 function createAssetPlaceholderDataUrl(label: string): string {
   const escapedLabel = escapeSvgText(label);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" rx="12" fill="#f8fafc"/><rect x="12" y="12" width="296" height="156" rx="10" fill="none" stroke="#cbd5e1" stroke-width="2"/><text x="160" y="84" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#0f172a">${escapedLabel}</text><text x="160" y="112" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" fill="#64748b">미리보기를 불러오는 중</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" rx="12" fill="#f8fafc"/><rect x="12" y="12" width="296" height="156" rx="10" fill="none" stroke="#cbd5e1" stroke-width="2"/><text x="160" y="84" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#0f172a">${escapedLabel}</text><text x="160" y="112" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" fill="#64748b">첨부 파일에서 연결을 확인하세요</text></svg>`;
   return `data:image/svg+xml;base64,${encodeBase64Utf8(svg)}`;
 }
 

@@ -80,7 +80,7 @@ BlockNote, TOAST UI Editor, ByteMD, Syncfusion/CKEditor류 Markdown mode는 Cabi
 
 ## 3.1 Historical Implementation Status (2026-07-23)
 
-아래 수치·실행 제약은 당시 조사 기록이다. 현재 구현/검증 상태는 [PROJECT](PROJECT.md#요구사항-상태표)와 [MVP_RELEASE](MVP_RELEASE.md)를 따른다. 과거 셸의 120초 제한이나 테스트 개수를 현재 gate 상태로 사용하지 않는다.
+아래 수치·실행 제약은 당시 조사 기록이다. 현재 구현/검증 상태는 [PROJECT](.docs/product/capabilities.md)와 [MVP_RELEASE](.docs/release/evidence.md)를 따른다. 과거 셸의 120초 제한이나 테스트 개수를 현재 gate 상태로 사용하지 않는다.
 
 2026-07-23 기준 Cabinet은 Milkdown을 기본 문서 surface로 채택했다.
 

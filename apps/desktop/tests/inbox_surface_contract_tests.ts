@@ -7,5 +7,6 @@ test("Inbox presentation uses safe IPC fields and explicit pagination", async ()
   assert.match(source, /get_desktop_inbox/);
   assert.match(source, /"더 보기"/);
   assert.match(source, /"새 Inbox 항목이 없습니다\."/);
-  assert.doesNotMatch(source, /documentId\s*:|title\s*:|body\s*:|path\s*:/);
+  assert.match(source, /resolve_desktop_inbox_document/);
+  assert.doesNotMatch(source, /dangerouslySetInnerHTML|item\.(body|path|documentId)/);
 });

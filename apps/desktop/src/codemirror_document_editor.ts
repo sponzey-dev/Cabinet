@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 
 export interface CodeMirrorDocumentEditorOptions {
@@ -11,6 +11,7 @@ export interface CodeMirrorDocumentEditorOptions {
 
 export interface CodeMirrorDocumentEditor {
   setDocument(body: string): void;
+  setReadOnly(readOnly: boolean): void;
   focus(): void;
   destroy(): void;
 }
@@ -37,11 +38,13 @@ export function mountCodeMirrorDocumentEditor(
   options: CodeMirrorDocumentEditorOptions,
 ): CodeMirrorDocumentEditor {
   let applyingExternalDocument = false;
+  const readOnlyMode = new Compartment();
   const view = new EditorView({
     parent: options.parent,
     state: EditorState.create({
       doc: options.body,
       extensions: [
+        readOnlyMode.of([EditorState.readOnly.of(false), EditorView.editable.of(true)]),
         history(),
         markdown(),
         keymap.of([
@@ -70,6 +73,7 @@ export function mountCodeMirrorDocumentEditor(
   });
 
   const replaceDocument = (event: Event) => {
+    if (view.state.facet(EditorState.readOnly)) return;
     const detail = (event as CustomEvent<CodeMirrorReplaceDocumentDetail>).detail;
     if (!detail || typeof detail.body !== "string") return;
     view.dispatch({
@@ -79,6 +83,14 @@ export function mountCodeMirrorDocumentEditor(
   options.parent.addEventListener(CODEMIRROR_REPLACE_DOCUMENT_EVENT, replaceDocument);
 
   return {
+    setReadOnly(readOnly) {
+      if (view.state.facet(EditorState.readOnly) === readOnly) return;
+      view.dispatch({ effects: readOnlyMode.reconfigure([
+        EditorState.readOnly.of(readOnly),
+        EditorView.editable.of(!readOnly),
+        EditorView.contentAttributes.of({ "aria-readonly": String(readOnly) }),
+      ]) });
+    },
     setDocument(body) {
       if (body === view.state.doc.toString()) return;
       applyingExternalDocument = true;

@@ -1,134 +1,139 @@
-# 개인 로컬 첨부 수명주기 완결 — 기능 개발 계획
+# 기존 macOS 앱 실사용 준비 — 개발 계획
 
-Status: Completed — 개인 로컬 첨부 수명주기 A1~A4 완료 / 2026-10-13
-작성: 2026-10-07 / Archive and create / macOS personal-local
-현재 정리 방식: Update — 이미 완료된 phase029 보관 유지, 재보관 없음
-사용자 권장안 확정(2026-10-08 재확인): 기존 보관과 활성 작업을 유지한다. 기능 개발은 Phase 1→2→3→4 순서와 A1~A4 인수 기준으로 진행하며, 보관이나 계획 승인을 기능 완료로 취급하지 않는다. 이번 확인의 활성 root 기록45개와 phase001~029 보관 디렉터리29개를 유지하며 phase030은 생성하지 않는다.
+Status: Approved — 목표·범위·인수 기준의 실행 기준선
+작성: 2026-11-03 / Archive and create / macOS personal-local
+보관: 사용자 선택에 따라 완료된 첨부 A1~A4 기록 117개를 [phase030](phase030/README.md)에 이동했다. 기존 phase001~029는 유지한다.
 
 ## 1. Goal and Scope
 
-단일 목표: 기존 Assets에서 미사용 첨부 원본을 안전하게 삭제하고 중단·재시작·문서 복원·workspace 백업 뒤에도 current 데이터와 검색을 일치시킨다. REQ-04의 남은 수직 흐름과 직접 영향 회귀만 수행한다.
+단일 목표: 같은 Mac의 격리 workspace에서 **빠른 기록→문서 편집·첨부→검색/관계 탐색→이력 비교·복원→백업·종료·재시작**을 실제 입력과 durable readback으로 확인하고, 그 여정에서 재현된 기존 기능의 결함과 사용자 안내를 마감한다.
 
-- D1 고정: current Document와 archived 포함 current Canvas 참조가 모두 0일 때만 원본 삭제. History와 기존 backup/export 보존. 원본이 없는 문서 복원은 `BlockedMissingAssets` no-write. 이후 backup에는 삭제 bytes를 포함하지 않는다.
-- 포함: 저장 경로 보호 감사 마감, 발견된 안전성·성능 실패 보완, 삭제 runtime/기존 Assets 연결, 같은 Mac의 격리 앱/restart 검증, 주요 문서 통일.
-- 제외: MCP, 신규 REST/write API, AI, 서버·협업·조직·SaaS, 신규 파일 형식, UI 재설계, 다른 컴퓨터·실사용 profile·signing/notarization·최종 RC·사람 GUI 인증. 기존 opt-in REST read/search는 영향 회귀만 한다. 타 플랫폼은 `deferred_future`다.
-- 작업 크기: task 하나에 동일 계약의 행동 1~2개. 감사 inventory는 하나로 유지하되 새로 발견한 독립 보완은 별도 task로 분리한다. 계획 전체를 한 task에 넣지 않는다. 선행 gate 통과 전 후속 기능을 활성화하지 않는다.
-- 감사 종료 경계: [task001의 production inventory](task001.md)의 활성 저장 경로를 기준 목록으로 유지한다. 각 경로의 admission·plain/bounded I/O·publication/readback·직접 소비자 증거를 완료/미확인/실패로 대조한다. 같은 source의 검증 완료 계약을 다시 개발하지 않으며 새 항목은 D1 또는 A1에 직접 영향을 주는 호출 근거와 실패·미확인 이유가 있을 때만 추가한다. 목록의 미확인/실패가 0이고 최신 전체 gate가 통과하면 감사를 종료하고 Phase 2로 이동한다.
+- 사용자 확정: [DEC-PRODUCT-01/DEC-PRIORITY-01/DOC-09](../.docs/decisions/product-direction.md). 개인용 macOS 우선, 현재 file-backed LocalVersionStore 유지, Git 전환은 별도 후속 결정이다.
+- 포함: REQ-01~14의 기존 기능과 REQ-25/26, 기존 opt-in REQ-21/23의 영향 회귀. [CASE-MAC-001~010](../.docs/plans/macos-personal-readiness.md)의 자동 계약·사람 입력·오류 안내·재시작을 구분해 검증한다.
+- 제외: 다른 컴퓨터/clean-machine, 실제 개인 workspace와 원본·backup, production Keychain 실제 계정, 서명/notarization/updater·공개 배포/최종 RC, Git migration, 신규 파일 형식/API/write/원격 listener, MCP·AI·plugin·고급 import/export·서버/협업/조직/과금·타 플랫폼.
+- 기존 A1~A4 완료를 취소하거나 재개하지 않는다. [완료 계획](phase030/plan.md)·task/receipt는 당시 source의 증거다. 새 계획은 별도 결과로 판정한다.
+- 작업 단위는 하나의 계약에서 검증 가능한 행동 1~2개다. 입력/첨부/탐색 또는 복원/삭제/복구를 한 task에 모두 넣지 않는다. 실제 실패가 없는 경계를 추측으로 다시 구현하지 않는다. 이 문서 작성은 구현·앱 실행·commit 완료가 아니다.
 
 ## 2. Current Plan Assessment
 
-- 최종 판정(2026-10-13): A1/task045, A2/task046~049, A3/task050~054 완료와 unchanged Rust/storage 전체 gate/task069·release 성능/task057~067을 승계한다. Task074~076 실제 앱·삭제 중단 UI 재시도/restart 저장 결과, task077 최종c58 source 전체TS1134PASS·unsigned package/DMG·공식5stage·actual topology·문서/색인·자원 감사가 통과해 A4를 완료했다. 같은 appa42… bytes/unchanged nonMarkdown1432files로 기존 exact 저장 증거의 적용성을 확인했다. 이전 실패/당시 checkpoint는 historical이며 host 안정성·사람 GUI·clean-machine·서명/최종 RC 인증으로 확대하지 않는다.
+기준 프로젝트 계획은 [.docs/plans/plan.md](../.docs/plans/plan.md)의 READY-01~05다. 상세 판정은 [실사용 인수 명세](../.docs/plans/macos-personal-readiness.md)가 소유하며 이 실행 계획은 중복 명세 대신 연결한다.
 
-- 이전 task044 완료 checkpoint: Graph owned I/O와 Capture control/Root generation barrier를 실제 RED 뒤 보완했고 Root 직접24PASS/helper1·library163PASS/진단3 및 동일 source Native32089 exit0/242PASS/14suites/QuickCapture p95262ms≤300(20warmup200sample/debug/serial)을 확인했다. 이전310/324ms FAIL과 일부 max latency는 보존하며 host/power-loss 인증으로 확대하지 않는다. 당시 다음 task045 gate는 이후 완료됐으며 최신 판정은 위 항목을 따른다.
-- 이전 task043 완료 checkpoint: task043은 actual 단계 측정→create-only 독립 projection pair 보완→partial failure/reopen5PASS→직접78PASS→동일 Native13/235PASS/exit0로 scoped 완료했다. QuickCapture debug/serial warmup20/sample200 p95297ms≤300이며 시작/종료 source 일치를 확인했다. 당시 window309/326ms와 이전312/318ms FAIL은 보존한다. 이후 task044도 scoped 완료했으며 현재 작업은 task045의 전체 A1 gate다. Host 안정성 또는 변경의 단독 인과 효과를 주장하지 않는다. 아래 checkpoint의 당시 실행 중/다음 단계 문장은 과거 상태다.
-- 승인된 보관 방식으로 직전 root의 plan/state/task001~003 총 5개를 [phase029](phase029/plan.md)에 이동했다. phase001~028과 기존 dirty 소스는 보존했다. 이동은 별도 백업이나 commit이 아니다.
-- 완료 승계: [복원 handoff 검증](phase029/task001.md), [오래된 import 소유권 보호](phase029/task002.md). 이 완료는 해당 계약/source의 scoped 결과이며 최신 전체 제품 인증이 아니다. 같은 경계를 다시 개발하지 않는다.
-- 보관 당시 미완료 승계(현재 상태 아님): phase029/task003의 production writer inventory는 활성 task001~045에서 마감했다. 아래 초기 checkpoint의 잔여 I/O·성능·삭제 비활성은 당시 상태이며 현재 Phase1~3 완료를 되돌리지 않는다.
-- 기록 충돌 정정: 보관 state/task에는 import consumer12369가 실행 중으로 남아 있으나 이번 확인의 `/tmp/cabinet-import-status-claim-green.log`는 27 passed/0 failed/0 ignored/0 filtered의 종료 요약을 담고 있다. 이는 import suite 근거만 추가하며 전체 writer 완료로 확대하지 않는다.
-- 성능의 과거 기준선: 보관된 Native 전체 소비자는 86 PASS/1 FAIL이며 QuickCapture p95 303ms로 300ms 기준을 초과했다. 이 기록과 후속 실패는 보존한다. task008의 좁은 보완 후 최신 Native12suites/207 PASS/p95 253ms가 전체 명령에서 통과했으나 이후 변경의 gate와 최종 제품 성능 인수는 남아 있다.
-- task001 Phase 1A 완료: core/port23855는741 PASS/exit0, adapter79975는611 PASS/exit0(ignored1은 부모가 실행한 subprocess helper)다. Adapter21518의354 PASS/1 FAIL/exit101을 보존하고 journal live-lock 실제 RED→stable OS lock 보완→직접 adapter59/Native214 및 전체 회귀를 확인했다. 파일 I/O·QuickCapture 성능은 미해소이며 이 PASS로 Phase 1 전체 또는 삭제 gate를 완료하지 않는다. 상세 source/로그는 task001이 소유한다.
-- task002의 Store17 PASS와 Native 기능53 PASS는 scoped 근거다. 전체 Native에서 capture p95 856ms FAIL, 단독278ms PASS, 동일5 suites 재검증54 PASS/p95 292ms가 기록됐다. 재검증 PASS로 이전 실패 원인이나 성능 안정성이 입증된 것은 아니므로 Phase 1C를 유지한다. 상세 source/종료 근거는 task002가 소유한다.
-- 권장 보관 방식은 phase029에 이미 적용됐으므로 중복 보관하지 않는다. 주요5문서의 오래된 첫 단계 설명을 실제 진행 상태에 맞춘다. 상세 수치와 source identity는 task/receipt가 소유하고 주요 문서는 지원 상태·순서만 소유한다.
-- 권장안 재확정 결정: phase029 보관과 기존 활성 기록을 유지하며 phase030 재보관은 하지 않는다. 완료는 각 task의 source·실제 종료 증거에만 귀속된다. 범위·300ms 기준·삭제 비활성 조건은 바꾸지 않는다.
-- 이전 `권장안` 승인도 Update로 적용했다. 당시 활성 root 기록43개와 phase001~029 보관 디렉터리29개를 유지했으며, 당시 첫 단계는 task041의 Native 결과 확인이었다. 현재 첫 단계는 아래 최신 상태와 Next Actions를 따른다. Inspect가 제시한 phase030은 새 보관 후보일 뿐 실행 대상이 아니다. 승인 자체로 task 또는 A1을 완료 표시하지 않는다.
-- 승인 시점의 검증 경계: task041 직접93 PASS와 directory descriptor 정책 검증, 변경 전 Native214 PASS/1 FAIL·p95 353ms를 승계했고 Native80668은 당시 종료 미확인이었다. 이후 실제 종료 확인 결과는 아래 최신 상태와 task041에 기록한다. 승인 자체를 검증 통과로 취급하지 않으며 주요5문서는 잔여 감사→전체 gate→삭제 runtime→Assets→앱 인수 순서를 유지한다.
+| 목표/인수 기준 | 기준 문서 경로·절/ID | 대조·사용자 결정 | 실행 연결 |
+| --- | --- | --- | --- |
+| AC-01 기준선·격리·자동 초기화 | 프로젝트 계획 READY-01, CASE-MAC-001, REQ-01/14 | 일치. 같은 Mac synthetic만 사용한다는 승인 범위 유지 | Phase 1 |
+| AC-02 실제 기록·자료 정리·탐색 | READY-02, CASE-MAC-002/003/004, GOAL-01/02/05 | 일치. DEC-PRIORITY-01의 실제 입력 포함. 자동 DOM 성공과 사람 IME/hotkey를 구분 | Phase 2 |
+| AC-03 비교·복원·삭제·중단 복구 | READY-03, CASE-MAC-005/006/008, DATA-01~10 | 일치. 기존 D1·expected guard·append-only·같은 operation 보존 | Phase 3 |
+| AC-04 종료·재시작·기존 REST·안내 | READY-04, CASE-MAC-007/009 및 010 안내 부분 | 일치. 창 닫기=숨김 유지, 명시 종료 별도. 신규 API/실제 credential 없음 | Phase 4 |
+| AC-05 같은 기준 최종 인수 | READY-05, CASE-MAC-010 최종 감사, QUAL-01~16와 topology 계약 | 일치. 조건별 기존 품질 목표·실제 증거 필요. 공개 RC로 확대하지 않음 | Phase 5 |
+| 저장소·제품 경계 | 제품 개요 범위, 기능 지도 REQ-07/15~24, DOC-09 | 2026-11-02 사용자 답변 재사용: 현재 저장소 유지, 후속 확장 분리 | 전 단계 |
+| 기존 계획 처리 | 완료 A1~A4 / 2026-11-03 보관 질문 | 사용자 답변 “phase030에 보관 후 새 계획 (권장)”. 117개 이동·29개 phase 유지 | 보관 및 링크 정합성 |
 
-- 이전 task043 checkpoint(현재 상태 아님): 당시 task001~042는 계약별 scoped 완료였고 task042의 고정 잔여 계약은 current publication과 Graph owned I/O 두 항목이었다. Task043의 normal/compensation publication·readback 집중7PASS와 직접78PASS 뒤 Native13은234PASS/1FAIL·QuickCapture p95318ms로300ms 기준을 초과했다. Stage 측정·단독299ms는 진단 근거이며 이 실패를 대체하지 않는다. 당시 task043/A1은 미완료였고 다음은 중복 body read 제거 후보의 실제 RED→보완→동일 Native13 검증이었다. 이후 task043 scoped 완료는 위 현재 판정과 task043이 소유한다. 과거 실패는 보존하고 최신 전체gate 전 삭제action은 비활성이다.
-- 이전 task020 gate: Native23751 exit0/209 PASS/12summaries, 같은 debug/serial20warmup200samples p95284ms≤300로 scoped 완료했다. 이전318/317/338/386ms FAIL과 window306ms를 보존하며 이 PASS로 host 안정성·원인 또는 전체Phase1 완료를 주장하지 않는다. Home namespace/publication, queue directory policy와 bounded worker full-sync/join/readback 계약은 승계한다.
+계획 수립 기준선: [검증 기록](../.docs/release/evidence.md)의 2026-10-13 task077은 당시 제품 증거다. 당시 TS·Rust 승계·성능·package/restart는 이 계획의 새 PASS가 아니다. 문서/색인 변경 뒤 source fingerprint 일치를 가정하지 않는다. 현재 실행 결과는 task-list와 연결 진행 문서가 소유한다.
+
+현재 요청과 기준 프로젝트 계획 사이에 미해결 제품 범위 충돌은 없다. 보관으로 달라진 기록 위치와 활성/완료 안내만 갱신하며 기능·정책·수치를 변경하지 않는다. archived plan의 “phase030 미생성/재보관 금지”는 이전 목표 진행 당시 결정이고, 이번 명시 선택이 새 보관을 승인한다.
+
+사람 입력 session·격리 profile·지원 fault 지점의 가용성은 실행 시 확인할 전제다. 미확보 항목은 NOT RUN으로 유지하고 그 결과에 의존하는 다음 gate를 닫지 않는다. 납기·예산·새 RPO/RTO는 미지정이며 구현 착수를 위한 추가 구매/외부 환경을 가정하지 않는다.
 
 ## 3. Architecture and Boundaries
 
-Domain=삭제 자격/상태 전이, UseCase=expected version/operation identity·순서·복구 판단, Port=참조/claim/journal/storage/search 계약, Adapter=durable I/O와 mapper, React/Tauri=표현/조립. UI에서 삭제 자격을 재계산하지 않는다.
+[시스템 구조](../.docs/architecture/system.md), [문서 계약](../.docs/domains/documents/contract.md), [첨부 계약](../.docs/domains/assets/contract.md), [탐색 계약](../.docs/domains/exploration/contract.md), [데이터 정책](../.docs/policies/data-lifecycle.md)이 기준이다.
 
-같은 bootstrap app-root authority에서 shared store gate→workspace exclusive claim→Doc lock 순서를 유지한다. Authoritative reload부터 mutation/readback/파생 handoff까지 lease를 보유하고 borrowed proof의 exact root/issuer를 검증한다. Worker는 outer lease 반환 뒤 별도 admission한다. Claim/journal/live import epoch를 backup payload로 교체하지 않는다.
-
-Current catalog/exact version/Ready association/archived-inclusive Canvas가 현재 참조 authority다. History/stale projection/남은 pointer/화면 일부는 참조 증거가 아니다. 등록·연결·해제·원본 삭제를 별도 유스케이스로 유지한다. Markdown canonical, Milkdown presentation, CodeMirror 원문 modal과 공통 workspace shell은 변경하지 않는다.
+- Domain=엔티티·상태·정책, UseCase=command/query·guard·복구 순서, Port=저장/참조/parser/clock 계약, Adapter/Infrastructure=durable I/O·projection·mapper, React/Tauri=표현·플랫폼·조립. 내부 계층에 DOM/Milkdown/Tauri/DB/환경 타입을 유입하지 않는다.
+- Markdown canonical, 첫 물리적 줄 제목, current/history 별도 path를 유지한다. current catalog·current relation·archived-inclusive current Canvas가 각 authority다. UI/page 일부·stale projection·남은 pointer를 근거로 삭제 자격이나 current를 추정하지 않는다.
+- 첨부 등록/연결/해제/원본 삭제, diff 두 입력 형태, restore preview/apply, current 문서 삭제를 별도 계약으로 유지한다. shared writer gate·operation journal·expected version을 우회하지 않는다.
+- Milkdown 기본 surface·CodeMirror 원문 draft modal·unsupported fallback, root-owned recent와 Document 재개를 보존한다. 창 닫기를 앱 종료로 바꾸는 UX 변경은 이 계획이 승인하지 않는다.
 
 ## 4. Cross-Cutting Rules
 
-- C1 경계/설정: Clean/Layered·명시적 DI, 외부 I/O는 port 뒤에서 수행. 환경은 bootstrap 1회 읽어 불변 config로 전달. 기본 로컬 실행은 외부 DB/검색 서버/Git CLI/Node 설치·수동 설정 없이 자동 초기화.
-- C2 TDD/Tidy: 실제 실패 테스트→최소 구현→review→직접 소비자 회귀. 정리와 기능 변경은 분리. Fake port/config/clock/logger 사용. 기존 dirty 변경 보존, 자동 commit·일괄 포맷 금지.
-- C3 복구: complete-or-error, exact expected version/operation, durable checkpoint/readback. Busy/corrupt/redirect/limit/drift는 no-write 또는 RecoveryRequired. 재시도 중 version/association 중복 금지. 원본 삭제 성공은 exact absence와 reservation 해제 readback 이후에만 반환.
-- C4 상태/로그: 명시적 state/event/guard/실패/종료. Product/Field Debug/Development 로그 분리. 원문/bytes/제목/경로/secret 비노출. Field Debug 승인·범위·만료, Development production 기본 비활성.
-- C5 증거: terminal exit·대상·ignored/filtered·fixture·source/artifact identity 기록. 빈 출력/timeout/과거 receipt는 PASS가 아니다. 같은 Mac synthetic만 사용. Hang은 실제 프로세스/자식 진행으로 진단하며 수치·표본·durability를 낮춰 통과시키지 않는다.
-- C5 실행 보완(2026-10-08 WindowServer 진단 후): 자체 Cargo 빌드는 `-j 1`, 테스트는 `--test-threads=1`로 수행하고 GUI/패키지 실행과 중첩하지 않는다. 기존 출력 경로를 재사용한다. 이 제한은 OS 장애의 원인 확정이나 안정성 인증이 아니며 기능·성능 합격 조건은 변경하지 않는다.
-- C6 문서: PROJECT=요구/지원, README=사용 안내, ROADMAP=장기/유예, SCHEDULE=실행 순서, MVP_RELEASE=artifact 증거, plan=범위, task/receipt=상세 검증. 링크/source index를 확인하고 root recent shortcuts·마지막 문서 재개·내부 ID 비노출을 유지.
+- C1 TDD: 실제 재현 또는 실패 테스트→최소 구현→직접 소비자 회귀. 기존 계약을 검증하는 인수/측정 작업에 인위적인 제품 결함을 만들지 않는다. 새 실패 경로는 fake port/config/clock/logger와 실제 adapter 경계로 나눠 검증한다.
+- C2 Tidy First: 정리와 동작 변경을 별도 작업·커밋으로 분리한다. 대규모 리팩터링·일괄 포맷·자동 commit을 하지 않고 기존 dirty 변경을 보존한다.
+- C3 설정/외부 I/O: 환경은 bootstrap에서 한 번 검증해 불변 config로 주입한다. usecase는 port만 사용한다. 기본 실행에 외부 DB/검색/Git CLI/Node/수동 env 편집을 요구하지 않는다. fault/profile은 기존 테스트 경계에서만 제공한다.
+- C4 상태/복구: 명시 state/event/guard/terminal, 정확한 expected version·idempotent operation과 durable readback. 충돌/missing-original은 no-write, 부분 실패는 RecoveryRequired 등 typed 상태. 성공 전 current/selection 보존, 같은 요청 재시도에서 중복 생성 금지.
+- C5 로그/증거: Product/Field Debug/Development를 구분한다. 내용·첨부 bytes·원본 파일명·절대 경로·secret은 보존하지 않는다. Field Debug는 승인/범위/만료가 있는 경우만 사용한다. 결과마다 terminal·host·source/app·fixture·actual readback·PASS/FAIL/NOT RUN·cleanup을 남긴다.
+- C6 실행/품질: 자체 Cargo는 -j 1, 테스트는 --test-threads=1, TS는 --test-concurrency=1. GUI·Cargo build·성능 측정을 중첩하지 않는다. 기존 timeout/output/sample/budget을 늘리거나 durability를 제거해 통과시키지 않는다. [품질 목표](../.docs/architecture/quality-targets.md)의 경계별 조건을 사용한다.
+- C7 자원/문서: 기존 cache·고정 app/DMG·runner를 재사용하고 검증된 교체 전 정상본을 보존한다. 검증 후 이전 실행 파일/staging·자기 소유 child/profile/mount만 정리한다. [리소스 절차](../.docs/architecture/system.md#기존-리소스-재사용과-교체)와 AGENTS 준수. 요구→CASE→task/receipt를 기능 지도·검증 기록에 연결한다.
 
 ## 5. Implementation Phases
 
-### Phase 1 — 저장 경로 보호와 알려진 실패 마감
+아래는 단계별 목표와 예정된 검증이며 실제 상태는 [task-list.md](task-list.md)와 진행 문서가 소유한다. 적용 규칙 C1~C7. 단계 순서는 READY-01→05와 같다.
 
-Status: Completed — task045 최신 전체 gate와 동일 source Native PASS / C1–6
+### Phase 1 — 기준 artifact·격리·관찰 수단 확보 (READY-01 / AC-01)
 
-- 목표/대상: Native 실제 entry와 관련 import/Inbox/Canvas/document/attachment/projection/backup/migration adapter. Inventory를 재생성하지 않고 누락 authority/scope/readback만 닫는다. Private draft/operation intent도 backup membership과 부작용을 근거로 분류한다.
-- 먼저 실패할 테스트: Completed import status의 store/Doc 경합·관련/독립 reservation·삭제 current no-queue; Inbox/import journal의 corrupt/redirect/partial publication no-success; 남은 writer 우회 no-write. Source 의심은 실제 RED 전까지 결함 확정으로 표시하지 않는다.
-- 최소 구현: 실제 실패가 확인된 admission·bounded/plain I/O·durable sync/readback만 보완한다. QuickCapture 303ms 실패는 단계별 측정으로 좁히고 중복 I/O를 줄이되 claim/file sync/readback을 제거하지 않는다.
-- 작업 분할: 1A 기존 full 실행 종료/source 확인과 inventory 마감, 1B 동일 계약별 안전성 보완, 1C QuickCapture 성능 보완. 각 보완에 RED/GREEN/review를 남기고 독립 변경을 같은 task에 섞지 않는다.
-- 검증: `cargo test -p cabinet-ports -p cabinet-usecases --locked --offline`, `cargo test -p cabinet-adapters --locked --offline`; 최신 Native import/Inbox/QuickCapture/document authoring·mutation/attachment/Canvas/projection·repair/backup/migration 실제 소비자. 변경 소비자부터 실행하고 감사 종료 source에서 전체 gate를 판정한다.
-- 완료: production entry의 미확인 매핑 0, 우회/false-empty/소유권 침해 0, 최신 관련 terminal PASS/review. QuickCapture 기존 warmup20/sample200/300ms 기준을 그대로 만족하며 이전 전체 실패를 재검증 결과와 함께 보존한다.
-- 중단: 미확인 writer 또는 안전성/성능 실패가 남으면 Phase 2와 삭제 action 활성화 금지. 종료 증거 없는 실행은 확인 또는 미확인 기록 후 재실행하며 무조건 재시작하지 않는다.
+- 관찰 목표: 식별 가능한 같은 Mac 앱이 owned synthetic profile에서 자동 초기화되고, source/app/DMG·저장 readback·실제 사람 입력의 검증 수단이 분리된다. CASE-MAC-001.
+- 대상: 기존 scripts의 receipt/build/probe, Tauri bootstrap/platform path adapter와 초기화 소비자. 처음에는 read-only 확인한다.
+- 먼저 확인할 실패: stale receipt 수용, 개인 profile 혼용, 빈 성공, 초기화 실패를 정상 workspace로 표시. 부족한 도구가 실제로 발견되면 그 경계의 실패 테스트 뒤 소유권/typed-error/readback만 최소 보완한다.
+- 검증: 기존 unsigned_macos_release_runner의 collectReleaseInputFingerprint/verifyUnsignedMacosArtifactReceipt 계약으로 source/app/DMG를 대조한다. 불일치는 숨기지 않고 실행용 새 receipt가 필요한 이유를 기록한다. 기존 build/probe CLI는 Phase 5와 같은 인터페이스를 사용한다. 사람 검증은 macOS/arch·입력기·실행 방식·fixture 경계를 기록하고 첫 실행 후 store/index의 실제 상태를 읽는다.
+- 완료/중단: AC-01 PASS, 격리 소유권·내용/version/참조/journal 관찰 가능, 실패/미실행 목록·증거 위치 확보. 격리/identity/readback을 확보하지 못하면 해당 실행과 Phase 2를 시작하지 않는다.
 
-### Phase 2 — 원본 삭제 runtime과 중단 복구
+### Phase 2 — 실제 입력·첨부·같은 문서 탐색 (READY-02 / AC-02)
 
-Status: Completed — task046~049 runtime/recovery·D1 Native88/core43/adapter246 직접 gate / C1–6
+- 선행: Phase 1 PASS와 사람 입력 가능한 session. CASE-MAC-002/003/004.
+- 관찰 목표: 실제 ⌥⌘N/한글 composition으로 기록한 동일 문서를 편집·원문 적용/취소·첨부/공유/해제 후 route를 바꿔 찾아도 canonical 내용·제목·참조와 최근 문서가 일치한다.
+- 대상: React editor/source modal/추천·asset inspector·root shell/topology presentation, Tauri authoring/assets/navigation adapter. Domain 저장 모델을 변경하지 않는다.
+- 2026-11-04 사용자 요청 반영: source modal의 적용 클릭 직후 중복 클릭을 차단하고 실제 적용 진행을 표시한다. 실패에는 초안을 보존한다. 기존 명시 적용/별도 본문 저장 계약을 유지하며 별도 Native 저장 기능이나 품질 수치를 추가하지 않는다.
+- 먼저 실패할 테스트: 조합 중복·취소 draft 저장·지원 외 원문 손실·공유 원본 제거·narrow inspector 넘침·최근 문서 교체/Document 검색 점프. 실제 발견된 경계에만 재현 테스트와 최소 수정을 추가한다.
+- 검증: node scripts/build_desktop_assets.mjs 후 전체 desktop TS 명령은 Phase 5를 사용한다. 직접 회귀는 react_workspace_shell_tests.ts, desktop_tauri_authoring_transport_tests.ts, desktop_attachment_inspector_geometry_tests.ts와 변경한 editor/asset suite를 고정해 실행한다. Native는 cargo test -p cabinet-desktop-shell --locked --offline -j 1 --test document_authoring_runtime_tests --test document_assets_runtime_tests --test document_navigator_runtime_tests -- --test-threads=1. 사람 조작·해당 CASE 결과와 canonical digest/제목/association/current 참조 readback을 함께 기록한다.
+- 완료/중단: 세 CASE의 필수 자동·사람 하위 기준 모두 PASS, source 적용/취소와 unsupported 보존·공유 참조·root recent가 재열기와 일치. 사람 IME/hotkey 부재는 NOT RUN. 자동 text 주입으로 대신하거나 원문 손실 상태로 Phase 3 완료 판단을 진행하지 않는다.
 
-- 목표/대상: 기존 deletion preview/command/lifecycle을 object/catalog/FTS5/journal/startup recovery와 조립. 새 삭제 정책이나 public API를 만들지 않는다.
-- 먼저 실패할 테스트: current Document·archived Canvas 공유 참조 차단, 미사용 삭제, stale preview no-write, 저장 단계별 중단/ambiguous commit/restart, 동일 operation replay, 같은 hash 재등록 뒤 old replay 보존.
-- 최소 구현: preview/command 분리, reservation-first 및 expected guard, 정확한 원본/metadata/search 부재 확인, durable resolve, 동일 operation idempotent 재개. Missing original restore no-write와 미래 backup 제외를 직접 검증한다.
-- 검증: 직접 Domain/UseCase/adapter/Native deletion·reference·claim·journal suites, 실제 격리 저장소 reopen/readback 및 backup/restore 소비자.
-- 완료: D1이 실제 runtime에서 성립하고 history/다른 참조/독립 asset/기존 export 보존, 재시작 뒤 삭제 상태와 검색 일치, 실패를 성공으로 보고하지 않는다.
-- 중단: 참조·ownership·복구 모호성이 있으면 action은 계속 비활성. Unknown을 참조 0으로 취급하지 않는다.
+### Phase 3 — 비교·삭제·복원·실패 재시도 (READY-03 / AC-03)
 
-### Phase 3 — 기존 Assets 사용자 흐름 연결
+- 선행: Phase 2 PASS와 supported synthetic fault harness. CASE-MAC-005/006/008.
+- 관찰 목표: 명시 version diff/preview·stale 적용·정상 복원·current 삭제·asset 원본 삭제·같은 operation 재시도가 DATA-01~10을 유지하며 재시작 뒤 exact 상태를 반환한다.
+- 대상: 기존 diff/restore/current-delete/asset-usecase·reference/journal/storage/FTS port 구현과 실제 Native 소비자. 정책·새 public API를 추가하지 않는다.
+- 먼저 실패할 테스트: 중간 줄 삽입 suffix 오인, stale/missing restore write, 과거 version overwrite, archived Canvas 참조 누락, unlink 원본 삭제, current 삭제 후 Graph 부활, append/current-switch 또는 fan-out 중단 뒤 중복/허위 성공. 기존 fault 지점과 실제 경계별 no-write/재시도 검사를 우선한다.
+- 최소 구현: 재현된 guard·mapper·recovery 순서·결과/안내 결함만 수정한다. 새 fault 도구가 필요하면 격리·종료 조건·제품 영향 없는 경계를 먼저 task에 정의한다.
+- 검증: cargo test -p cabinet-usecases --locked --offline -j 1 --test document_diff_tests --test restore_document_revision_tests --test restore_target_asset_preflight_tests -- --test-threads=1. Native는 cargo test -p cabinet-desktop-shell --locked --offline -j 1 --test document_diff_runtime_tests --test asset_original_deletion_runtime_tests --test shared_attachment_restore_backup_roundtrip_e2e -- --test-threads=1 및 실제 변경 recovery 소비자 명령을 해당 task에 고정한다. CASE별 current/version/history·association/참조·object/metadata/FTS·operation journal·old/new backup membership을 전후/restart 비교한다.
+- 완료/중단: AC-03 PASS, conflict/missing no-write·append-only·D1·동일 operation·실패 selection 보존이 화면과 저장 결과에서 일치. unknown 참조를 0으로 취급하거나 데이터 손상·미확인 recovery가 남으면 다음 gate를 닫지 않는다.
 
-Status: Completed — task052 차단·취소, task053 미사용 삭제·restart, task054 실제 중단 UI 재시도·restart PASS / C1–6
+### Phase 4 — 정상 종료·재시작·사용자 안내 (READY-04 / AC-04)
 
-- 목표/대상: React/Tauri 기존 Assets의 삭제 확인·진행·차단·재시도 표현에 검증된 runtime을 연결한다. 첨부 preview geometry 수정은 기존 근거를 승계하며 UI 재설계하지 않는다.
-- 먼저 실패할 테스트: 참조 중 삭제 불가, stale 확인 차단, 실패 후 selection/context 보존, 성공 후 목록/검색/연결 표시 refresh, 중단 operation 재개 및 내부 ID/경로 비노출.
-- 최소 구현: backend eligibility/result만 표현하고 성공 전에 selection을 지우지 않는다. UI가 직접 참조 수나 삭제 자격을 계산하지 않는다.
-- 검증: 직접 desktop TS/Tauri suites. Shell 영향 시 Home/Search/Document/Graph/Canvas/Assets/Backup route 회귀, editor 영향 시 Markdown 무손실 roundtrip/fallback.
-- 완료: 기존 Assets에서 D1 확인→삭제→차단/재시도→재시작이 실제 backend와 일치하고 unlink와 원본 삭제가 별도 action으로 유지된다.
-- 중단: UI가 guard를 우회하거나 새 UI/API가 필요하면 이번 목표를 확장하지 않고 해당 행동을 보류한다.
+- 선행: Phase 3 PASS와 복구된 정상 fixture. CASE-MAC-007/009, CASE-MAC-010 안내 부분.
+- 관찰 목표: 창 숨김/재열기와 명시 종료/재시작을 구분하고, shortcut/capture·문서/참조·Canvas/Inbox/recent·기존 opt-in REST의 상태가 일치한다. 실패/복구 안내가 실제 가능한 행동을 가리킨다.
+- 대상: Tauri main lifecycle·quick_capture_host·platform shortcut/REST adapter·React 오류/안내. 기존 ExitRequested unregister와 창 hide 경계를 조사하며 코드 존재를 실제 해제 증거로 취급하지 않는다.
+- 먼저 실패할 테스트: explicit quit 시 해제 누락·중복 등록/캡처, close가 quit로 바뀜, restart 저장 유실·중복, REST disable/quit listener 잔여, typed 실패가 성공 또는 잘못된 retry 안내로 표현됨.
+- 최소 구현: 정상 lifecycle의 실제 실패를 재현해 해제/cleanup·상태 표현·사용 안내만 보완한다. smoke의 std::process::exit 결과로 정상 종료를 증명하지 않는다.
+- 검증: cargo test -p cabinet-desktop-shell --lib quick_capture_host --locked --offline -j 1 -- --test-threads=1 및 cargo test -p cabinet-desktop-shell --locked --offline -j 1 --test quick_capture_runtime_tests --test backup_recovery_runtime_tests --test local_rest_lifecycle_runtime_tests -- --test-threads=1. 같은 앱에서 실제 close/reopen·explicit quit/relaunch·human hotkey를 확인하고 별도 owned profile의 backup restore→restart readback과 synthetic REST enable/read/search/disable을 기록한다.
+- 완료/중단: AC-04와 010 안내 부분 PASS, 사람 동작·실제 저장·사용자 설명 일치, 중복 hook/process/listener 없음. 종료 원인 또는 session 안정성을 추정하지 않는다. 사람 검증/정상 종료 증거 부재는 NOT RUN이다.
 
-### Phase 4 — 같은 Mac 앱·성능·문서 인수
+### Phase 5 — 같은 기준 최종 기능·성능·앱 인수 (READY-05 / AC-05)
 
-Status: Completed — task055~077 기능/성능·latest package/app/restart·topology·exact 삭제 저장·문서/자원 감사 / C1–6
-
-- 목표/대상: 최신 동일 source의 unsigned app/DMG와 격리 synthetic profile initial→공유 참조 차단/삭제→중단 복구→restart. `scripts/build_unsigned_macos_release.mjs`의 실제 옵션/receipt 계약을 먼저 확인한다.
-- 먼저 실패할 테스트/최소 보완: packaged readback/restart 데이터 손실·성능 초과·문서 상태 불일치를 실제 실패로 기록하고 해당 경계만 수정한다.
-- 검증: `cargo test --workspace --locked --offline`, `node --experimental-strip-types --test --test-concurrency=1 apps/desktop/tests/*.ts`; 작성/첨부/diff/restore/Graph/Canvas/Search/Inbox/backup/초기화/migration 및 기존 opt-in REST 영향 회귀. Package는 동일 source/app/DMG identity를 기록한다.
-- 성능: current/history/search/link/attachment metadata·표준 current↔version/version↔version diff/restore preview p95≤300ms. Release/serial 조건·데이터 크기·warmup/sample·host 기록, current body/history 전체 scan 부재 확인. 기존 10k FTS/freshness/topology 별도 budget도 완화하지 않는다.
-- 문서: 주요 5문서의 현재/부분/미실행/과거/유예 구분, 요구→test/receipt 대응, local links/source index, `git diff --check`.
-- 완료: 최신 기능/성능/app restart terminal PASS가 source/artifact identity와 일치하고 문서 모순 0. 같은 Mac 자동 검증을 사람 GUI/clean-machine/최종 RC로 주장하지 않는다.
-- 중단: artifact drift/hang/미해소 skip은 미확인 유지. AGENTS의 clean-machine 설치 인증은 이번 사용자 제한에 따라 별도 릴리스 gate 미실행으로 표시한다.
+- 선행: CASE-MAC-001~009와 010 안내 부분 PASS, 수정 source 고정. CASE-MAC-010의 최종 증거·자원 감사는 이 단계에서 닫는다.
+- 관찰 목표: 최종 source의 필수 계약·조건별 성능·같은 receipt package/restart·사람 인수가 일치하고, 증거/문서/자원에 남은 필수 실패·미실행이 없다.
+- 대상: 변경별 직접 test와 전체 Rust/desktop 회귀, 기존 release 측정·unsigned build/probe/topology runner, 기능 지도·검증 기록·source index/사용 안내.
+- 먼저 확인할 실패/최소 보완: source/artifact drift·false-empty 응답·정확성/readback 불일치·budget 초과·필수 ignored 미실행·문서의 허위 완료를 기록하고 실패한 경계만 보완한다. 수정하면 해당 CASE와 영향 계약을 재검증한다.
+- 명령: node scripts/build_desktop_assets.mjs; node --experimental-strip-types --test --test-concurrency=1 apps/desktop/tests/*.ts; cargo test --workspace --locked --offline -j 1 -- --test-threads=1. 명령은 각각 순차 실행하고 ignored를 dev/helper/release-only/deferred로 대조한다. release 측정은 [QUAL-01~16 및 실제 WebView 조건](../.docs/architecture/quality-targets.md)과 [phase030 task057~067](phase030/task057.md)의 직접 명령/fixture/sample을 고정해 재현한다.
+- 앱 인수: node scripts/build_unsigned_macos_release.mjs --receipt-file <새 receipt JSON>; node scripts/probe_unsigned_macos_package.mjs --receipt <절대 JSON> --app <절대 app> --dmg <절대 dmg>. 기존 [최종 topology 증거](phase030/task077.md)의 runner와 1k/5k/10k 조건을 같은 새 identity에 적용한다. production-equivalent 사람 입력/정상 종료와 자동 5stage를 별도 기록한다.
+- 완료/중단: AC-05 PASS. 같은 source/app/DMG 체인·실제 terminal·정확한 결과/readback·사람 결과·조건별 수치·owned 자원 정리를 확보한다. 전체 local links/source index·기능 지도·evidence·git diff --check를 확인한다. 필수 FAIL/NOT RUN, drift, hang, 미분류 skip은 완료를 막는다.
 
 ## 6. Risks and Decisions
 
-- 승인된 추가 제어 기록 정책(2026-10-08 사용자 `권장안`): 기존 byte 상한이 없는 복구·작업 큐 제어 기록은 파일별1MiB(1,048,576bytes)를 적용한다. 적용 대상은 production 호출 inventory에서 확정하며 기존 더 엄격한 한도를 확대하지 않는다. Reader는 bounded read와 typed error를 사용하고 producer는 실제 encoded byte 길이를 publication 전에 검증한다. 상한 초과 입력은 기존 기록을 변경하지 않고 실패하며 truncation·false-empty·자동 삭제를 금지한다. 이미 존재하는 초과 기록도 보존하고 명시적 오류/복구 절차를 제공한다. 문서·첨부 원본, Home/Inbox의 기존64MiB 캐시 정책과 current pointer/identity의 기존4096byte 계약은 변경하지 않는다. Task034와 섞지 않고 후속 독립 task에서 직전/정확/초과·Unicode·producer/reader 일치·부분 실패·재시작/재시도와 기존bytes 보존을 실제 검증한다. 정책 승인은 구현 완료나 Phase1 통과를 뜻하지 않는다.
-- 목표 흔들림 방지: REQ-04 수명주기와 직접 영향 회귀만 활성. REQ-15 이후 미래 기능·MCP·신규 API 자동 편입 금지.
-- 오래된 owner/rollback 부활: payload 밖 live ownership과 exact operation 검증 승계. 새로운 generation으로 원본/metadata가 재등록되면 old cleanup/replay 권한을 인정하지 않는다.
-- 숨은 writer/조회 repair: 실제 entry와 snapshot membership으로 판정한다. 공개 메서드/테스트 존재만으로 production 등록을 추정하지 않는다.
-- 완료 기준 축소 방지: 집중 PASS·과거 package·빈 로그로 전체 성공을 선언하지 않는다. 알려진 303ms 실패는 해결 전까지 남긴다.
-- 승인된 캐시 정책(2026-10-08 사용자 `권장안`): Home/Inbox 캐시 파일별 읽기 상한은64MiB(67,108,864bytes)다. 상한 이하는 기존 데이터를 손실 없이 읽고, 초과는 typed error와 명시적 복구 경로를 제공하며 truncation·false-empty·자동 원본 삭제를 금지한다. 문서·첨부 원본의 크기나 저장 문서 수를 제한하는 정책이 아니다. Phase1/A1의 후속 독립 task에서 상한 직전/정확한 상한/상한 초과와 실패 후 원본 보존·복구를 실제 테스트하며 기존300ms 기준을 유지한다. 정책 승인과 구현 완료를 구분하고 task026에는 섞지 않는다. D1 변경·실사용 데이터/타 컴퓨터 접근·신규 외부 서비스는 별도 사용자 승인 전 실행하지 않는다.
+| 위험/결정 | 처리·종료 조건 |
+| --- | --- |
+| 자동 PASS를 사람 인수로 확대 | CASE 자동/사람 하위 결과 분리. 실제 composition/hotkey/안내 증거 전 NOT RUN. 독립 read-only 조사·재현 준비는 계속하되 dependent gate는 닫지 않음 |
+| 기존 코드에 cleanup이 있어 결함을 추측 | CloseRequested/ExitRequested·quick_capture_host 실제 경로를 관찰. smoke 강제 종료와 정상 종료 구분. 실제 RED 전 선제 rewrite 금지 |
+| source/receipt drift | archive·문서 변경도 fingerprint 영향 확인. 오래된 receipt는 historical. source/app/DMG 재대조 뒤에만 최신 PASS 표시 |
+| destructive/fault 재현 | owned synthetic만 사용. 실제 개인 데이터/OS 권한/Gatekeeper/quarantine을 변경하지 않음. original backup·history·shared asset 보존 |
+| WindowServer/session·hang 재발 | 기존 제한과 단일 실행 유지, 자기 child만 정리. 중단/관찰 사실 기록 후 원인 조사. 무제한 재실행·OS 원인/해결 단정 금지 |
+| 기존 자원·증거 소실 | 검증된 최신 고정 output만 유지, 정상본 교체 transaction 적용. 실패 증거는 sanitized 영속 경로로 남기며 이전 /tmp 소실 기록을 새 실행으로 꾸미지 않음 |
+| 기능 확장으로 목표 이탈 | 이번 여정의 계약 위반만 결함 task로 등록. 정책/저장 형식·새 기능·사용 경험의 중대한 변경은 별도 결정 전 보류 |
+| 비용·일정·후속 인증 | 새 수치/납기/예산 약속 없음. 현재 리소스 재사용. 다른 컴퓨터·Keychain·공개 RC·Git/미래 기능은 착수 조건 아님 |
+
+보관된 task/plan의 상대 경로는 작성 당시 .tasks root 기준인 경우가 있다. 원문 bytes를 수정하지 않으며 [phase030 안내](phase030/README.md)에서 현재 위치와 원래 root 경로의 해석을 제공한다. .docs/README 및 현행 증거 링크는 새 경로를 사용한다.
 
 ## 7. Definition of Done
 
-| 인수 기준 | 합격 조건 / 실패 조건 | 실행·판정 위치 |
+| 기준 | 합격/불합격과 증거 | 적용 단계 |
 | --- | --- | --- |
-| A1 저장 안전성 | 전체 writer 매핑 완료와 변경 후 전체 회귀 PASS; redirect/corrupt/limit/drift에서 권한 없는 write 또는 false-empty가 발생하면 FAIL | Phase 1, task001 inventory + 계약별 RED/GREEN + 최신 adapter/Native 전체 gate |
-| A2 삭제·복구 | 참조0만 삭제, 공유 참조/expected drift는 no-write; 단계별 중단·재시작·같은 operation 재시도에서 중복·잘못된 성공 없음 | Phase 2, 실제 격리 저장소 readback + reference/journal/recovery suites |
-| A3 기존 Assets | backend 확인→삭제/차단→재시도와 성공 후 refresh가 일치; 실패 시 selection 보존, unlink와 삭제 분리 | Phase 3, TS/Tauri 소비자 테스트와 같은 Mac 앱 흐름 |
-| A4 통합·성능·문서 | 최신 동일 source/artifact의 기능·restart PASS, 기존 조건·budget 유지, 문서 상태 모순0; 과거 receipt/단독 PASS로 최신 실패를 대체하면 FAIL | Phase 4, 전체 Rust/TS·성능 측정·app receipt·문서 링크 검증 |
+| AC-01 | CASE-MAC-001의 식별·격리·자동 초기화·readback 준비 PASS. 개인 데이터 혼용/불명 identity는 FAIL | Phase 1 |
+| AC-02 | CASE-MAC-002/003/004 필수 자동·사람 결과 PASS. 조합/원문/공유 참조/탐색 불일치는 FAIL | Phase 2 |
+| AC-03 | CASE-MAC-005/006/008의 no-write·history/backup 보존·D1·idempotent 복구/restart exact PASS. 허위 성공/중복/손상은 FAIL | Phase 3 |
+| AC-04 | CASE-MAC-007/009와 010 안내 부분 PASS. hide/quit·hook/listener·backup/restart·실제 안내 일치. 미관찰은 NOT RUN | Phase 4 |
+| AC-05 | 같은 최종 기준의 전체 계약·기존 성능/규모·package/restart·사람 인수·문서·자원 감사 PASS. 모든 CASE-MAC-001~010 필수 결과에 FAIL/NOT RUN 없음 | Phase 5 |
 
-전체 writer 보호와 known failure 마감, 실제 삭제/recovery/Assets, D1, 최신 기능·성능·앱 restart 증거와 주요 문서 통일을 모두 충족해야 완료다. 과거 완료 경계는 승계하되 변경 source의 소비자는 다시 검증한다. 미실행 외부 인증 gate는 명시한다.
+각 기준은 실제 시각/host/arch·입력기·source/app/DMG·fixture·명령/terminal·응답·전후/restart readback·PASS/FAIL/NOT RUN·증거 링크·정리 결과가 있어야 완료다. 코드/테스트/문서 작성·build 성공·checkbox·과거 aggregate만으로 제품 결과를 대신하지 않는다. 최신 source 수정 후 필요한 CASE/소비자를 다시 확인한다.
 
-## 8. Next Actions
+이 완료가 의미하는 것은 승인된 **같은 Mac 실사용 준비 확인**이다. 다른 컴퓨터/실제 개인 데이터 장기 사용·production identity·서명·공개 RC·모든 장애 또는 host 안정성 인증이 아니다.
 
-현재 계획의 필수 다음 작업은 없다. [task077](task077.md)에서 A1~A4 모든 승인된 요구의 증거·문서·자원 감사를 완료했다. [task076](task076.md)의 actual deletion retry/restart 저장 검증과 task077 final receipt-bound 공식5stage/topology를 구분한다. 미실행 외부 인증과 다음 제품 범위는 별도 승인 전 활성화하지 않으며, 재보관·자동 commit은 하지 않는다.
+## 8. Execution Tracking
 
-1. Task043의 actual publication/recovery와 직접78PASS/Native235PASS/p95297ms를 승계한다. Root→Doc join·Ready, by-id snapshot/path mapping/identity/pointer guard·durable sync 계약을 유지한다. Diagnostic은 인수 gate가 아니며 이전312/318ms 실패를 삭제하지 않는다.
-2. Task044의 Graph/control/Root 실제 RED/GREEN·직접/library·Native242PASS/p95262ms를 승계하고 같은 계약을 다시 구현하지 않는다. Current catalog·selected FTS5·recovery discovery도 승계하며 Graph snapshot에 제어 기록1MiB 정책을 임의 적용하지 않는다. 고정 목록 밖 새 후보는 production 호출과 D1/A1 영향 증거가 없으면 추가하지 않는다.
-3. Task045의 전체 port/usecase/adapter1649PASS와 동일 source Native242PASS/p95262ms·고정 매핑·분류된ignore를 승계한다. 현재 code가 변경되지 않았으므로 같은 A1 gate를 중복 실행하지 않는다. 이후 변경에는 직접 소비자와 필요한 회귀를 다시 검증한다.
-4. Task046~049 D1/runtime·task050~054 기존 Assets·task074~076 최신 앱 인수를 승계한다. 현재 다음 단계는 task077 최종 감사이며 task051을 다시 활성화하지 않는다. 자동 commit·재보관·신규 범위 편입은 하지 않는다.
-
-과거 full gate의307/335/732ms 및 profile333ms 실패와 보완 경과는 [task022](task022.md)에 보존한다. 이후 집중 PASS는 해당 source·계약의 근거이며 과거 실패 원인, host 안정성 또는 최신 전체 인증을 대신하지 않는다. 현재 우선순위는 위 목록만 따른다.
+상세 목표·의존 순서·남은 작업은 [task-list.md](task-list.md), 실제 개발·검증 결과는 연결된 taskNNNN-MMMM.md, 짧은 재개 요약은 [state.md](state.md)가 소유한다. 이 문서에는 작업별 진척·즉시 지시·재시도 일지를 누적하지 않는다. 각 task가 선행 인수 결과와 기준 계약을 연결하며, 필수 검증이 미완료이면 해당 단계 완료를 선언하지 않는다.

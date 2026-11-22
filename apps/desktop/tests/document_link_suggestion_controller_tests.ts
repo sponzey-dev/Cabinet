@@ -77,6 +77,54 @@ test("indexed provider uses an explicit bounded workspace query and maps safe ti
   );
 });
 
+test("bounded title windows cannot commit candidates with unverified duplicates beyond the page", async () => {
+  const provider = createIndexedDocumentLinkSuggestionProvider({
+    async getDocumentNavigator(): Promise<DocumentNavigatorResult> {
+      return { workspaceId: "workspace-1", view: "Tree", state: "Ready", nextCursor: "64",
+        items: Array.from({ length: 64 }, (_, i) => ({ documentId: `doc-${i}`, title: i === 0 ? "Candidate" : `Candidate ${i}`, path: `notes/${i}.md`, collections: [], tags: [], favorite: false })) };
+    },
+  });
+  const result = await provider.search(query("candidate", 1));
+  assert.equal(result.completeness, "BoundedMatchSet");
+  assert.ok(result.candidates.length > 0);
+  assert.ok(result.candidates.every(candidate => candidate.availability === "Ambiguous" && candidate.insertionText === undefined));
+});
+
+test("indexed title queries include NFC and NFD matches before checking duplicate titles", async () => {
+  const calls: string[] = [];
+  const title = "캐비닛";
+  const provider = createIndexedDocumentLinkSuggestionProvider({
+    async getDocumentNavigator(input): Promise<DocumentNavigatorResult> {
+      calls.push(input.filter!);
+      const decomposed = input.filter === "캐".normalize("NFD");
+      return { workspaceId: "workspace-1", view: "Tree", state: "Ready", items: [{
+        documentId: decomposed ? "nfd-doc" : "nfc-doc", title: decomposed ? title.normalize("NFD") : title,
+        path: "notes/current.md", collections: [], tags: [], favorite: false,
+      }] };
+    },
+  });
+  const result = await provider.search(query("캐", 2));
+  assert.deepEqual(calls.sort(), ["캐", "캐".normalize("NFD")].sort());
+  assert.equal(result.candidates.length, 2);
+  assert.ok(result.candidates.every(candidate => candidate.availability === "Ambiguous"));
+});
+
+test("oversized title query is explicit invalid input and long NFC titles do not send an oversized NFD query", async () => {
+  const calls: DocumentNavigatorQuery[] = [];
+  const provider = createIndexedDocumentLinkSuggestionProvider({
+    async getDocumentNavigator(input: DocumentNavigatorQuery): Promise<DocumentNavigatorResult> {
+      calls.push(input);
+      return { workspaceId: "workspace-1", view: "Tree", state: "EmptyResult", items: [] };
+    },
+  });
+  await assert.rejects(provider.search(query("x".repeat(129), 1)), (error: unknown) => error instanceof DocumentLinkSuggestionProviderError && error.code === "DOCUMENT_LINK_SUGGESTION_INVALID_QUERY");
+  assert.equal(calls.length, 0);
+  const title = "가".repeat(120);
+  await provider.search(query(title, 2));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].filter, title);
+});
+
 test("indexed provider reports a complete window and stable failures without leaking query text", async () => {
   const complete = createIndexedDocumentLinkSuggestionProvider({
     async getDocumentNavigator(): Promise<DocumentNavigatorResult> {
@@ -229,6 +277,56 @@ test("controller waits for composition end and close invalidates an outstanding 
   await loading;
 
   assert.equal(controller.snapshot().status, "Closed");
+  assert.deepEqual(controller.snapshot().candidates, []);
+});
+
+test("composition prefix queries remain non-committable and ignore stale responses", async () => {
+  const calls: DocumentLinkSuggestionQuery[] = [];
+  const pending = new Map<number, ReturnType<typeof deferredResult>>();
+  const controller = createDocumentLinkSuggestionController({
+    search(query) {
+      calls.push(query);
+      const request = deferredResult();
+      pending.set(query.requestGeneration, request);
+      return request.promise;
+    },
+  });
+  await controller.dispatch({ type: "CompositionStarted" });
+  const first = controller.dispatch({ type: "CompositionQueryChanged", context: context("doc-a", 2, 5, "인") });
+  const latest = controller.dispatch({ type: "CompositionQueryChanged", context: context("doc-a", 2, 6, "인수") });
+  assert.equal(calls.length, 2);
+  pending.get(calls[1]!.requestGeneration)!.resolve(result(calls[1]!.requestGeneration, "인수 기준선"));
+  await latest;
+  assert.equal(controller.snapshot().status, "AwaitingQuery");
+  assert.deepEqual(controller.snapshot().candidates.map(item => item.title), ["인수 기준선"]);
+  assert.equal(controller.snapshot().selectedIndex, undefined);
+  await controller.dispatch({ type: "SelectionSelected", index: 0 });
+  assert.equal(controller.snapshot().selectedIndex, undefined);
+  pending.get(calls[0]!.requestGeneration)!.resolve(result(calls[0]!.requestGeneration, "오래된 결과"));
+  await first;
+  assert.deepEqual(controller.snapshot().candidates.map(item => item.title), ["인수 기준선"]);
+  const ended = controller.dispatch({ type: "CompositionEnded", context: context("doc-a", 2, 6, "인수") });
+  assert.equal(controller.snapshot().status, "Loading");
+  pending.get(calls[2]!.requestGeneration)!.resolve(result(calls[2]!.requestGeneration, "인수 기준선"));
+  await ended;
+  assert.equal(controller.snapshot().status, "Ready");
+  assert.equal(controller.snapshot().selectedIndex, 0);
+});
+
+test("removing an active prefix during composition clears stale candidates without ending composition", async () => {
+  const pending = deferredResult();
+  let generation = 0;
+  const controller = createDocumentLinkSuggestionController({
+    search(query) { generation = query.requestGeneration; return pending.promise; },
+  });
+  await controller.dispatch({ type: "CompositionStarted" });
+  const query = controller.dispatch({ type: "CompositionQueryChanged", context: context("doc-a", 2, 5, "인") });
+  await controller.dispatch({ type: "CompositionContextCleared" });
+  assert.equal(controller.snapshot().status, "AwaitingQuery");
+  assert.equal(controller.snapshot().context, undefined);
+  pending.resolve(result(generation, "늦은 결과"));
+  await query;
+  assert.equal(controller.snapshot().status, "AwaitingQuery");
   assert.deepEqual(controller.snapshot().candidates, []);
 });
 

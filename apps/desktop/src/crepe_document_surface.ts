@@ -237,7 +237,7 @@ export function createCrepeDocumentSurfaceAdapter(
               options.onInlineImageCreated(markdown, currentRevision + 1);
               return;
             }
-            const restoredMarkdown = restoreCabinetMarkdownSyntaxWithRegistry(markdown, currentAssetImageRegistry);
+            const restoredMarkdown = restoreCabinetMarkdownSyntaxWithRegistry(markdown, currentAssetImageRegistry, currentBody);
             if (restoredMarkdown === currentBody) return;
             currentBody = restoredMarkdown;
             currentPresentation = presentEditorMarkdown(restoredMarkdown, cabinetSyntax);
@@ -266,6 +266,7 @@ export function createCrepeDocumentSurfaceAdapter(
         const exported = restoreCabinetMarkdownSyntaxWithRegistry(
           crepe.getMarkdown(),
           currentAssetImageRegistry,
+          currentBody,
         );
         lastExportStatus = "Succeeded";
         lastExportErrorCode = undefined;
@@ -300,6 +301,7 @@ export function createCrepeDocumentSurfaceAdapter(
         const exported = restoreCabinetMarkdownSyntaxWithRegistry(
           crepe.getMarkdown(),
           currentAssetImageRegistry,
+          currentBody,
         );
         lastExportStatus = "Succeeded";
         lastExportErrorCode = undefined;

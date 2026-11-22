@@ -3,6 +3,19 @@ import test from "node:test";
 
 import { filterGraphDisplayNodes, presentGraphNodes } from "../src/graph_display_presenter.ts";
 
+test("graph presenter distinguishes a named unresolved target from its raw identity without losing the name", () => {
+  const presented = presentGraphNodes([
+    { id: "인수", kind: "unresolved_link", label: "인수", availability: "missing", canNavigate: false },
+    { id: "없는 문서", kind: "unresolved_link", label: "없는 문서", availability: "missing", canNavigate: false },
+    { id: "opaque-link-key", kind: "unresolved_link", label: "안전한 대상 이름", availability: "missing", canNavigate: false },
+  ]);
+  assert.deepEqual(presented.map(node => [node.identity, node.label, node.canNavigate]), [
+    ["인수", "미해결 링크: 인수", false],
+    ["없는 문서", "미해결 링크: 없는 문서", false],
+    ["opaque-link-key", "안전한 대상 이름", false],
+  ]);
+});
+
 test("graph presenter uses resolved titles and never falls back to node identity", () => {
   const nodes = [
     { id: "doc-secret-1", kind: "document" as const, label: "설계 문서", breadcrumbLabel: "프로젝트 / 설계", availability: "available" as const, canNavigate: true, tags: ["cabinet", "지식/설계"], createdAtEpochMs: 1_784_064_000_000 },
