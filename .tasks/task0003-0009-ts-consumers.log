@@ -1,0 +1,26 @@
+✔ desktop navigator controller dispatches model query and maps ready result (1.104ms)
+✔ desktop navigator controller uses the full-text search port for a search query (0.310666ms)
+✔ desktop navigator controller does not invent search metrics for ordinary navigator queries (0.089334ms)
+✔ desktop navigator controller returns safe retryable failure and rejects invalid query (0.227292ms)
+✔ desktop navigator controller result stays generation-bound for stale response guard (0.084458ms)
+✔ React navigator renders semantic five-view controls filter and ready metadata (6.992833ms)
+✔ React navigator renders explicit global search duration metadata without inventing it (3.625ms)
+✔ React navigator renders explicit asset search results as a separate truthful group (1.349042ms)
+✔ React navigator exposes a bounded overlay close action through search escape (0.44775ms)
+✔ React navigator routes global search overlay keyboard handling through the modal policy (0.113417ms)
+✔ React navigator renders loading empty degraded failed and retry states (4.142875ms)
+✔ React navigator renders only the bounded result window and explicit range actions (4.617416ms)
+✔ React navigator presents a bounded escaped search snippet without path fallback (1.009708ms)
+✔ navigator transport maps client query to dedicated snake case Tauri request (0.829042ms)
+✔ navigator transport maps asset search query to dedicated snake case Tauri request (0.140875ms)
+✔ desktop composite transport routes asset search through the navigator boundary (0.181833ms)
+✔ navigator transport maps document search query to dedicated snake case Tauri request (0.120125ms)
+✔ navigator transport rejects wrong commands and malformed native responses (0.087375ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 430.67025

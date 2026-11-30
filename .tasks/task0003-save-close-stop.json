@@ -1,0 +1,9 @@
+{
+  "pid": 99151,
+  "exactOwnedProfileAndProcessValidated": true,
+  "requestedSignal": "SIGTERM",
+  "reason": "native UI bridge unavailable; end synthetic manual test before sequential build",
+  "profileRetained": true,
+  "normalQuitAcceptance": "NOT_ASSESSED",
+  "humanAcceptance": "INCOMPLETE"
+}

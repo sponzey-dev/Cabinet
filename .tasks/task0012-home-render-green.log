@@ -1,0 +1,14 @@
+✔ home shows that a backup exists without asserting freshness (5.764458ms)
+✔ React desktop home renders semantic loading and command-backed ready content (3.281209ms)
+✔ React desktop home renders empty, degraded, failed, and retry states safely (3.13275ms)
+✔ React desktop home follows the Penpot 20260721 workspace composition (2.809583ms)
+✔ home knowledge map renders authoritative graph labels and connection counts without internal identities (1.537083ms)
+✔ home knowledge map reports loading, empty, and failed graph states truthfully (2.787083ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 236.83275

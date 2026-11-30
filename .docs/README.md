@@ -25,7 +25,7 @@
 | 개발 실행 단계·검증·DoD | [개발 계획](../.tasks/plan.md) | 프로젝트 계획 READY-01~05와 연결 |
 | 과거 검증 결과·artifact 한계 | [검증 기록](release/evidence.md) | task/receipt 원본 보존 |
 
-기능의 존재, 명세 확정, 구현 완료, 자동 검증, 사람의 실사용 확인, 공개 출시를 서로 바꿔 쓰지 않는다. 현재 실사용 계획은 CASE-MAC-001 PASS, CASE-MAC-002~004 PARTIAL, 이후 본 인수 NOT RUN이다. [현재 검증 기록](release/evidence.md#현재-인수--ready-02-진행-중)과 연결된 실행 문서에서 source/fixture·자동/실제 UI/사람 결과를 구분한다.
+기능의 존재, 명세 확정, 구현 완료, 자동 검증, 사람의 실사용 확인, 공개 출시를 서로 바꿔 쓰지 않는다. 현재 실사용 계획의 CASE-MAC-001~010과 READY-01~05를 완료했다. [현재 검증 기록](release/evidence.md#현재-인수--ready-05-진행-중)과 연결된 실행 문서에서 source/fixture·자동/실제 UI/사람 결과를 구분한다.
 
 ## 기존 문서 이관
 
@@ -43,7 +43,7 @@
 
 실행·참고 자료의 위치와 역할은 다음과 같다.
 
-- [개발 실행 계획](../.tasks/plan.md): 현재 실사용 준비의 범위·단계·검증·완료 조건. READY-01을 마치고 READY-02 실행 중이며 실제 상태는 task-list/진행 문서가 소유한다.
+- [개발 실행 계획](../.tasks/plan.md): 실사용 준비의 범위·단계·검증·완료 조건. READY-01~05를 완료했으며 실제 결과는 task-list/진행 문서가 소유한다.
 - [phase030](../.tasks/phase030/README.md): 완료된 첨부 A1~A4의 plan/state/task001~077·receipt·로그 117개를 2026-11-03 사용자 선택으로 이동했다. 기존 phase001~029는 유지한다. 원문과 새 실행 결과를 구분한다.
 - [OpenAPI 계약](../contracts/openapi/source.md): 기존 선택적 REST의 machine-readable 계약 안내. 스키마는 이동하지 않았다.
 - 각 소스 디렉터리의 source.md: 구현 파일 색인. 제품 정책을 새로 소유하지 않는다.

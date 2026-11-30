@@ -1,0 +1,14 @@
+{
+  "appDigest": "25ae21808caf2edfc2235c6d6bca358ee6efa59d82c8dd8c9c82124678e1e513",
+  "userAnswer": "커맨드+S 동작 안함",
+  "actualSourceApplyAndSave": "NOT_ACCEPTED",
+  "durableAddedFragment": "ABSENT",
+  "existingBodyAndHistory": "PRESERVED",
+  "followupUserAnswer": "‘원문 편집’ 창이 계속 열려 있음",
+  "modalAfterCommandS": "OPEN",
+  "cause": "DRAFT_NOT_COMMITTED_WITH_COMMAND_S_EXPLICIT_APPLY_PENDING",
+  "actualExplicitApplyResult": "PENDING_USER_RESPONSE",
+  "actualFallbackReopen": "NOT_CONFIRMED",
+  "scope": "source_apply_report_only",
+  "wholeCase002": "INCOMPLETE_SOURCE_APPLY_AND_REMAINING_CASES"
+}

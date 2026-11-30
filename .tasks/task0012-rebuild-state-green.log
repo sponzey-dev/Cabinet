@@ -1,0 +1,16 @@
+
+running 8 tests
+test backup_manifest_entry_rejects_invalid_checksum_and_ownership ... ok
+test backup_package_manifest_accepts_optional_non_zero_creation_time ... ok
+test backup_package_manifest_rejects_unknown_schema_missing_class_and_duplicate_class ... ok
+test backup_package_manifest_requires_every_authoritative_and_rebuildable_data_class ... ok
+test restore_waits_for_projection_rebuild_before_completion ... ok
+test restore_workflow_enforces_preview_validation_confirmation_apply_and_reopen_order ... ok
+test restore_workflow_exposes_cancel_cleanup_and_rollback_paths ... ok
+test schema_two_requires_capture_metadata_while_schema_one_remains_readable_without_it ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling cabinet-domain v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.99s
+     Running tests/backup_package_tests.rs (target/debug/deps/backup_package_tests-33d3d1d38657f31f)

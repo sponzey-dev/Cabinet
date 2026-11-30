@@ -1,0 +1,8 @@
+
+running 3 tests
+test tests::local_opener_materializes_a_read_only_named_copy_before_launch ... ok
+test tests::local_opener_rejects_missing_and_non_file_objects_before_launch ... ok
+test tests::macos_launcher_reports_open_process_failure ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+

@@ -1,0 +1,25 @@
+{
+  "date": "2026-11-03",
+  "red": {
+    "ui": "legacy get_link_overview unsupported in actual composite transport; persisted after native cold restart",
+    "transportController": { "passed": 1, "failed": 3, "exitCode": 1 },
+    "native": { "passed": 0, "failed": 2, "exitCode": 101 },
+    "core": { "passed": 2, "failed": 2, "exitCode": 101 },
+    "pagination": { "passed": 0, "failed": 4, "exitCode": 1 }
+  },
+  "green": {
+    "coreCommand": "cargo test -p cabinet-usecases --locked --offline -j 1 --test get_link_overview_tests -- --test-threads=1",
+    "core": { "passed": 4, "failed": 0, "ignored": 0, "exitCode": 0 },
+    "nativeCommand": "cargo test -p cabinet-desktop-shell --locked --offline -j 1 --test document_backlinks_runtime_tests --test document_navigator_runtime_tests --test knowledge_graph_runtime_tests --test v2_knowledge_search_runtime_tests -- --test-threads=1",
+    "native": { "passed": 13, "failed": 0, "ignored": 1, "exitCode": 0, "ignoredReason": "existing selected FTS release-only latency; required separately by task0017" },
+    "tsCommand": "node --experimental-strip-types --test --test-concurrency=1 apps/desktop/tests/desktop_link_overview_controller_tests.ts apps/desktop/tests/desktop_react_authoring_workbench_tests.ts apps/desktop/tests/tauri_document_backlinks_transport_tests.ts apps/desktop/tests/document_link_activation_controller_tests.ts apps/desktop/tests/desktop_tauri_discovery_transport_tests.ts apps/desktop/tests/react_workspace_shell_tests.ts",
+    "ts": { "passed": 89, "failed": 0, "skipped": 0, "exitCode": 0 },
+    "assetsCommand": "node scripts/build_desktop_assets.mjs",
+    "assetsExitCode": 0,
+    "diffCheckExitCode": 0,
+    "launchHelperOutsideReceiptArgument": "expected LOCAL_APP_ARGUMENT_INVALID; no app launched"
+  },
+  "humanInput": "NOT_RUN",
+  "actualAppAfterFix": "PASS_SCOPED_BACKLINKS_EMPTY_CURRENT_TITLE_OPEN_NO_WRITE_COLD_RESTART",
+  "remainingCase004": "FAIL_INCOMING_LOCAL_GRAPH_AND_OTHER_ROUTE_HUMAN_CRITERIA_NOT_RUN"
+}

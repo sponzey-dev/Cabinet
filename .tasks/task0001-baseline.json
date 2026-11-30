@@ -1,0 +1,90 @@
+{
+  "recordedAtUtc": "2026-11-03T01:11:23.777Z",
+  "platform": "darwin",
+  "arch": "arm64",
+  "productVersion": "27.2",
+  "buildVersion": "26B123",
+  "node": "v26.0.0",
+  "cargo": "cargo 1.94.0 (Homebrew)",
+  "currentSource": {
+    "digest": "9ad5b5643e5827b1d70924f38f73138e5675c94c463549ec86b3d4037a4ec872",
+    "fileCount": 1446
+  },
+  "historicalReceipt": {
+    "relative": ".tasks/phase030/task077-final-release-receipt.json",
+    "sourceFingerprint": "c58de2a462a9dbcba3ee1cc05be5e96c5f0b18cd1b631e87587feeca2e2e9e36",
+    "sourceFileCount": 1445,
+    "appDigest": "a42c9bc7869adfa36b55e6145ad0b8aa7bb0c9b16d1cd70aa950bdc505834b85",
+    "dmgDigest": "069a64624a0b844b7690d5ce2c348e69028e1b3fb0092ca48308b3d630193f8d",
+    "signed": false
+  },
+  "currentReceiptVerification": {
+    "status": "FAIL",
+    "code": "RELEASE_RECEIPT_MISMATCH"
+  },
+  "resources": [
+    {
+      "relative": "target/debug",
+      "exists": true,
+      "type": "directory",
+      "bytes": null,
+      "modifiedUtc": "2026-10-27T04:55:43.758Z"
+    },
+    {
+      "relative": "target/release",
+      "exists": true,
+      "type": "directory",
+      "bytes": null,
+      "modifiedUtc": "2026-10-27T04:59:55.844Z"
+    },
+    {
+      "relative": "target/aarch64-apple-darwin/release",
+      "exists": true,
+      "type": "directory",
+      "bytes": null,
+      "modifiedUtc": "2026-10-27T04:55:24.497Z"
+    },
+    {
+      "relative": "apps/desktop/dist",
+      "exists": true,
+      "type": "directory",
+      "bytes": null,
+      "modifiedUtc": "2026-10-13T02:25:32.668Z"
+    },
+    {
+      "relative": "target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app",
+      "exists": true,
+      "type": "directory",
+      "bytes": null,
+      "modifiedUtc": "2026-10-13T02:27:29.586Z"
+    },
+    {
+      "relative": "target/aarch64-apple-darwin/release/bundle/dmg/Sponzey Cabinet_1.0.0_aarch64.dmg",
+      "exists": true,
+      "type": "file",
+      "bytes": 12601563,
+      "modifiedUtc": "2026-10-13T02:27:50.006Z"
+    },
+    {
+      "relative": "target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app/Contents/MacOS/cabinet-desktop-shell",
+      "exists": true,
+      "type": "file",
+      "bytes": 19742832,
+      "modifiedUtc": "2026-10-13T02:27:29.521Z"
+    },
+    {
+      "relative": "target/aarch64-apple-darwin/release/bundle/.unsigned-release-previous",
+      "exists": false
+    }
+  ],
+  "executableKind": "Mach-O 64-bit executable arm64",
+  "bundleEntries": [
+    "dmg",
+    "macos"
+  ],
+  "processes": [],
+  "appLaunched": false,
+  "artifactRebuilt": false,
+  "actualPersonalDataAccessed": false,
+  "assessment": "HISTORICAL_RECEIPT_NOT_CURRENT_FRESH_IDENTITY_REQUIRED"
+}

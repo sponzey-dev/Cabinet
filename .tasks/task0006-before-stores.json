@@ -1,0 +1,30 @@
+{
+  "stage": "before",
+  "app": "ebd491ddb6942f54138fd442de0a6fb380f25f8d1f19b32216e8304379f655e7",
+  "stores": {
+    "authoring-current": {
+      "files": 15,
+      "digest": "ce323fc508e2c98edb25d4374f007831690618615fbe75cfff5e4945408486c5"
+    },
+    "document-current-pointers": {
+      "files": 5,
+      "digest": "ad323e1f21371fb6ce7852bcc9fe098ba1238c39d5726ed3559daa6aa6cd7b70"
+    },
+    "document-versions": {
+      "files": 159,
+      "digest": "c0ff9d1712c09613f0182eb203473fb2f8bceda060bf68e59d69d4284d28496e"
+    },
+    "assets": {
+      "files": 3,
+      "digest": "7ea2e885933a6e0bd4a40298b3866efcb97a2f4c78b1a2b7ca7b41d5fa50c548"
+    },
+    "current-document-attachment-projections": {
+      "files": 5,
+      "digest": "b3ae428d479f30f9d75bb1d170687c67c2d35f8cffbaf8e729e7be6d7e2fab57"
+    },
+    "document-operation-journal-store": {
+      "files": 44,
+      "digest": "539b129b00daf8a936922a89b3f617eef8c3163d29066b538715503220149ea4"
+    }
+  }
+}

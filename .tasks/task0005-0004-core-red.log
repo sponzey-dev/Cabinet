@@ -1,0 +1,82 @@
+
+running 8 tests
+test asset_and_unresolved_filters_apply_to_the_second_hop_and_keep_backend_counts ... FAILED
+test bounded_traversal_is_deterministic_has_no_dangling_edges_and_reports_backend_counts ... ok
+test cycles_and_same_source_occurrences_keep_stable_unique_edge_identities ... FAILED
+test deleted_center_and_deleted_endpoint_cannot_be_revived_by_retained_pointers ... FAILED
+test depth_two_outgoing_reads_the_next_source_but_never_the_third_hop ... FAILED
+test incoming_direction_is_applied_at_each_hop_instead_of_only_at_the_root ... FAILED
+test projection_only_query_also_honors_depth_instead_of_silently_accepting_it ... FAILED
+test stale_root_and_stale_second_hop_fail_closed_with_an_explicit_degraded_status ... FAILED
+
+failures:
+
+---- asset_and_unresolved_filters_apply_to_the_second_hop_and_keep_backend_counts stdout ----
+
+thread 'asset_and_unresolved_filters_apply_to_the_second_hop_and_keep_backend_counts' (21800437) panicked at crates/cabinet-usecases/tests/local_graph_depth_tests.rs:176:5:
+assertion `left == right` failed
+  left: ["a", "b"]
+ right: ["a", "b", "c"]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- cycles_and_same_source_occurrences_keep_stable_unique_edge_identities stdout ----
+
+thread 'cycles_and_same_source_occurrences_keep_stable_unique_edge_identities' (21800440) panicked at crates/cabinet-usecases/tests/local_graph_depth_tests.rs:63:5:
+assertion `left == right` failed
+  left: ["a", "b"]
+ right: ["a", "b", "c"]
+
+---- deleted_center_and_deleted_endpoint_cannot_be_revived_by_retained_pointers stdout ----
+
+thread 'deleted_center_and_deleted_endpoint_cannot_be_revived_by_retained_pointers' (21800441) panicked at crates/cabinet-usecases/tests/local_graph_depth_tests.rs:83:5:
+assertion `left == right` failed
+  left: ["a", "b"]
+ right: ["a"]
+
+---- depth_two_outgoing_reads_the_next_source_but_never_the_third_hop stdout ----
+
+thread 'depth_two_outgoing_reads_the_next_source_but_never_the_third_hop' (21800442) panicked at crates/cabinet-usecases/tests/local_graph_depth_tests.rs:33:5:
+assertion `left == right` failed
+  left: ["a", "b"]
+ right: ["a", "b", "c"]
+
+---- incoming_direction_is_applied_at_each_hop_instead_of_only_at_the_root stdout ----
+
+thread 'incoming_direction_is_applied_at_each_hop_instead_of_only_at_the_root' (21800444) panicked at crates/cabinet-usecases/tests/local_graph_depth_tests.rs:45:5:
+assertion `left == right` failed
+  left: ["a", "b"]
+ right: ["a", "b", "c"]
+
+---- projection_only_query_also_honors_depth_instead_of_silently_accepting_it stdout ----
+
+thread 'projection_only_query_also_honors_depth_instead_of_silently_accepting_it' (21800448) panicked at crates/cabinet-usecases/tests/local_graph_depth_tests.rs:137:5:
+assertion `left == right` failed
+  left: ["a", "b"]
+ right: ["a", "b", "c"]
+
+---- stale_root_and_stale_second_hop_fail_closed_with_an_explicit_degraded_status stdout ----
+
+thread 'stale_root_and_stale_second_hop_fail_closed_with_an_explicit_degraded_status' (21800450) panicked at crates/cabinet-usecases/tests/local_graph_depth_tests.rs:100:5:
+assertion `left == right` failed
+  left: Clean
+ right: Degraded
+
+
+failures:
+    asset_and_unresolved_filters_apply_to_the_second_hop_and_keep_backend_counts
+    cycles_and_same_source_occurrences_keep_stable_unique_edge_identities
+    deleted_center_and_deleted_endpoint_cannot_be_revived_by_retained_pointers
+    depth_two_outgoing_reads_the_next_source_but_never_the_third_hop
+    incoming_direction_is_applied_at_each_hop_instead_of_only_at_the_root
+    projection_only_query_also_honors_depth_instead_of_silently_accepting_it
+    stale_root_and_stale_second_hop_fail_closed_with_an_explicit_degraded_status
+
+test result: FAILED. 1 passed; 7 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling libc v0.2.186
+   Compiling cpufeatures v0.2.17
+   Compiling sha2 v0.10.9
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.09s
+     Running tests/local_graph_depth_tests.rs (target/debug/deps/local_graph_depth_tests-ee8327d2db3b9030)
+error: test failed, to rerun pass `-p cabinet-usecases --test local_graph_depth_tests`

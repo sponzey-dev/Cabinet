@@ -1,0 +1,46 @@
+✖ graph presenter distinguishes a named unresolved target from its raw identity without losing the name (1.328084ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 73.210208
+
+✖ failing tests:
+
+test at apps/desktop/tests/graph_display_presenter_tests.ts:6:1
+✖ graph presenter distinguishes a named unresolved target from its raw identity without losing the name (1.328084ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      [
+        '인수',
+  +     '인수',
+  -     '미해결 링크: 인수',
+        false
+      ],
+      [
+        '없는 문서',
+  +     '없는 문서',
+  -     '미해결 링크: 없는 문서',
+        false
+      ],
+      [
+        'opaque-link-key',
+        '안전한 대상 이름',
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/graph_display_presenter_tests.ts:12:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ '인수', '인수', false ], [ '없는 문서', '없는 문서', false ], [ 'opaque-link-key', '안전한 대상 이름', false ] ],
+    expected: [ [ '인수', '미해결 링크: 인수', false ], [ '없는 문서', '미해결 링크: 없는 문서', false ], [ 'opaque-link-key', '안전한 대상 이름', false ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

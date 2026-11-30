@@ -1,0 +1,9 @@
+{
+  "scope": "owned-synthetic-current-graph-only",
+  "unresolvedNodeCount": 1,
+  "knownUserInputIsUnresolvedIdentity": true,
+  "nativeUnresolvedLabelMapper": "bounded_safe_graph_label(node.id, fallback)",
+  "rendererRejectsExactLabelIdentity": true,
+  "sourceReference": "apps/desktop/src-tauri/src/lib.rs:12482",
+  "rawIdentitiesOrContentLogged": false
+}

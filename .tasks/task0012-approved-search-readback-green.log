@@ -1,0 +1,20 @@
+
+running 1 test
+test tests::restore_does_not_complete_when_ready_search_readback_is_missing ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 42 filtered out; finished in 1.26s
+
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+warning: unused import: `BackupRestoreStore`
+   --> apps/desktop/src-tauri/src/lib.rs:141:37
+    |
+141 | use cabinet_ports::backup_restore::{BackupRestoreStore, WorkspaceRestoreHandoff, WorkspaceRestoreHandoffError};
+    |                                     ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `cabinet-desktop-shell` (lib test) generated 1 warning (run `cargo fix --lib -p cabinet-desktop-shell --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.10s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)

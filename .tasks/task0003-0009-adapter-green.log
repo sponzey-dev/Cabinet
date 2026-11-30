@@ -1,0 +1,35 @@
+
+running 5 tests
+test catalog_rejects_corruption_without_raw_content ... ok
+test catalog_remove_is_idempotent_isolated_and_durable_across_restart ... ok
+test catalog_resolves_exact_title_slug_and_path_after_restart ... ok
+test catalog_resolves_relative_paths_from_source_and_rejects_workspace_escape ... ok
+test catalog_returns_unresolved_ambiguous_and_isolates_workspaces ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+
+running 5 tests
+test absent_catalog_distinguishes_new_empty_workspace_from_unavailable_current_index ... ok
+test current_title_pages_preserve_duplicates_skip_deleted_current_and_do_not_read_bodies_or_history ... ok
+test redirected_title_catalog_is_not_followed ... ok
+test title_index_cannot_override_current_metadata_or_a_missing_pointer ... ok
+test title_index_capacity_and_byte_budget_fail_closed_without_repairs ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.46
+   Compiling serde_core v1.0.228
+   Compiling syn v2.0.118
+   Compiling serde_json v1.0.150
+   Compiling serde v1.0.228
+   Compiling bitflags v2.13.0
+   Compiling serde_derive v1.0.228
+   Compiling pulldown-cmark v0.13.4
+   Compiling security-framework v3.7.0
+   Compiling uuid v1.23.3
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.31s
+     Running tests/durable_document_link_catalog_tests.rs (target/debug/deps/durable_document_link_catalog_tests-95be1695e2951a5d)
+     Running tests/local_current_title_navigator_projection_tests.rs (target/debug/deps/local_current_title_navigator_projection_tests-00fafc9115d39c10)

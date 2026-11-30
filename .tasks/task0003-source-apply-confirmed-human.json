@@ -1,0 +1,14 @@
+{
+  "appDigest": "25ae21808caf2edfc2235c6d6bca358ee6efa59d82c8dd8c9c82124678e1e513",
+  "userAnswer": "창이 닫히고 문구가 보임",
+  "actualExplicitApplyClosesDialog": "PASS",
+  "actualTextVisible": "USER_REPORTED",
+  "durableDocumentChanged": true,
+  "earlierHistoryPreserved": true,
+  "fullExpectedFragment": "ABSENT",
+  "specificExpectedMarkerInDurableSource": "ABSENT",
+  "actualAppliedInputScope": "PENDING_CLARIFICATION",
+  "actualFullFragmentPreservation": "NOT_ACCEPTED_PENDING_INPUT_SCOPE",
+  "scope": "explicit_apply_after_source_command_s_report",
+  "wholeCase002": "INCOMPLETE_SOURCE_APPLY_AND_REMAINING_CASES"
+}

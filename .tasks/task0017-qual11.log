@@ -1,0 +1,28 @@
+
+running 1 test
+test local_query_paths_meet_p95_300ms_goal_on_small_fixture ... query_benchmark fixture=small documents=50 warmup=0 samples=20 target=CurrentDocumentLookup p95_ms=0.054 budget_ms=300
+query_benchmark fixture=small documents=50 warmup=0 samples=20 target=HistoryListLookup p95_ms=0.125 budget_ms=300
+query_benchmark fixture=small documents=50 warmup=0 samples=20 target=SpecificVersionLookup p95_ms=0.053 budget_ms=300
+query_benchmark fixture=small documents=50 warmup=0 samples=20 target=SearchLookup p95_ms=0.063 budget_ms=300
+query_benchmark fixture=small documents=50 warmup=0 samples=20 target=LinkBacklinkLookup p95_ms=0.026 budget_ms=300
+query_benchmark fixture=small documents=50 warmup=0 samples=20 target=PermissionAwareGraphLookup p95_ms=0.013 budget_ms=300
+query_benchmark fixture=small documents=50 warmup=0 samples=20 target=AssetMetadataLookup p95_ms=0.072 budget_ms=300
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+
+
+running 1 test
+test standard_markdown_diff_and_restore_preview_paths_meet_p95_300ms_goal ... document_diff_benchmark fixture=standard-markdown body_lines=1024 warmup=5 samples=20 target=CurrentToVersionDiff p95_ms=0.265 budget_ms=300
+document_diff_benchmark fixture=standard-markdown body_lines=1024 warmup=5 samples=20 target=VersionToVersionDiff p95_ms=0.252 budget_ms=300
+document_diff_benchmark fixture=standard-markdown body_lines=1024 warmup=5 samples=20 target=RestorePreview p95_ms=0.302 budget_ms=300
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Compiling smallvec v1.15.2
+   Compiling rusqlite v0.40.2
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+    Finished `release` profile [optimized] target(s) in 9.92s
+     Running tests/query_performance_benchmarks.rs (target/release/deps/query_performance_benchmarks-b3b6302374b106b7)
+     Running tests/standard_document_diff_performance_tests.rs (target/release/deps/standard_document_diff_performance_tests-1ca02d6e8be34e96)

@@ -1,0 +1,61 @@
+{
+  "kind": "macos-personal-readiness-blocked-audit-v2",
+  "observedAtUtc": "2026-11-04 03:29:13 UTC",
+  "previousObservedAtUtc": "2026-11-04 03:27:28 UTC",
+  "equivalentBlockingCondition": "Required actual Phase2 app/person acceptance unavailable: pending recommendation Korean-input reply and unavailable native/browser UI host; preserve the questioned live app until the reply",
+  "consecutiveGoalTurnsWithSameBlockingCondition": 3,
+  "turns": [
+    {
+      "ordinal": 1,
+      "classification": "progress",
+      "evidence": "Current-title Native adapter and bounded NFC/NFD guards built/launched as app66fa; unchanged leading-tag regression reproduced and fixed with isolated 37PASS; required actual recommendation question pending"
+    },
+    {
+      "ordinal": 2,
+      "classification": "progress",
+      "evidence": "Owned helper confirms live nonterminal app; CUA inventory confirms both hosts unavailable. Existing attachment/Canvas actual evidence reconciled, remaining failure/unsupported UI gap identified, stale execution-before/all-NOT-RUN statements corrected in six owning documents; focused 189-link and CASE status checks pass"
+    },
+    {
+      "ordinal": 3,
+      "classification": "verified wait and impasse audit",
+      "evidence": "Specific owned verification process confirmed live again by helper: profileOwned=true/processAlive=true/processTerminal=false/rootEntryCount=24. Read-only CUA inventory again reports native pipe startup failed and browser host unavailable. No real actor reply arrived. Current partial tasks and phase dependencies reviewed: remaining Phase2 steps require actual app/person evidence or a coordinated end to the human test; READY-03 through READY-05 cannot start. No product test or build was repeated"
+    }
+  ],
+  "currentOwnedApp": {
+    "pid": 35904,
+    "runnerSession": 74222,
+    "processAliveAtHelperCheck": true,
+    "processTerminalAtHelperCheck": false,
+    "profileOwned": true,
+    "appDigest": "66fa21d8122eebf0391f060d07f892dd9c9d495a7d1bed2ed3f977fa222c3e87",
+    "sourceFingerprint": "73df5e5a493f3fa9582ee940d8c2a3b8f9b61bb5e98b54c98ff354347a45e10c",
+    "laterTagSourceChangePackaged": false
+  },
+  "toolErrors": [
+    "Sky Computer Use native pipe startup failed",
+    "The browser access host is unavailable"
+  ],
+  "pendingObservation": "In recommendation fixture document, real Korean input of unfinished wikilink, explicit Down/Enter choice exactly once, then Command-S save",
+  "remainingPhase2": [
+    "actual unique/duplicate recommendation selection and Korean composition",
+    "actual capture-to-Inbox opening and publication",
+    "actual unsupported/external-open failure guidance",
+    "new tag-preservation artifact and authoritative readback"
+  ],
+  "independentWorkAssessment": {
+    "currentChanges": "Focused codec/consumer tests passed; evidence reconciliation and relevant documentation consistency complete. Do not repeat valid tests without a changed boundary",
+    "appBuild": "Do not mutate/quit/rebuild the app while the specific human verification remains pending",
+    "laterPhases": "READY-03 through READY-05 remain gated by READY-02"
+  },
+  "preservation": {
+    "keepOwnedAppAndProfile": true,
+    "appManipulatedThisTurn": false,
+    "cargoBuildOrPerformanceStartedThisTurn": false,
+    "personalDataOrOsSecurityChanged": false
+  },
+  "goalStatus": "blocked",
+  "blockedThresholdReached": true,
+  "resumeCondition": "Receive the pending real input/save observation or restore the UI host; coordinate completion of the protected human test before modifying or replacing the app",
+  "fullObjectiveComplete": false,
+  "acceptanceCriteriaChanged": false
+}

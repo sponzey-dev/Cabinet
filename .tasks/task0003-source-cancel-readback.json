@@ -1,0 +1,45 @@
+{
+  "requestedNewlineFixtures": [
+    {
+      "physicalLines": 5,
+      "lineFeeds": 4,
+      "exactRequestedTwoLines": false,
+      "bytes": 57,
+      "historyEntries": 9,
+      "manualEditMarkerPresent": true,
+      "originalTwoLinePrefixPreserved": true,
+      "initialSnapshotPreserved": true,
+      "bodySha256": "a2fb485e41b24b316d44478a431bd173957500027334588760dbd70aee8d9429",
+      "historyBodySha256": [
+        "1dc1e60f5df699cb597708d034a4d38917664f433369d57d9cbeebc1bc1a4cbd",
+        "10aa3b0890499aabd337909848ebc418c87cf8217cef74bc6a4cf5f0aaf8b50e",
+        "93518589cc09b3f03ba986b326b290b31fc357a9f906aa3ecd06763623e5c8d8",
+        "10aa3b0890499aabd337909848ebc418c87cf8217cef74bc6a4cf5f0aaf8b50e",
+        "db6f4e82488f80d89e70c524d5acd2d6b5329610b1ba39b77e5e93ead1772cc7",
+        "94c7b6296b2fa0c21301992153dda2b902b9856b5264565d4d33c7c29340e261",
+        "a2fb485e41b24b316d44478a431bd173957500027334588760dbd70aee8d9429",
+        "94c7b6296b2fa0c21301992153dda2b902b9856b5264565d4d33c7c29340e261",
+        "a2fb485e41b24b316d44478a431bd173957500027334588760dbd70aee8d9429"
+      ],
+      "cancelMarkerSeenInHistory": false,
+      "cancelMarkerPresent": false,
+      "applyMarkerPresent": false
+    }
+  ],
+  "sourceFingerprint": "6aa76104e6db386457d4462edd32506100fbbd15f01167ee36279b0057290a46",
+  "appDigest": "25ae21808caf2edfc2235c6d6bca358ee6efa59d82c8dd8c9c82124678e1e513",
+  "currentGraphProjections": 9,
+  "cleanGraphProjections": 9,
+  "missingOrStaleGraphProjections": 0,
+  "currentDocuments": 9,
+  "verifiedCurrentCommittedPointerHistory": 9,
+  "minimumHistoryCount": 1,
+  "exactSearchDocuments": 9,
+  "missingOrMismatchedSearch": 0,
+  "rawContentOrIdentitiesLogged": false,
+  "actualHideReopenEvidence": "prior_app_separate_user_response",
+  "actualGraphUI": "NOT_RUN",
+  "readOnlyObserver": true,
+  "sourceModalPhase": "cancel",
+  "sourceCancelNoWrite": true
+}

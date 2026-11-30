@@ -1,0 +1,24 @@
+
+running 1 test
+test catalog_rejects_redirected_manifest ... FAILED
+
+failures:
+
+---- catalog_rejects_redirected_manifest stdout ----
+
+thread 'catalog_rejects_redirected_manifest' (29175889) panicked at crates/cabinet-adapters/tests/durable_backup_package_store_tests.rs:247:5:
+assertion `left == right` failed
+  left: Ok(BackupCatalogPage { records: [BackupCatalogRecord { package_id: BackupJobId { value: "package-1" }, manifest: BackupPackageManifest { schema_version: 2, entries: [BackupManifestEntry { data_class: CurrentDocuments, ownership: Authoritative, record_count: 2, byte_count: 40, checksum_sha256: "ee7e7a2601f960a044087691a0b8723ea01c652df90646ac69ba34030653af93" }, BackupManifestEntry { data_class: VersionHistory, ownership: Authoritative, record_count: 1, byte_count: 9, checksum_sha256: "f7063e093ffacd89f559332c160e6dec6ec5b69dde3abff8623e512609018eb2" }, BackupManifestEntry { data_class: CanvasRecords, ownership: Authoritative, record_count: 1, byte_count: 15, checksum_sha256: "ae769e4b06c8edbe0ea473756c7862818c59d2b35a9a5a805443d10d93db7196" }, BackupManifestEntry { data_class: AssetMetadata, ownership: Authoritative, record_count: 1, byte_count: 17, checksum_sha256: "21810e4fc764adb10a74f9428195b1734e1d06f96e79591a834d197129500104" }, BackupManifestEntry { data_class: AssetObjects, ownership: Authoritative, record_count: 1, byte_count: 18, checksum_sha256: "d13257c517b6053845560b0bc0d8464691e229f533a5822f6b0ba071ea4edfcf" }, BackupManifestEntry { data_class: AssetAssociations, ownership: Authoritative, record_count: 1, byte_count: 20, checksum_sha256: "46f762a0f88dc9effb6c4fa2811d8efb0b1f8e50f214b8c8bc81df3769922aee" }, BackupManifestEntry { data_class: CaptureInboxMetadata, ownership: Authoritative, record_count: 1, byte_count: 20, checksum_sha256: "3f3cd5d4135971acba6029bd72c077fa820a7f585616e0f1dcf69b9edfcff8f6" }, BackupManifestEntry { data_class: GraphRebuildMetadata, ownership: Rebuildable, record_count: 1, byte_count: 62, checksum_sha256: "a84ff98073833be3e63681bbc6124cc21c9e2631676f92b19266044ba5901b17" }, BackupManifestEntry { data_class: SearchRebuildMetadata, ownership: Rebuildable, record_count: 1, byte_count: 63, checksum_sha256: "3f4072aa6ad0c96e9105ed01c120e01984a63dfde3b078e68256fb94eb832542" }], created_at_epoch_ms: Some(1795479987506) } }], next_cursor: None })
+ right: Err(CorruptedCatalog)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    catalog_rejects_redirected_manifest
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.14s
+
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.81s
+     Running tests/durable_backup_package_store_tests.rs (target/debug/deps/durable_backup_package_store_tests-911482a6cc69d103)
+error: test failed, to rerun pass `-p cabinet-adapters --test durable_backup_package_store_tests`

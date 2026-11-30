@@ -1,0 +1,65 @@
+
+running 3 tests
+test empty_known_is_distinct_from_legacy_unknown ... ok
+test known_snapshots_report_added_removed_unchanged_in_asset_order ... ok
+test label_change_is_explicit_and_not_reported_as_remove_add ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test attachment_only_revision_is_part_of_authoritative_diff ... ok
+test authoritative_diff_preserves_legacy_attachment_unknown ... ok
+test current_to_version_reads_pointer_and_two_committed_records_only ... ok
+test injected_policy_preserves_too_large_as_a_non_error_outcome ... ok
+test missing_and_corrupt_authoritative_data_are_typed_failures ... ok
+test version_pair_does_not_read_current_pointer ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+test compare_current_to_version_uses_current_and_specific_snapshot_without_history_list ... ok
+test compare_document_versions_maps_sync_limit_to_stable_retryable_error ... ok
+test compare_document_versions_reports_not_found_for_missing_target ... ok
+test compare_middle_insertion_keeps_following_lines_equal ... ok
+test compare_rejects_invalid_target_before_repository_access ... ok
+test compare_two_versions_uses_specific_snapshots_without_current_or_history_list ... ok
+test current_to_version_and_version_to_version_share_the_same_diff_contract ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 10 tests
+test applying_diff_operations_reconstructs_every_small_target_sequence ... ok
+test byte_and_line_limits_accept_exact_boundary_and_reject_one_over ... ok
+test context_size_controls_hunk_content_without_changing_full_sequence ... ok
+test deletion_and_replacement_create_deterministic_separate_hunks ... ok
+test diff_policy_rejects_zero_limits_and_context_larger_than_line_limit ... ok
+test hunk_limit_returns_typed_too_large_instead_of_empty_complete ... ok
+test line_endings_are_normalized_and_trailing_newline_is_explicit_metadata ... ok
+test middle_insertion_preserves_sequence_and_one_based_coordinates ... ok
+test title_delta_uses_first_physical_markdown_line_and_is_separate_from_hunks ... ok
+test unicode_and_long_identical_lines_remain_equal_deterministically ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Compiling version_check v0.9.5
+   Compiling generic-array v0.14.7
+   Compiling typenum v1.20.1
+   Compiling libc v0.2.186
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling cpufeatures v0.2.17
+   Compiling cfg-if v1.0.4
+   Compiling cabinet-domain v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-domain)
+   Compiling cabinet-ports v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-ports)
+   Compiling sha2 v0.10.9
+   Compiling similar v3.1.1
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.47s
+     Running tests/attachment_diff_tests.rs (target/debug/deps/attachment_diff_tests-c4d1f2cc0b38075f)
+     Running tests/authoritative_document_diff_tests.rs (target/debug/deps/authoritative_document_diff_tests-846de4927411720c)
+     Running tests/compare_document_versions_tests.rs (target/debug/deps/compare_document_versions_tests-4064e51a2c9ccc89)
+     Running tests/document_diff_tests.rs (target/debug/deps/document_diff_tests-7dbaa625da05b2e8)

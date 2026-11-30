@@ -1,0 +1,41 @@
+✔ attachment baseline: a metadata-only native commit makes an unrefreshed authoring save conflict (0.992417ms)
+✔ attachment readback advances the exact save base before appending an image reference (0.215542ms)
+✔ metadata-only attachment readback preserves unsaved draft and revision until that draft is saved (0.150209ms)
+✔ attachment readback rejects a changed canonical body without replacing a local draft (0.397459ms)
+✔ attachment readback storage failure preserves the current draft and reports a typed failure (0.134ms)
+✔ late attachment readback cannot replace another opened document (0.121917ms)
+✔ late attachment readback cannot rewind a newer accepted current version (0.127458ms)
+✔ attachment readback cannot rebase an in-flight save (0.143167ms)
+✔ attachment reconciliation uses the last successfully saved body as its base (0.175209ms)
+✔ sequential attachment commits advance the same draft base without duplicate text revisions (0.21475ms)
+✔ a rebased failed save gets a new operation identity for its changed expected version (0.219917ms)
+✔ a no-change attachment readback preserves a failed save and its retry identity (0.182333ms)
+✔ external version coordinator transition keeps unsaved revision dirty and rejects stale bases (0.056375ms)
+✔ successful attachment mutations synchronize the current document graph projection (3.062833ms)
+✔ attachment projection synchronization is skipped without an exact document identity (1.5365ms)
+✔ attachment completion reconciles the authoring version before automatic image-reference edits (1.435666ms)
+✔ inline image completion adopts each committed version and guards captured source before editing (0.633625ms)
+✔ authoring controller opens edits and saves only at the 800ms boundary (1.183083ms)
+✔ authoring controller preserves canonical wikilink Markdown in save payload and durable readback (0.349042ms)
+✔ authoring controller keeps one save in flight and queues a newer exact revision (0.8215ms)
+✔ authoring controller exposes retry close discard and repair-required read-only recovery (1.035792ms)
+✔ authoring controller clears only the exact persisted document deleted by the command (0.145666ms)
+✔ authoring controller ignores a stale native completion revision (0.231083ms)
+✔ authoring controller keeps the latest document when concurrent opens complete out of order (0.147875ms)
+✔ authoring controller verifies the durable document before reporting saved (0.1635ms)
+✔ authoring controller reports a failed save when durable readback is stale (0.163167ms)
+✔ authoring controller applies matching metadata readback without replacing a dirty body (0.170208ms)
+✔ authoring controller rejects metadata readback for another identity or version (0.083875ms)
+✔ save coordinator enforces 800ms autosave boundary and manual save (1.384959ms)
+✔ edit during save queues newer revision after matching success (0.114625ms)
+✔ stale completion is ignored while matching failure supports retry (0.080209ms)
+✔ close guard discard and read-only recovery preserve explicit intent (0.429041ms)
+✔ close cancellation restores the prior recoverable state and read-only can close explicitly (0.095875ms)
+ℹ tests 33
+ℹ suites 0
+ℹ pass 33
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 405.916416

@@ -1,0 +1,8 @@
+{"time": "2026-11-23T00:51:09.616014+00:00", "stage_work_restore_graph": ["backupCreate", {}, [], 2]}
+{"time": "2026-11-23T00:51:10.387884+00:00", "stage_work_restore_graph": ["restoreConfirm", {}, ["staging"], 2]}
+{"time": "2026-11-23T00:51:11.178286+00:00", "stage_work_restore_graph": ["restoreConfirm", {}, ["applying"], 2]}
+{"time": "2026-11-23T00:51:11.437796+00:00", "stage_work_restore_graph": ["restoreConfirm", {"pending": 6}, ["reopening"], 0]}
+{"time": "2026-11-23T00:51:11.692014+00:00", "stage_work_restore_graph": ["restoreDocument", {"ready": 4, "pending": 1, "indexing": 1}, ["completed"], 2]}
+{"time": "2026-11-23T00:51:11.953208+00:00", "stage_work_restore_graph": ["restoreAssetsDocument", {"ready": 6}, ["completed"], 2]}
+{"time": "2026-11-23T00:51:12.212998+00:00", "stage_work_restore_graph": ["restoreAssetsLinkedDocument", {"ready": 6}, ["completed"], 2]}
+{"time": "2026-11-23T00:51:25.433221+00:00", "stage_work_restore_graph": ["restoreAssetsLinkedDocument", {"ready": 6}, ["completed"], 3]}

@@ -1,0 +1,39 @@
+
+running 6 tests
+test confirmation_is_required_before_restore_io_and_confirmed_restore_completes ... FAILED
+test confirmed_restore_preserves_current_asset_bytes_when_workspace_is_busy ... FAILED
+test native_runtime_creates_and_previews_ui_safe_complete_manifest ... ok
+test native_runtime_lists_bounded_backup_catalog_after_restart ... ok
+test restore_runtime_starts_statuses_and_runs_a_durable_operation ... FAILED
+test startup_recovery_and_cancel_return_stable_operation_results ... ok
+
+failures:
+
+---- confirmation_is_required_before_restore_io_and_confirmed_restore_completes stdout ----
+
+thread 'confirmation_is_required_before_restore_io_and_confirmed_restore_completes' (33610995) panicked at apps/desktop/src-tauri/tests/backup_recovery_runtime_tests.rs:188:5:
+assertion failed: completed.ok
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- confirmed_restore_preserves_current_asset_bytes_when_workspace_is_busy stdout ----
+
+thread 'confirmed_restore_preserves_current_asset_bytes_when_workspace_is_busy' (33611057) panicked at apps/desktop/src-tauri/tests/backup_recovery_runtime_tests.rs:79:5:
+released authority must permit the same request: DesktopBackupRecoveryResponse { ok: false, state: "RecoveryRequired", manifest: None, confirmation_ready: None, operation_id: Some("busy-restore"), recovery: None, error_code: Some("RESTORE_ASSET_SEARCH_READBACK_FAILED"), retryable: true }
+
+---- restore_runtime_starts_statuses_and_runs_a_durable_operation stdout ----
+
+thread 'restore_runtime_starts_statuses_and_runs_a_durable_operation' (33611237) panicked at apps/desktop/src-tauri/tests/backup_recovery_runtime_tests.rs:261:5:
+assertion failed: completed.ok
+
+
+failures:
+    confirmation_is_required_before_restore_io_and_confirmed_restore_completes
+    confirmed_restore_preserves_current_asset_bytes_when_workspace_is_busy
+    restore_runtime_starts_statuses_and_runs_a_durable_operation
+
+test result: FAILED. 3 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.35s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.16s
+     Running tests/backup_recovery_runtime_tests.rs (target/debug/deps/backup_recovery_runtime_tests-8ad7847ac41f4925)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --test backup_recovery_runtime_tests`

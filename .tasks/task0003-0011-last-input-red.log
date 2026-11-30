@@ -1,0 +1,32 @@
+✖ source apply immediately locks one captured draft and shows progress until completion (487.899667ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 912.386292
+
+✖ failing tests:
+
+test at apps/desktop/tests/source_editor_apply_feedback_tests.ts:24:1
+✖ source apply immediately locks one captured draft and shows progress until completion (487.899667ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   '원문 확인\n\n[[대상 문서]]\n\n초안 보존'
+  -   '원문 확인\n\n[[대상 문서]]\n\n초안 보존\n마지막 입력'
+    ]
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/source_editor_apply_feedback_tests.ts:67:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '원문 확인\n\n[[대상 문서]]\n\n초안 보존' ],
+    expected: [ '원문 확인\n\n[[대상 문서]]\n\n초안 보존\n마지막 입력' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

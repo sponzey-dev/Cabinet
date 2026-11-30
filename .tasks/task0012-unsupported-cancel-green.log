@@ -1,0 +1,44 @@
+✔ backup catalog loads independently and selects only a loaded package (0.568833ms)
+✔ durable backup start remains creating until completed status is validated (0.52275ms)
+✔ completed backup keeps the native nine-class manifest when its catalog is loaded (0.101333ms)
+✔ durable backup cancellation maps abandoned operation to cancelled UI state (0.089417ms)
+✔ confirmed restore starts durable staging and polls only to native terminal state (0.146541ms)
+✔ restore remains in progress while projections rebuild (0.287708ms)
+✔ successful recovery refreshes the same restore operation status (0.157125ms)
+✔ restore cancellation is unavailable after staging or during cleanup (0.115708ms)
+✔ restore confirmation cannot call client before validated preview (0.090625ms)
+✔ validated preview exposes all backup classes and confirmation state (0.129083ms)
+✔ reopen rollback is explicit and does not become completed (0.101959ms)
+✔ rollback failure remains recovery required and retryable (0.081334ms)
+✔ dismiss closes only a validated confirmation without native I/O (0.058791ms)
+✔ backup surface renders accessible confirmation only for validated preview (6.877584ms)
+✔ restore confirmation cancel button and Escape share one dismissal callback (0.639167ms)
+✔ restore confirmation explains replacement and rebuild impact without internal data (1.638833ms)
+✔ failed restore preview exposes retry without a confirm action (1.273334ms)
+✔ retryable backup failure exposes retry while terminal failure does not (1.842583ms)
+✔ cleanup-required state exposes recovery without an unsupported cancel (0.906625ms)
+✔ recovery-required state is never presented as completed (0.867667ms)
+✔ created manifest exposes restore validation action (1.115291ms)
+✔ legacy backup manifest labels missing creation time (1.345083ms)
+✔ creating backup exposes durable progress and cancel action (1.333041ms)
+✔ idle backup surface exposes navigation and creation contracts without identifiers (1.390958ms)
+✔ backup surface uses the shared primary navigation contract without injecting Search as a route (0.17675ms)
+✔ applying restore exposes cancel only while native operation is staging (2.265166ms)
+✔ backup catalog renders safe selectable summaries and load more without package identity (1.820417ms)
+✔ backup safety panel summarizes latest local backup without package identity or paths (1.297084ms)
+✔ restore status accepts the nonterminal projection rebuild state (0.587542ms)
+✔ backup transport maps all commands and returns immutable typed results (1.551125ms)
+✔ failed durable restore handoff is never returned as a completed transport result (0.337791ms)
+✔ backup transport rejects native failure, malformed classes, and sensitive fields (0.290708ms)
+✔ backup transport accepts the current native manifest with capture inbox metadata (0.14925ms)
+✔ backup transport accepts legacy manifest without creation time (0.084209ms)
+✔ backup transport preserves explicit restore recovery-required state (0.09725ms)
+✔ backup catalog transport rejects duplicate, unsorted, and sensitive records (0.224709ms)
+ℹ tests 36
+ℹ suites 0
+ℹ pass 36
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 341.436458

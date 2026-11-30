@@ -1,0 +1,26 @@
+{
+  "appDigest": "fa7ae0d8872084227471b91d7bd80efb911a153e27ec1a4ab412f953a0df98e3",
+  "sourceFingerprint": "3196a1e337e8a1344b21571f0de69e1c5e230a54093bf9374d02ff289e5c1256",
+  "scope": "automated capture/inbox and restart",
+  "results": [
+    {
+      "flag": "--packaged-ui-smoke",
+      "terminal": "PASS",
+      "markers": [
+        "phase015_packaged_ui_smoke_initial=passed",
+        "quick_capture_inbox_workflow_verified=true",
+        "error_count=0"
+      ]
+    },
+    {
+      "flag": "--packaged-ui-smoke-restart",
+      "terminal": "FAIL",
+      "code": 1,
+      "safe": [
+        "error_count=1",
+        "error_code=PHASE017_PACKAGED_UI_RESTART_CANVAS_CATALOG_SELECT_FAILED"
+      ]
+    }
+  ],
+  "profileCleaned": true
+}

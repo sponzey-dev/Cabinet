@@ -1,0 +1,12 @@
+
+running 4 tests
+test desktop_lifecycle_keeps_running_only_after_a_successful_rotation ... ok
+test desktop_lifecycle_keeps_the_published_endpoint_after_a_successful_rotation ... ok
+test desktop_lifecycle_publishes_an_actual_bound_endpoint_only_while_running ... ok
+test desktop_lifecycle_rolls_back_a_failed_bind_without_leaking_an_endpoint ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.41s
+     Running tests/local_rest_lifecycle_runtime_tests.rs (target/debug/deps/local_rest_lifecycle_runtime_tests-e8c83f7f869ceb68)

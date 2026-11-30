@@ -1,0 +1,13 @@
+
+running 5 tests
+test durable_navigator_runtime_returns_camel_case_ready_page_after_restart ... ok
+test durable_navigator_runtime_returns_empty_and_safe_invalid_responses ... ok
+test durable_navigator_runtime_returns_retryable_sanitized_corruption_failure ... ok
+test native_current_title_query_reports_corrupt_current_catalog_instead_of_empty_success ... ok
+test native_title_query_reads_committed_current_catalog_without_a_seeded_navigator_snapshot ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 21.08s
+     Running tests/document_navigator_runtime_tests.rs (target/debug/deps/document_navigator_runtime_tests-4caa8c4887e04040)

@@ -1,0 +1,47 @@
+✔ timeline plan uses authoritative time and identity tie-break without guessing unknown nodes (1.883916ms)
+✔ timeline state preserves cursor through pause and restores the full graph at terminal states (0.5225ms)
+✔ timeline visibility is immutable and only exposes edges with two visible endpoints (0.4025ms)
+✔ timeline renderer projection preserves topology and position while applying visibility (2.532917ms)
+✔ Sigma mapper forwards hidden node and edge attributes without dropping identity (0.307833ms)
+✔ timeline projection keeps enabled presentation tags attached to visible current documents (0.705333ms)
+✔ timeline tag visibility does not synthesize unrelated nodes or bypass explicit endpoint guards (0.140958ms)
+✔ timeline tick scheduler owns one pending callback and cancels replacement (1.60875ms)
+✔ timeline tick scheduler disposes pending work and rejects later requests (0.259125ms)
+✔ Sigma topology mapper creates safe bounded attributes and rejects invalid graph identity (1.224667ms)
+✔ Sigma topology mapper applies appearance without changing graph identity (0.109375ms)
+✔ label fade maps to a bounded zoom-aware Sigma size threshold (0.05475ms)
+✔ maximum label fade keeps center selected neighbor and pinned labels visible (0.091125ms)
+✔ Sigma topology mapper gives presentation tag nodes and relations distinct bounded colors (0.07525ms)
+✔ Sigma drag threshold treats sub-pixel jitter as click and starts at the 6px boundary (0.059333ms)
+✔ Sigma topology adapter bridges mount update camera focus fit resize and events (0.543ms)
+✔ Sigma topology adapter disposes vendor runtime and blocks post-dispose operations (0.105917ms)
+✔ Sigma topology adapter releases a runtime that resolves after route disposal (0.127916ms)
+✔ tag projection creates deterministic deduplicated non-navigable tag nodes (0.821583ms)
+✔ tag projection disabled preserves the source topology without changing count semantics (0.068042ms)
+✔ topology renderer model derives selected neighbors without hiding unrelated nodes (0.814083ms)
+✔ topology renderer model rejects blank labels and internal identity fallbacks (0.232125ms)
+✔ topology orchestrator applies transient neighborhood emphasis and restores base emphasis without layout (0.536334ms)
+✔ topology orchestrator uses renderer transient emphasis without rebuilding large models (0.110875ms)
+✔ topology orchestrator forwards safe context and background decisions (0.135333ms)
+✔ topology orchestrator reports initial readiness only after current layout positions are applied (0.318ms)
+✔ topology orchestrator maps display data and applies only current layout generation (0.179875ms)
+✔ topology orchestrator maps the same click to Canvas selection without activation (0.089834ms)
+✔ topology orchestrator preserves positions and active layout when only selection changes (0.254958ms)
+✔ topology orchestrator updates appearance without layout and applies force generation explicitly (0.1815ms)
+✔ topology orchestrator owns camera resize and deterministic disposal (0.243625ms)
+✔ topology orchestrator pauses updates and resumes only the latest model generation (0.1605ms)
+✔ topology orchestrator mounts a compact graph without starting automatic layout (0.222583ms)
+✔ topology orchestrator reset removes temporary positions starts a new layout and fits (0.39475ms)
+✔ topology orchestrator pins dragged position and preserves it across later layout results (0.36ms)
+✔ visual preference maps bounded display and force percentages without vendor types (0.953875ms)
+✔ preferred renderer model applies mode groups without changing topology (2.588333ms)
+✔ preferred renderer model applies the same tag toggle before group and renderer mapping (0.210417ms)
+✔ force update scheduler coalesces latest value and cancels on dispose (0.166167ms)
+ℹ tests 39
+ℹ suites 0
+ℹ pass 39
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 687.283542

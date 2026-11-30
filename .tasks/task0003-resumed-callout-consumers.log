@@ -1,0 +1,12 @@
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✔ default-crepe export and formatting preserve unchanged tags, escaped literals and callouts (430.312083ms)
+✔ milkdown-core export and formatting preserve unchanged tags, escaped literals and callouts (272.569625ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3790.24625

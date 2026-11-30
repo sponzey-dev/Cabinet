@@ -1,0 +1,47 @@
+
+running 7 tests
+test tests::backup_restore_handoff_failure_persists_recovery_required ... ok
+test tests::backup_restore_handoff_refuses_foreign_identity_before_callback ... ok
+test tests::backup_restore_handoff_retains_workspace_and_whole_store_exclusion ... FAILED
+test tests::backup_restore_handoff_status_publication_failure_requires_recovery ... ok
+test tests::backup_restore_status_waits_for_enqueued_projections ... FAILED
+test tests::completed_backup_restore_status_survives_later_document_creation ... FAILED
+test tests::unfinished_backup_restore_does_not_report_completed_after_runtime_restart ... ok
+
+failures:
+
+---- tests::backup_restore_handoff_retains_workspace_and_whole_store_exclusion stdout ----
+
+thread 'tests::backup_restore_handoff_retains_workspace_and_whole_store_exclusion' (29059627) panicked at apps/desktop/src-tauri/src/lib.rs:14293:9:
+handoff response: Some("RESTORE_PROJECTION_FINALIZE_FAILED")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::backup_restore_status_waits_for_enqueued_projections stdout ----
+
+thread 'tests::backup_restore_status_waits_for_enqueued_projections' (29060016) panicked at apps/desktop/src-tauri/src/lib.rs:14322:14:
+called `Result::unwrap()` on an `Err` value: Conflict
+
+---- tests::completed_backup_restore_status_survives_later_document_creation stdout ----
+
+thread 'tests::completed_backup_restore_status_survives_later_document_creation' (29060127) panicked at apps/desktop/src-tauri/src/lib.rs:14353:9:
+assertion `left == right` failed
+  left: "RecoveryRequired"
+ right: "Completed"
+
+
+failures:
+    tests::backup_restore_handoff_retains_workspace_and_whole_store_exclusion
+    tests::backup_restore_status_waits_for_enqueued_projections
+    tests::completed_backup_restore_status_survives_later_document_creation
+
+test result: FAILED. 4 passed; 3 failed; 0 ignored; 0 measured; 32 filtered out; finished in 5.98s
+
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+   Compiling cabinet-core v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-core)
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.48s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --lib`

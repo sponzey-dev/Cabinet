@@ -1,0 +1,19 @@
+
+running 6 tests
+test confirmation_is_required_before_restore_io_and_confirmed_restore_completes ... ok
+test confirmed_restore_preserves_current_asset_bytes_when_workspace_is_busy ... ok
+test native_runtime_creates_and_previews_ui_safe_complete_manifest ... ok
+test native_runtime_lists_bounded_backup_catalog_after_restart ... ok
+test restore_runtime_starts_statuses_and_runs_a_durable_operation ... ok
+test startup_recovery_and_cancel_return_stable_operation_results ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.82s
+
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+   Compiling cabinet-core v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-core)
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.96s
+     Running tests/backup_recovery_runtime_tests.rs (target/debug/deps/backup_recovery_runtime_tests-8ad7847ac41f4925)

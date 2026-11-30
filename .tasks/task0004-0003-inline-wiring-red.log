@@ -1,0 +1,120 @@
+✔ successful attachment mutations synchronize the current document graph projection (2.701708ms)
+✔ attachment projection synchronization is skipped without an exact document identity (1.110041ms)
+✔ attachment completion reconciles the authoring version before automatic image-reference edits (0.647375ms)
+✖ inline image completion adopts each committed version and guards captured source before editing (1.268042ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 72.192875
+
+✖ failing tests:
+
+test at apps/desktop/tests/desktop_attachment_projection_wiring_contract_tests.ts:38:1
+✖ inline image completion adopts each committed version and guards captured source before editing (1.268042ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /let expectedCurrentVersionToken = currentDocument\.versionId\.trim\(\)/. Input:
+  
+  'const runInlineImageAutoRegistration = useCallback(async (editorMarkdown: string) => {\n' +
+    '    const references = findEditorBlobImageReferences(editorMarkdown);\n' +
+    '    if (references.length === 0) return;\n' +
+    '    if (!assetImportClient || !desktopClient || !bootstrapUuidSource || !authoringController) return;\n' +
+    '    const snapshot = authoringController.snapshot();\n' +
+    '    if (!snapshot.workspaceId || !snapshot.documentId) return;\n' +
+    '    const pendingKeys = references.map((reference) => reference.sourceText);\n' +
+    '    if (pendingKeys.every((key) => inlineImageRegistrationRef.current.has(key))) return;\n' +
+    '    pendingKeys.forEach((key) => inlineImageRegistrationRef.current.add(key));\n' +
+    '\n' +
+    '    try {\n' +
+    '      const currentDocument = await desktopClient.getCurrentDocument({\n' +
+    '        queryName: "get-current-document",\n' +
+    '        workspaceId: snapshot.workspaceId,\n' +
+    '        documentId: snapshot.documentId,\n' +
+    '      });\n' +
+    '      const expectedCurrentVersionToken = currentDocument.versionId.trim();\n' +
+    '      if (!expectedCurrentVersionToken) return;\n' +
+    '\n' +
+    '      const replacements = [];\n' +
+    '      for (const reference of references) {\n' +
+    '        const payload = await readBrowserBlobImagePayload(reference, async (url) => {\n' +
+    '          const response = await fetch(url);\n' +
+    '          if (!response.ok) throw new Error("INLINE_IMAGE_FETCH_FAILED");\n' +
+    '          return response.blob();\n' +
+    '        });\n' +
+    '        const label = sanitizeInlineImageLabel(reference.alt || payload.fileName);\n' +
+    '        let result: DesktopAssetImportStatus = await assetImportClient.importInlineImage({\n' +
+    '          workspaceId: snapshot.workspaceId,\n' +
+    '          documentId: snapshot.documentId,\n' +
+    '          fileName: payload.fileName,\n' +
+    '          mediaType: payload.mediaType,\n' +
+    '          dataBase64: payload.dataBase64,\n' +
+    '          label,\n' +
+    '          attachmentOperationId: `document-inline-image-import-${bootstrapUuidSource()}`,\n' +
+    '          expectedCurrentVersionToken,\n' +
+    '        });\n' +
+    '        for (let poll = 0; result.state !== "completed" && poll < 200; poll += 1) {\n' +
+    '          if (result.errorCode || result.state.endsWith("_failed") || result.state === "failed" || result.state === "conflict") break;\n' +
+    '          await new Promise((resolve) => setTimeout(resolve, 25));\n' +
+    '          result = await assetImportClient.getImportStatus({\n' +
+    '            workspaceId: snapshot.workspaceId,\n' +
+    '            operationId: result.operationId,\n' +
+    '          });\n' +
+    '        }\n' +
+    '        if (result.state !== "completed" || !result.assetId) return;\n' +
+    '        replacements.push({\n' +
+    '          sourceText: reference.sourceText,\n' +
+    '          assetId: result.assetId,\n' +
+    '          label,\n' +
+    '        });\n' +
+    '      }\n' +
+    '\n' +
+    '      const canonicalBody = restoreCabinetMarkdownSyntax(\n' +
+    '        replaceEditorBlobImageReferences(editorMarkdown, replacements),\n' +
+    '      );\n' +
+    '      if (findEditorBlobImageReferences(canonicalBody).length > 0) return;\n' +
+    '      const changed = authoringController.changeContent(canonicalBody);\n' +
+    '      setAuthoringSnapshot(changed);\n' +
+    '      commitGraphSnapshot(applyOptimisticCurrentDocumentLinks(graphSnapshotRef.current, {\n' +
+    '        workspaceId: changed.workspaceId,\n' +
+    '        documentId: changed.documentId,\n' +
+    '        title: changed.title,\n' +
+    '        body: canonicalBody,\n' +
+    '      }));\n' +
+    '      await runAssetQuery();\n' +
+    '      await synchronizeDocumentKnowledgeSurfaces(\n' +
+    '        snapshot.workspaceId,\n' +
+    '        snapshot.documentId,\n' +
+    '        "AssetAssociationChanged",\n' +
+    '      );\n' +
+    '    } finally {\n' +
+    '      pendingKeys.forEach((key) => inlineImageRegistrationRef.current.delete(key));\n' +
+    '    }\n' +
+    '  }, [commitGraphSnapshot, runAssetQuery, synchronizeDocumentKnowledgeSurfaces]);\n' +
+    '\n' +
+    '  useEffect(() => {\n' +
+    '    return () => {\n' +
+    '      graphCameraSaveSchedulerRef.current.global.dispose();\n' +
+    '      graphCameraSaveSchedulerRef.current.local.dispose();\n' +
+    '      graphRefreshCoordinatorRef.current?.dispose();\n' +
+    '    };\n' +
+    '  }, []);\n' +
+    '\n' +
+    '  useEffect(() => {\n' +
+    '    const listen = getGlobalTauriEventListen();\n' +
+    '    if (!listen) return undefined;\n' +
+    '    let disposed = false;\n' +
+    '    let unsubscribe: (() => void) | undefined;\n' +
+    '    '
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_projection_wiring_contract_tests.ts:43:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'const runInlineImageAutoRegistration = useCallback(async (editorMarkdown: string) => {\n    const references = findEditorBlobImageReferences(editorMarkdown);\n    if (references.length === 0) return;\n    if (!assetImportClient || !desktopClient || !bootstrapUuidSource || !authoringController) return;\n    const snapshot = authoringController.snapshot();\n    if (!snapshot.workspaceId || !snapshot.documentId) return;\n    const pendingKeys = references.map((reference) => reference.sourceText);\n    if (pendingKeys.every((key) => inlineImageRegistrationRef.current.has(key))) return;\n    pendingKeys.forEach((key) => inlineImageRegistrationRef.current.add(key));\n\n    try {\n      const currentDocument = await desktopClient.getCurrentDocument({\n        queryName: "get-current-document",\n        workspaceId: snapshot.workspaceId,\n        documentId: snapshot.documentId,\n      });\n      const expectedCurrentVersionToken = currentDocument.versionId.trim();\n      if (!expectedCurrentVersionToken) return;\n\n      const replacements = [];\n      for (const reference of references) {\n        const payload = await readBrowserBlobImagePayload(reference, async (url) => {\n          const response = await fetch(url);\n          if (!response.ok) throw new Error("INLINE_IMAGE_FETCH_FAILED");\n          return response.blob();\n        });\n        const label = sanitizeInlineImageLabel(reference.alt || payload.fileName);\n        let result: DesktopAssetImportStatus = await assetImportClient.importInlineImage({\n          workspaceId: snapshot.workspaceId,\n          documentId: snapshot.documentId,\n          fileName: payload.fileName,\n          mediaType: payload.mediaType,\n          dataBase64: payload.dataBase64,\n          label,\n          attachmentOperationId: `document-inline-image-import-${bootstrapUuidSource()}`,\n          expectedCurrentVersionToken,\n        });\n        for (let poll = 0; result.state !== "completed" && poll < 200; poll += 1) {\n          if (result.errorCode || result.state.endsWith("_failed") || result.state === "failed" || result.state === "conflict") break;\n          await new Promise((resolve) => setTimeout(resolve, 25));\n          result = await assetImportClient.getImportStatus({\n            workspaceId: snapshot.workspaceId,\n            operationId: result.operationId,\n          });\n        }\n        if (result.state !== "completed" || !result.assetId) return;\n        replacements.push({\n          sourceText: reference.sourceText,\n          assetId: result.assetId,\n          label,\n        });\n      }\n\n      const canonicalBody = restoreCabinetMarkdownSyntax(\n        replaceEditorBlobImageReferences(editorMarkdown, replacements),\n      );\n      if (findEditorBlobImageReferences(canonicalBody).length > 0) return;\n      const changed = authoringController.changeContent(canonicalBody);\n      setAuthoringSnapshot(changed);\n      commitGraphSnapshot(applyOptimisticCurrentDocumentLinks(graphSnapshotRef.current, {\n        workspaceId: changed.workspaceId,\n        documentId: changed.documentId,\n        title: changed.title,\n        body: canonicalBody,\n      }));\n      await runAssetQuery();\n      await synchronizeDocumentKnowledgeSurfaces(\n        snapshot.workspaceId,\n        snapshot.documentId,\n        "AssetAssociationChanged",\n      );\n    } finally {\n      pendingKeys.forEach((key) => inlineImageRegistrationRef.current.delete(key));\n    }\n  }, [commitGraphSnapshot, runAssetQuery, synchronizeDocumentKnowledgeSurfaces]);\n\n  useEffect(() => {\n    return () => {\n      graphCameraSaveSchedulerRef.current.global.dispose();\n      graphCameraSaveSchedulerRef.current.local.dispose();\n      graphRefreshCoordinatorRef.current?.dispose();\n    };\n  }, []);\n\n  useEffect(() => {\n    const listen = getGlobalTauriEventListen();\n    if (!listen) return undefined;\n    let disposed = false;\n    let unsubscribe: (() => void) | undefined;\n    ',
+    expected: /let expectedCurrentVersionToken = currentDocument\.versionId\.trim\(\)/,
+    operator: 'match',
+    diff: 'simple'
+  }

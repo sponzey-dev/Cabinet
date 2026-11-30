@@ -1,0 +1,106 @@
+✔ authoring shell renders a saved unresolved Korean wikilink whose native label equals its target identity (13.941ms)
+✔ React authoring keeps the global workspace search available (5.049125ms)
+✔ React authoring search button uses an explicit click handler instead of submit-only behavior (3.276291ms)
+✔ React authoring source keeps legacy editor modes out of the desktop boundary (2.496125ms)
+✔ React authoring source keeps legacy WYSIWYG patch helpers out of the default surface (0.856417ms)
+✔ React authoring keeps the Milkdown adapter stable while typing (3.180917ms)
+✔ desktop composition root injects one indexed wikilink provider without route-local candidate arrays (1.182166ms)
+✔ React authoring rehydrates inline image asset previews without relying on selected attachment state only (0.749083ms)
+✔ React authoring only refreshes the editor presentation for inline image preview changes (0.158333ms)
+✔ React authoring exposes Penpot 20260721 formatting commands in icon order (4.982458ms)
+✔ React authoring gates deletion to saved documents and dispatches an explicit confirmation (4.508042ms)
+✔ React authoring renders title-only delete confirmation with cancel confirm and retry callbacks (6.517667ms)
+✔ React authoring formatting commands dispatch through an explicit callback boundary (1.016166ms)
+✔ React authoring formatting dispatch falls back only when Milkdown command is not handled (0.06675ms)
+✔ React authoring never reuses destroyed or failed editor adapters when reopening a document (0.040458ms)
+✔ React authoring workbench renders the current document local graph instead of decorative topology (4.801208ms)
+✔ React authoring local graph keeps stale projection recovery chrome out of the document surface (3.532209ms)
+✔ React authoring local graph controls dispatch bounded query, recenter, and attachment actions (7.625416ms)
+✔ React authoring local graph uses the controlled shared visual search (3.520208ms)
+✔ React authoring workbench renders split source preview table and semantic controls (4.722459ms)
+✔ React authoring workbench exposes a Milkdown surface with a separate source-edit action (2.1225ms)
+✔ React authoring workbench exposes an explicit Markdown source-edit action (2.234292ms)
+✔ React authoring workbench renders Milkdown host without legacy WYSIWYG blocks (2.703458ms)
+✔ React authoring Milkdown fallback offers source editing without exposing raw HTML (2.334791ms)
+✔ React authoring Milkdown references do not render confusing out-of-band buttons (2.823334ms)
+✔ React authoring callout fallback opens source editing while unsupported source stays hidden (2.749417ms)
+✔ React authoring workbench keeps unsafe source out and does not expose a plain text modal (2.45ms)
+✔ React authoring attachment panel presents empty, importing, preview, and mutation actions safely (16.87075ms)
+✔ React authoring attachment panel keeps per-file partial and recovery outcomes truthful (3.277208ms)
+✔ React authoring attachment panel exposes cancel only for the active cancellable file (2.612583ms)
+✔ React authoring attachment panel exposes repair only when a recovery callback exists (5.057666ms)
+✔ React authoring attachment panel presents a path-free native drop target (2.554959ms)
+✔ React authoring attachment panel presents a bounded safe existing-file chooser (2.778125ms)
+✔ React authoring inspector renders only the selected context panel (4.749667ms)
+✔ React authoring restore states expose safe missing conflict and recovery actions (7.446875ms)
+✔ React authoring restore confirmation renders full diff and explicit actions without internal tokens (3.097708ms)
+✔ React authoring blocks too-large restore while preserving safe attachment labels (2.436ms)
+✔ React authoring workbench exposes retry and read-only recovery controls without raw error (6.596917ms)
+✔ React authoring maps link and history failures without raw codes or English controls (4.607042ms)
+✔ React authoring workbench renders real backlink identities and bounded link state (2.345708ms)
+✔ React backlinks expose explicit pagination instead of a false empty result (2.096166ms)
+✔ React authoring presents the derived title without a separate metadata editor (2.136959ms)
+✔ React authoring exposes search return only for a document opened from results (4.815334ms)
+✔ React authoring history renders user labels without visible version identity (2.882667ms)
+✔ React authoring history keeps entries during cursor load-more and exposes bounded retry (2.706083ms)
+✔ React authoring virtualizes two hundred history entries without exposing version identities (3.713959ms)
+✔ React history window consumes explicit focus requests after a window transition (3.989417ms)
+✔ React authoring history enables version-pair compare only for two user-facing selections (2.277458ms)
+✔ React authoring history renders compare action and semantic diff without visible tokens (1.376708ms)
+✔ React authoring diff distinguishes legacy attachment history from no changes (0.866333ms)
+✔ React authoring diff exposes loading too-large and safe failure states (2.822458ms)
+✔ React authoring diff exposes background progress cancel and retry without operation identity (3.838417ms)
+✔ React authoring renders a bounded first window for one thousand diff hunks (2.413833ms)
+✔ CodeMirror source modal is explicit, accessible, and does not serialize raw source into surrounding UI (3.770458ms)
+✖ CodeMirror source modal keeps edits draft-only until apply and discards them on cancel (54.469375ms)
+✔ React Milkdown surface host renders adapter state without exposing source chips or internal IDs (0.977708ms)
+✔ React Milkdown surface host routes unsupported syntax to the explicit source editor (0.389625ms)
+✔ React Milkdown surface host renders safe export failure recovery (0.469792ms)
+✔ React Milkdown surface host remounts when the adapter changes (5.640542ms)
+✔ React Milkdown surface host removes stale runtime DOM before mounting a replacement (5.515625ms)
+✔ React Milkdown surface host applies body updates without remounting the adapter (5.063333ms)
+✔ React Milkdown surface host reflects read-only and destroyed lifecycle explicitly (0.314583ms)
+✔ React Milkdown surface host has no hidden provider configuration logging or external I/O (0.909709ms)
+✔ source apply immediately locks one captured draft and shows progress until completion (637.933542ms)
+✔ failed source apply preserves the draft, hides raw errors and allows one retry (763.462875ms)
+✔ unmount before source handoff cancels the scheduled apply (308.751708ms)
+✔ a changed canonical body before source handoff cannot receive the stale draft (458.850959ms)
+ℹ tests 67
+ℹ suites 0
+ℹ pass 66
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3667.6125
+
+✖ failing tests:
+
+test at apps/desktop/tests/react_milkdown_document_surface_tests.ts:39:1
+✖ CodeMirror source modal keeps edits draft-only until apply and discards them on cancel (54.469375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + []
+  - [
+  -   '# Canonical\n' +
+  -     '\n' +
+  -     '```rust\n' +
+  -     'fn main() {}\n' +
+  -     '```\n' +
+  -     '\n' +
+  -     '<script>safe-in-source</script>\n' +
+  -     '\n' +
+  -     '## 적용할 수정'
+  - ]
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/react_milkdown_document_surface_tests.ts:113:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ '# Canonical\n\n```rust\nfn main() {}\n```\n\n<script>safe-in-source</script>\n\n## 적용할 수정' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,25 @@
+file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/packaged_ui_smoke_tests.ts:19
+  packagedCanvasTextEditDiagnostic,
+  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+SyntaxError: The requested module '../src/packaged_ui_smoke.ts' does not provide an export named 'packagedCanvasTextEditDiagnostic'
+    at #asyncInstantiate (node:internal/modules/esm/module_job:326:21)
+    at async ModuleJob.run (node:internal/modules/esm/module_job:429:5)
+    at async node:internal/modules/esm/loader:642:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v26.0.0
+✖ apps/desktop/tests/packaged_ui_smoke_tests.ts (586.16525ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 591.222625
+
+✖ failing tests:
+
+test at apps/desktop/tests/packaged_ui_smoke_tests.ts:1:1
+✖ apps/desktop/tests/packaged_ui_smoke_tests.ts (586.16525ms)
+  'test failed'

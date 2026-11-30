@@ -1,0 +1,15 @@
+{
+  "command": "cargo build -p cabinet-desktop-shell --release --target aarch64-apple-darwin --locked --offline -j 1",
+  "exitCode": 0,
+  "elapsed": "13m39s",
+  "profile": "release optimized",
+  "binary": {
+    "relative": "target/aarch64-apple-darwin/release/cabinet-desktop-shell",
+    "bytes": 20395248,
+    "sha256": "3bb5523da237ff7fbd8e396a59cb8c0123fdf408c40f5603ff539dda061570ce",
+    "kind": "Mach-O 64-bit executable arm64"
+  },
+  "lockfileChanged": false,
+  "packagedAppAcceptance": "NOT_RUN",
+  "knownUnchangedWarning": "unused freshness variable in existing lib.rs"
+}

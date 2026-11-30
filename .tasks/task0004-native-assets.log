@@ -1,0 +1,33 @@
+
+running 2 tests
+test selection_runtime_maps_unsafe_source_without_path_detail ... ok
+test selection_runtime_returns_opaque_path_free_descriptors_and_cancel_result ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 17 tests
+test direct_asset_link_blocks_reserved_old_reference_before_reprojection ... ok
+test direct_asset_link_unlink_matches_complete_current_references_after_restart ... ok
+test direct_unlink_of_unlinked_asset_leaves_complete_empty_current_metadata ... ok
+test native_asset_claim_conflict_precedes_journal_reads_and_canonical_mutation ... ok
+test native_asset_corrupt_reservation_has_safe_error_no_write_and_releases_claim ... ok
+test native_asset_detail_and_unlink_return_capability_and_durable_readback ... ok
+test native_asset_link_and_unlink_pending_target_are_no_write_guards ... ok
+test native_asset_link_and_unlink_reindex_graph_attachment_edge_across_restart ... ok
+test native_asset_preview_rejects_content_over_runtime_bound ... ok
+test native_asset_preview_returns_bounded_matching_content_without_storage_path ... ok
+test native_asset_queries_reject_invalid_association_authority_after_reopen ... ok
+test native_asset_search_runtime_finds_metadata_without_exposing_root_path ... ok
+test native_asset_unrelated_pending_reservation_keeps_link_unlink_functional ... ok
+test native_document_assets_runtime_returns_durable_safe_metadata ... ok
+test native_document_assets_runtime_returns_empty_missing_and_corrupt_states ... ok
+test native_external_open_response_contains_no_internal_path ... ok
+test native_workspace_asset_page_and_existing_link_survive_restart ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.43s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.13s
+     Running tests/asset_import_selection_runtime_tests.rs (target/debug/deps/asset_import_selection_runtime_tests-621c5816d5ff07c8)
+     Running tests/document_assets_runtime_tests.rs (target/debug/deps/document_assets_runtime_tests-f6c292bc5ec1f61b)

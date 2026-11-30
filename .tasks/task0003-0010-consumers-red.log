@@ -1,0 +1,54 @@
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✖ default-crepe export and formatting preserve unchanged leading tags and explicit escaped literals (245.857541ms)
+✖ milkdown-core export and formatting preserve unchanged leading tags and explicit escaped literals (6.335833ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3917.954125
+
+✖ failing tests:
+
+test at apps/desktop/tests/desktop_milkdown_runtime_mount_tests.ts:14:3
+✖ default-crepe export and formatting preserve unchanged leading tags and explicit escaped literals (245.857541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '문서\n\n\\#인수/하위 #인수\n\n\\#리터럴\n\n끝'
+  - '문서\n\n#인수/하위 #인수\n\n\\#리터럴\n\n끝'
+           ^
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_milkdown_runtime_mount_tests.ts:29:14)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '문서\n\n\\#인수/하위 #인수\n\n\\#리터럴\n\n끝',
+    expected: '문서\n\n#인수/하위 #인수\n\n\\#리터럴\n\n끝',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at apps/desktop/tests/desktop_milkdown_runtime_mount_tests.ts:14:3
+✖ milkdown-core export and formatting preserve unchanged leading tags and explicit escaped literals (6.335833ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '문서\n\n\\#인수/하위 #인수\n\n\\#리터럴\n\n끝'
+  - '문서\n\n#인수/하위 #인수\n\n\\#리터럴\n\n끝'
+           ^
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_milkdown_runtime_mount_tests.ts:29:14)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '문서\n\n\\#인수/하위 #인수\n\n\\#리터럴\n\n끝',
+    expected: '문서\n\n#인수/하위 #인수\n\n\\#리터럴\n\n끝',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

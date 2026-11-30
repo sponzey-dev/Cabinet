@@ -1,0 +1,18 @@
+{
+  "observedAt": "2026-11-03T02:55:31.716Z",
+  "appDigest": "c5bcb40b772f3a1dd1890378462f078755f665d375c5b82574ba226cb633a21a",
+  "observedDocuments": 6,
+  "matchingRequestedFixture": 1,
+  "exactRequestedTwoLines": true,
+  "bodyBytes": 34,
+  "bodyDigest": "37b7b5f35c2e4b7272af32183824b8c2c8266c654e1135d2662f0907a3b0067a",
+  "historyCount": 1,
+  "latestHistoryMatchesPointer": true,
+  "ftsRows": 0,
+  "ftsExact": false,
+  "physicalHotkey": "NOT_ASSESSED",
+  "actualImeComposition": "NOT_ASSESSED",
+  "inputMethod": "NOT_CONFIRMED",
+  "manualCmdS": "NOT_ASSESSED",
+  "undoRedo": "NOT_ASSESSED"
+}

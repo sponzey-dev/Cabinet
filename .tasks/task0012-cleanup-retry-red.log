@@ -1,0 +1,22 @@
+
+running 1 test
+test tests::completed_restore_cleanup_required_can_retry_after_verification ... FAILED
+
+failures:
+
+---- tests::completed_restore_cleanup_required_can_retry_after_verification stdout ----
+
+thread 'tests::completed_restore_cleanup_required_can_retry_after_verification' (33679593) panicked at apps/desktop/src-tauri/src/lib.rs:14511:9:
+assertion failed: recovery.recovery.unwrap().cleanup_required_operation_ids.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::completed_restore_cleanup_required_can_retry_after_verification
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 50 filtered out; finished in 1.12s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.42s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --lib`

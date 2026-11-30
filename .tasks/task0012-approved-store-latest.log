@@ -1,0 +1,51 @@
+
+running 44 tests
+test apply_restores_authoritative_data_removes_stale_projections_and_rollback_restores_previous_data ... ok
+test busy_rollback_and_startup_recovery_preserve_applied_bytes_and_status ... ok
+test cancel_removes_prepared_payload_and_persists_cancelled_status ... ok
+test completed_restore_finishes_interrupted_owned_cleanup_without_rollback ... ok
+test direct_apply_refuses_busy_workspace_without_changing_data_or_status ... ok
+test direct_apply_rejects_related_or_corrupt_deletion_journal_but_allows_other_workspace ... ok
+test finalize_requires_applied_state_and_preserves_completed_status ... ok
+test interrupted_projection_rebuild_keeps_restored_data_and_never_rolls_back ... ok
+test prepare_requires_valid_package_and_persists_staging_status_across_restart ... ok
+test rebuild_finalization_rejects_changed_authoritative_slots_after_verification ... ok
+test rebuild_finalization_requires_successful_verification_under_exclusive_store ... ok
+test rebuilding_commit_refuses_changed_authoritative_data ... ok
+test recovery_generation_corruption_preserves_current_and_status ... ok
+test recovery_generation_preserves_actual_deletion_after_interrupted_rollback ... ok
+test request_persists_staging_before_copy_and_prepare_resumes_registered_operation ... ok
+test restore_checkpoint_rejects_missing_foreign_or_corrupt_preimage_without_status_write ... ok
+test restore_checkpoint_resumes_rollback_after_target_removal_or_preimage_rename ... ok
+test restore_checkpoint_rollback_preserves_data_written_after_interrupted_restore ... ok
+test restore_checkpoint_startup_preserves_newer_current_and_cannot_finalize_it ... ok
+test restore_checkpoint_survives_package_discard_and_partial_rollback_restart ... ok
+test restore_preflight_missing_staged_class_preserves_staging_and_all_current_data ... ok
+test restore_preflight_rechecks_staged_payload_before_any_current_or_status_change ... ok
+test restore_preflight_rejects_redirected_package_parent_before_staging ... ok
+test restore_preflight_rejects_redirected_target_during_rollback_finalize_and_recovery ... ok
+test restore_preflight_rejects_redirected_target_parent_before_status_or_current_changes ... ok
+test restore_preflight_status_rejects_redirected_operation_and_status_file ... ok
+test restore_preflight_status_requires_one_schema_unique_fields_and_bounded_record ... ok
+test restore_refuses_corrupt_import_authority_before_any_target_or_status_effect ... ok
+test restore_view_requires_exact_origin_root_and_workspace_and_borrows_live_lease ... ok
+test schema_one_restore_without_capture_metadata_clears_live_capture_classification ... ok
+test startup_recovery_accepts_exact_combined_discovery_bound ... ok
+test startup_recovery_fails_closed_before_mutation_when_expected_rollback_slot_is_missing ... ok
+test startup_recovery_isolates_legacy_ambiguous_marker_without_mutation ... ok
+test startup_recovery_preflights_all_temporary_trees_before_any_cleanup ... ok
+test startup_recovery_preserves_prepared_operation_and_isolates_corrupt_status ... ok
+test startup_recovery_preserves_rebuilt_projection_after_interrupted_restore ... ok
+test startup_recovery_preserves_staging_before_rejecting_redirected_operation_entry ... ok
+test startup_recovery_preserves_staging_on_combined_discovery_limit ... ok
+test startup_recovery_preserves_staging_on_noncanonical_operation_alias ... ok
+test startup_recovery_preserves_staging_on_unicode_operation_name ... ok
+test startup_recovery_preserves_staging_on_unknown_hidden_operation ... ok
+test startup_recovery_rejects_rollback_symlink_without_touching_outside_or_live_data ... ok
+test startup_recovery_retries_durable_recovery_required_operation ... ok
+test startup_recovery_rolls_back_interrupted_reopen_cleans_temps_and_is_idempotent ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 28.82s
+
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+     Running tests/local_backup_restore_store_tests.rs (target/debug/deps/local_backup_restore_store_tests-9ab2aad972a6d1e8)

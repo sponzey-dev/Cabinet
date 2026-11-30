@@ -1,0 +1,22 @@
+
+running 1 test
+test phase011_fixture_upgrades_extends_backs_up_restores_and_reopens ... FAILED
+
+failures:
+
+---- phase011_fixture_upgrades_extends_backs_up_restores_and_reopens stdout ----
+
+thread 'phase011_fixture_upgrades_extends_backs_up_restores_and_reopens' (12566988) panicked at apps/desktop/src-tauri/tests/phase011_upgrade_backup_restore_e2e.rs:281:5:
+restoring the same package again must republish the removed graph
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    phase011_fixture_upgrades_extends_backs_up_restores_and_reopens
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.76s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.63s
+     Running tests/phase011_upgrade_backup_restore_e2e.rs (target/debug/deps/phase011_upgrade_backup_restore_e2e-80f21d0c54531e6c)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --test phase011_upgrade_backup_restore_e2e`

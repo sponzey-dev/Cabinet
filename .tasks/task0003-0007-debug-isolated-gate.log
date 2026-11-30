@@ -1,0 +1,25 @@
+
+running 1 test
+test durable_quick_capture_success_p95_is_within_three_hundred_milliseconds ... FAILED
+
+failures:
+
+failures:
+    durable_quick_capture_success_p95_is_within_three_hundred_milliseconds
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 52.65s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.99s
+     Running tests/quick_capture_runtime_tests.rs (target/debug/deps/quick_capture_runtime_tests-9b2cf4e19f81a19b)
+capture.window=0 count=40 median_ms=200 p95_ms=306 max_ms=870
+capture.window=1 count=40 median_ms=205 p95_ms=246 max_ms=514
+capture.window=2 count=40 median_ms=228 p95_ms=305 max_ms=402
+capture.window=3 count=40 median_ms=267 p95_ms=380 max_ms=830
+capture.window=4 count=40 median_ms=238 p95_ms=278 max_ms=322
+capture.p95_ms=Some(323) goal_ms=300 warmup=20 samples=200 build=debug
+
+thread 'durable_quick_capture_success_p95_is_within_three_hundred_milliseconds' (21196759) panicked at apps/desktop/src-tauri/tests/quick_capture_runtime_tests.rs:699:5:
+durable capture p95=Some(323)ms; goal=300ms; warmup=20; samples=200; debug build
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `-p cabinet-desktop-shell --test quick_capture_runtime_tests`

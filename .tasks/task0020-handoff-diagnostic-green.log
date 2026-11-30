@@ -1,0 +1,19 @@
+✔ quick capture handoff diagnostic distinguishes focus and navigation without exposing content (5.052875ms)
+✔ document creation focus diagnostic distinguishes inactive window and target without content (1.769166ms)
+✔ attachment open failure uses the existing opt-in progress and capture boundaries (3.351959ms)
+✔ document attachment opening reports bounded panel and action states without document data (1.773167ms)
+✔ attachment failure reason is bounded and does not print an arbitrary exception (0.788541ms)
+✔ attachment timeout distinguishes a background document from a focused inspector (0.859916ms)
+✔ Canvas note revision failure diagnoses bounded surface and action states (1.088833ms)
+✔ graph attachment opening diagnoses only bounded graph and renderer states (0.959417ms)
+✔ packaged capture requires saved and hidden readback (hidden) without reopening a window (7.334083ms)
+✔ packaged capture requires saved and hidden readback (visible) without reopening a window (21.517875ms)
+✔ main packaged workflow opens and completes distinct Inbox actions after capture dismissal (2.142ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 427.616416

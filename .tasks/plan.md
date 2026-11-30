@@ -1,6 +1,6 @@
 # 기존 macOS 앱 실사용 준비 — 개발 계획
 
-Status: Approved — 목표·범위·인수 기준의 실행 기준선
+Status: Achieved — 2026-11-30, [최종 감사](task0021-0001.md)
 작성: 2026-11-03 / Archive and create / macOS personal-local
 보관: 사용자 선택에 따라 완료된 첨부 A1~A4 기록 117개를 [phase030](phase030/README.md)에 이동했다. 기존 phase001~029는 유지한다.
 
@@ -11,6 +11,7 @@ Status: Approved — 목표·범위·인수 기준의 실행 기준선
 - 사용자 확정: [DEC-PRODUCT-01/DEC-PRIORITY-01/DOC-09](../.docs/decisions/product-direction.md). 개인용 macOS 우선, 현재 file-backed LocalVersionStore 유지, Git 전환은 별도 후속 결정이다.
 - 포함: REQ-01~14의 기존 기능과 REQ-25/26, 기존 opt-in REQ-21/23의 영향 회귀. [CASE-MAC-001~010](../.docs/plans/macos-personal-readiness.md)의 자동 계약·사람 입력·오류 안내·재시작을 구분해 검증한다.
 - 제외: 다른 컴퓨터/clean-machine, 실제 개인 workspace와 원본·backup, production Keychain 실제 계정, 서명/notarization/updater·공개 배포/최종 RC, Git migration, 신규 파일 형식/API/write/원격 listener, MCP·AI·plugin·고급 import/export·서버/협업/조직/과금·타 플랫폼.
+- 예외: 2026-11-24 사용자 승인에 따라 workspace backup 복원 기록에 재생성 진행 상태를 추가한다. 기존 기록을 읽을 수 있어야 하며 원본 적용 검증 뒤에만 전이하고, 검색·Graph 재생성과 durable readback 완료 전에는 완료로 표시하지 않는다. 중단 시 원본을 보존하고 같은 작업을 복구·재개한다.
 - 기존 A1~A4 완료를 취소하거나 재개하지 않는다. [완료 계획](phase030/plan.md)·task/receipt는 당시 source의 증거다. 새 계획은 별도 결과로 판정한다.
 - 작업 단위는 하나의 계약에서 검증 가능한 행동 1~2개다. 입력/첨부/탐색 또는 복원/삭제/복구를 한 task에 모두 넣지 않는다. 실제 실패가 없는 경계를 추측으로 다시 구현하지 않는다. 이 문서 작성은 구현·앱 실행·commit 완료가 아니다.
 
@@ -92,11 +93,13 @@ Status: Approved — 목표·범위·인수 기준의 실행 기준선
 - 대상: Tauri main lifecycle·quick_capture_host·platform shortcut/REST adapter·React 오류/안내. 기존 ExitRequested unregister와 창 hide 경계를 조사하며 코드 존재를 실제 해제 증거로 취급하지 않는다.
 - 먼저 실패할 테스트: explicit quit 시 해제 누락·중복 등록/캡처, close가 quit로 바뀜, restart 저장 유실·중복, REST disable/quit listener 잔여, typed 실패가 성공 또는 잘못된 retry 안내로 표현됨.
 - 최소 구현: 정상 lifecycle의 실제 실패를 재현해 해제/cleanup·상태 표현·사용 안내만 보완한다. smoke의 std::process::exit 결과로 정상 종료를 증명하지 않는다.
+- 백업 복원 완료 경합 수정: 승인된 진행 상태를 기존 복원 기록에 추가하고 이전 기록 호환, 전이 전 원본 검증, 중단 후 복구, 완료 이후 변경과 과거 완료 상태 보존을 검증한다. 재생성·readback 전 Completed 금지.
 - 검증: cargo test -p cabinet-desktop-shell --lib quick_capture_host --locked --offline -j 1 -- --test-threads=1 및 cargo test -p cabinet-desktop-shell --locked --offline -j 1 --test quick_capture_runtime_tests --test backup_recovery_runtime_tests --test local_rest_lifecycle_runtime_tests -- --test-threads=1. 같은 앱에서 실제 close/reopen·explicit quit/relaunch·human hotkey를 확인하고 별도 owned profile의 backup restore→restart readback과 synthetic REST enable/read/search/disable을 기록한다.
 - 완료/중단: AC-04와 010 안내 부분 PASS, 사람 동작·실제 저장·사용자 설명 일치, 중복 hook/process/listener 없음. 종료 원인 또는 session 안정성을 추정하지 않는다. 사람 검증/정상 종료 증거 부재는 NOT RUN이다.
 
 ### Phase 5 — 같은 기준 최종 기능·성능·앱 인수 (READY-05 / AC-05)
 
+- 2026-11-29 사용자 승인으로 CASE-MAC-010에 시작 복구 안내를 추가한다. 이력이 참조하는 버전의 메타데이터 또는 본문이 누락된 소유 합성 저장소를 실제 앱으로 열어 정상 작업 화면 차단, 복구 안내, 종료, 원본 보존을 확인한다. 정상 프로필의 시작·종료·재시작 결과도 확인한다.
 - 선행: CASE-MAC-001~009와 010 안내 부분 PASS, 수정 source 고정. CASE-MAC-010의 최종 증거·자원 감사는 이 단계에서 닫는다.
 - 관찰 목표: 최종 source의 필수 계약·조건별 성능·같은 receipt package/restart·사람 인수가 일치하고, 증거/문서/자원에 남은 필수 실패·미실행이 없다.
 - 대상: 변경별 직접 test와 전체 Rust/desktop 회귀, 기존 release 측정·unsigned build/probe/topology runner, 기능 지도·검증 기록·source index/사용 안내.

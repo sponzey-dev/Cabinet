@@ -1,17 +1,17 @@
 # 기능 지도와 개발 상태
 
-목적: 기존 REQ-01~26 ID를 유지하면서 명세·구현·검증·다음 우선순위를 분리한다. 정의 기준일: 2026-11-02 / 실행 상태 연결: 2026-11-04. 목표는 [제품 개요](overview.md), 실제 통과 범위는 [검증 기록](../release/evidence.md)을 따른다.
+목적: 기존 REQ-01~26 ID를 유지하면서 명세·구현·검증·다음 우선순위를 분리한다. 정의 기준일: 2026-11-02 / 실행 상태 연결: 2026-11-23. 목표는 [제품 개요](overview.md), 실제 통과 범위는 [검증 기록](../release/evidence.md)을 따른다.
 
-명세 상태의 “확정”은 현재 제한된 기능 계약을 뜻한다. 구현의 “경계 구현”은 그 기능 경계의 구현이며 장기 요구 전체 완료가 아니다. 표의 과거 검증은 당시 source에 귀속한다. 현재 계획은 READY-01/CASE-MAC-001 PASS, READY-02/CASE-MAC-002~004 PARTIAL이며 나머지 본 인수는 NOT RUN이다. 세부 결과는 [현재 인수 기록](../release/evidence.md#현재-인수--ready-02-진행-중)을 따른다.
+명세 상태의 “확정”은 현재 제한된 기능 계약을 뜻한다. 구현의 “경계 구현”은 그 기능 경계의 구현이며 장기 요구 전체 완료가 아니다. 표의 과거 검증은 당시 source에 귀속한다. READY-01~05와 CASE-MAC-001~010의 같은 Mac 인수를 완료했다. 세부 결과는 [현재 인수 기록](../release/evidence.md#현재-인수--ready-05-진행-중)을 따른다.
 
-현재 REQ-02/12/26은 실제 기본 한글·focus·두 줄 표시·undo/redo·본문 저장/원문 취소 확인과 발견 결함 수정을 진행했다. REQ-03/04/09~11은 실제 route/current 관계·첨부 공유 보존·보관 Canvas 재열기·Graph 필터/태그 증거가 있다. 추천의 새 실제 입력·실패/미지원 안내·태그 원문 보존 수정의 artifact 인수는 남았다. 이 부분 결과를 요구 전체 완료나 최신 source의 최종 인증으로 승격하지 않는다.
+REQ-02/12/26의 기본 한글·focus·두 줄 표시·undo/redo·본문 저장/원문 취소와 REQ-03/04/09~11의 route·관계·첨부·Canvas 검증을 완료했다. 추천 입력과 실패·미지원 안내, 태그 원문 보존은 [실제 증거](../release/evidence.md)에 연결한다. 장기 플랫폼과 공개 배포는 별도 범위다.
 
 우선순위: “이번”은 기존 기능의 인수·발견 결함 보완 대상으로, 새 기능 추가 승인이 아니다. “영향 회귀”는 기존 경계를 변경한 경우 검사한다. “후속”은 현 계획 밖이며 착수 전 정의/결정이 필요하다. 납기나 기능 전체 완료율은 산출하지 않는다.
 
 | ID / 도메인·목적 | 명세 확정 상태·소유 문서 | 구현 상태 | 검증 상태·대표 근거 | 다음 우선순위·의존성 |
 | --- | --- | --- | --- | --- |
 | REQ-01 플랫폼·배포 | 현재 macOS 범위 확정 / [개요](overview.md) | 부분: arm64 unsigned app/DMG·자동 초기화 | task077 package 자동 PASS 기록. clean-machine·공개 RC 미실행 | 이번: CASE-MAC-001/007/010. 다른 컴퓨터 제외 |
-| REQ-02 문서·위키 편집 | 현재 계약 확정 / [문서](../domains/documents/contract.md) | 경계 구현: Milkdown·source modal·canonical·fallback | 과거 authoring/restart·TS와 현재 부분 인수. 기본 한글 확인, 수정 앱 추천/광범위 Markdown 미완료 | 이번: CASE-MAC-002. REQ-03/07/14 |
+| REQ-02 문서·위키 편집 | 현재 계약 확정 / [문서](../domains/documents/contract.md) | 경계 구현: Milkdown·source modal·canonical·fallback | 과거 authoring/restart·TS와 현재 부분 인수. 기본 한글 확인, 수정 앱 조합 중 추천·원문 보존 확인 | 이번: CASE-MAC-002. REQ-03/07/14 |
 | REQ-03 제목·공통 shell·재개 | 현재 계약 확정 / [문서](../domains/documents/contract.md), TD-003 | 경계 구현: 첫 줄 제목·root recent·Document 재개 | 과거 route/readback 자동 PASS. 사람 동선 미확인 | 이번: CASE-MAC-003/004. REQ-02/11 |
 | REQ-04 첨부 lifecycle | D1·현재 계약 확정 / [첨부](../domains/assets/contract.md) | 경계 구현: 등록·기존 연결·해제·별도 원본 삭제·journal 재시도 | task045~054/076~077 PASS 기록, same-Mac 자동 범위 | 이번: CASE-MAC-003/006/008. Document/Canvas current 참조 필수 |
 | REQ-05 버전 비교 | 현재 계약 확정 / [문서](../domains/documents/contract.md) | 경계 구현: current↔version·version↔version·첨부 차이 | 기능·Unicode·중간 삽입과 task058/065 성능 기록 | 이번: CASE-MAC-005. REQ-07 |
@@ -21,7 +21,7 @@
 | REQ-09 Graph 탐색 | 현재 조회·표현 계약 확정 / [탐색](../domains/exploration/contract.md), TD-002 | 부분: Global/Local·고아·태그·그룹·시간순·force | task062/067/077 등의 scoped 자동·규모 기록 | 이번: CASE-MAC-004/006/007. 조직/CRM/AI 후속 |
 | REQ-10 Canvas | 현재 durable/표현 계약 확정 / [탐색](../domains/exploration/contract.md) | 부분: 문서/첨부/메모·배치·연결·viewport·보관 | task062/067/077·D1 archived Canvas 보존 기록 | 이번: CASE-MAC-003/004/007. 고급 embed/변환 후속 |
 | REQ-11 검색·링크/백링크 | 현재 indexed 조회 계약 확정 / [탐색](../domains/exploration/contract.md) | 부분: FTS5·current·pagination·asset metadata·관계 | task059/060/064/066 및 package 기록 | 이번: CASE-MAC-004/006. semantic/AI/ranking 확장 후속 |
-| REQ-12 Quick Capture·Inbox | 현재 흐름 확정 / [실사용 인수](../plans/macos-personal-readiness.md) | 경계 구현: canonical 저장·durable handoff·Inbox | task063·package와 실제 hotkey/기본 한글·숨김/재열기 부분 확인. 새 capture→Inbox 열기 미완료 | 이번: CASE-MAC-002/007. REQ-02/03/14 |
+| REQ-12 Quick Capture·Inbox | 현재 흐름 확정 / [실사용 인수](../plans/macos-personal-readiness.md) | 경계 구현: canonical 저장·durable handoff·Inbox | task063·package와 실제 hotkey/기본 한글·숨김/재열기 부분 확인. 새 capture→Inbox 동일 문서 열기 확인 | 이번: CASE-MAC-002/007. REQ-02/03/14 |
 | REQ-13 backup/restore | 현재 로컬 범위 확정 / [데이터 정책](../policies/data-lifecycle.md) | 부분: current/history·assets·Canvas·readback | 과거 preservation/restart package PASS 기록 | 이번: CASE-MAC-006/007/008. cloud·새 형식 후속 |
 | REQ-14 초기화·migration·복구·설정 | 현재 자동 초기화/보존 계약 확정 / [시스템](../architecture/system.md) | 부분: 자동 store·현재 migration/recovery 경계 | 기존 startup/runtime/package 기록. clean install 별도 | 이번: CASE-MAC-001/007/008. 위치 이전/AI 설정 후속 |
 | REQ-15 고급 편집·template·snippet | 기본 편집 밖 세부 미확정 / [보관 PROJECT](../archive/2026-11-02/PROJECT.md) | 일부 기반. 장기 항목 전체 미구현 | 개별 코드 존재를 완성 증거로 취급하지 않음 | 후속. 기존 편집 결과가 선행 |

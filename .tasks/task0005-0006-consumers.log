@@ -1,0 +1,47 @@
+✔ Canvas primary interaction selects while explicit activation opens only available targets (0.798ms)
+✔ Canvas hover focus and context use the common interaction policy commands (0.118375ms)
+✔ Canvas text cards remain selectable and draggable but are not navigable (0.067083ms)
+✔ actual Assets shell renders the current blocked original-delete confirmation (8.072958ms)
+✔ old route Applying state does not disable the current Assets original delete action (2.21275ms)
+✔ Canvas recovery state renders an explicit recovery action without raw path (2.239542ms)
+✔ Canvas recovery action takes precedence over a failed catalog refresh (1.8585ms)
+✔ knowledge graph renders the Penpot 20260721 topology with workspace data (4.810834ms)
+✔ knowledge graph global route renders every document node even when documents have no links (2.933917ms)
+✔ knowledge graph consumes the controlled shared visual search (2.658083ms)
+✔ knowledge graph route does not expose local document scope controls (1.162375ms)
+✔ knowledge graph routes attachment activation and detail action to the exact asset (2.852792ms)
+✔ knowledge graph inspector follows the filtered visible node set (2.255666ms)
+✔ knowledge graph inspector counts only visible filtered connections (2.094125ms)
+✔ knowledge graph does not expose open actions for unresolved and external nodes (3.843583ms)
+✔ ready knowledge graph without nodes renders one non-overlapping empty-state message (2.354375ms)
+✔ global knowledge graph renders pagination without stale projection repair chrome (2.141417ms)
+✔ knowledge graph keeps stale projection state internal and exposes only failed recovery actions (6.877916ms)
+✔ canvas renders durable nodes, edges, revision and viewport controls without session fixtures (2.467ms)
+✔ canvas text card dialog dispatches edit intent and blocks archived mutation (12.709708ms)
+✔ canvas renders user save labels and explicit title and filename placement options (2.550292ms)
+✔ canvas renders current labels and disables navigation for missing targets (1.223209ms)
+✔ canvas renders explicit create, conflict, recovery and archived states (4.838333ms)
+✔ canvas controls dispatch durable create, mutation, zoom and remove callbacks (4.153334ms)
+✔ canvas archive confirmation dispatches explicit cancel and confirm actions (1.080792ms)
+✔ canvas rename dialog guards invalid titles and dispatches trimmed title, cancel, and Escape (4.097333ms)
+✔ canvas non-button interactions expose visible focus styles (5.895541ms)
+✔ Canvas cards expose policy-backed context actions and relation matching markers (2.191459ms)
+✔ canvas arrange preview keeps its primary apply action visible (2.445792ms)
+✔ canvas bounds large durable records to viewport DOM limits (79.409542ms)
+✔ attachments renders durable DTO metadata without a fake browser file import (4.677291ms)
+✔ attachments identifies bounded workspace results and exposes pagination without claiming durable search (3.186542ms)
+✔ attachments inspector follows the filtered visible asset set (2.014ms)
+✔ attachments exposes per-file partial outcomes and exact cancel repair and new-selection actions (2.70975ms)
+✔ attachments renders bounded linked document actions and opens the exact document identity (2.482333ms)
+✔ attachments uses authoritative linked titles outside recent documents and disables missing targets (2.629375ms)
+✔ attachments renders an explicit empty linked document state (1.398792ms)
+✔ attachments renders a selected image directly in the inspector (31.958292ms)
+✔ attachments renders a selected text preview directly in the inspector (19.596917ms)
+ℹ tests 39
+ℹ suites 0
+ℹ pass 39
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 700.476291

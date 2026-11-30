@@ -1,0 +1,9 @@
+{
+  "appDigest": "fb326c9d8bbb33826fd7fae71027622867051cc71e652442f73bf601c3c17f96",
+  "userAnswer": "일반 본문에 ‘관계 연결 변경’이 보임",
+  "observedStorage": "Original first line retained; only terminal whitespace changed; other three documents and shared original unchanged",
+  "duplicateFixture": "NOT_READY_ONE_MATCHING_TITLE",
+  "nextRequestedMethod": "Explicit source-modal first-line edit, Apply to close, then body Command-S",
+  "actualProductSaveFailure": "NOT_ESTABLISHED",
+  "duplicateGuard": "NOT_RUN"
+}

@@ -1,0 +1,97 @@
+✔ attachment baseline: a metadata-only native commit makes an unrefreshed authoring save conflict (0.94975ms)
+✖ attachment readback advances the exact save base before appending an image reference (0.442291ms)
+✖ metadata-only attachment readback preserves unsaved draft and revision until that draft is saved (0.13875ms)
+✖ attachment readback rejects a changed canonical body without replacing a local draft (0.105916ms)
+✖ late attachment readback cannot replace another opened document (0.1335ms)
+✖ late attachment readback cannot rewind a newer accepted current version (0.082542ms)
+✖ attachment readback cannot rebase an in-flight save (0.15375ms)
+✖ attachment reconciliation uses the last successfully saved body as its base (0.1135ms)
+✖ a rebased failed save gets a new operation identity for its changed expected version (0.324459ms)
+✖ external version coordinator transition keeps unsaved revision dirty and rejects stale bases (0.795625ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 1
+ℹ fail 9
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 130.997584
+
+✖ failing tests:
+
+test at apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:20:1
+✖ attachment readback advances the exact save base before appending an image reference (0.442291ms)
+  TypeError: f.controller.synchronizeAttachmentRevision is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:24:41)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:35:1
+✖ metadata-only attachment readback preserves unsaved draft and revision until that draft is saved (0.13875ms)
+  TypeError: f.controller.synchronizeAttachmentRevision is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:40:41)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:52:1
+✖ attachment readback rejects a changed canonical body without replacing a local draft (0.105916ms)
+  TypeError: f.controller.synchronizeAttachmentRevision is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:58:41)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:64:1
+✖ late attachment readback cannot replace another opened document (0.1335ms)
+  TypeError: f.controller.synchronizeAttachmentRevision is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:69:39)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:78:1
+✖ late attachment readback cannot rewind a newer accepted current version (0.082542ms)
+  TypeError: f.controller.synchronizeAttachmentRevision is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:83:28)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:91:1
+✖ attachment readback cannot rebase an in-flight save (0.15375ms)
+  TypeError: f.controller.synchronizeAttachmentRevision is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:100:38)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:105:1
+✖ attachment reconciliation uses the last successfully saved body as its base (0.1135ms)
+  TypeError: f.controller.synchronizeAttachmentRevision is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:110:36)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:116:1
+✖ a rebased failed save gets a new operation identity for its changed expected version (0.324459ms)
+  TypeError: f.controller.synchronizeAttachmentRevision is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:122:36)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:130:1
+✖ external version coordinator transition keeps unsaved revision dirty and rejects stale bases (0.795625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'v1' !== 'v2'
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_attachment_authoring_revision_tests.ts:134:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'v1',
+    expected: 'v2',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

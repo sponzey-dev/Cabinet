@@ -1,0 +1,13 @@
+{
+  "runnerSession": 74222,
+  "pid": 35904,
+  "sourceFingerprint": "73df5e5a493f3fa9582ee940d8c2a3b8f9b61bb5e98b54c98ff354347a45e10c",
+  "appDigest": "66fa21d8122eebf0391f060d07f892dd9c9d495a7d1bed2ed3f977fa222c3e87",
+  "profileReused": true,
+  "currentFixture": "task0003-recovery-revision-recommendation-restart-readback.json",
+  "sourceAppDmgVerified": "task0003-0009-bundle-verification.json",
+  "actualRecommendationUi": "NOT_RUN_NATIVE_PIPE_UNAVAILABLE",
+  "humanQuestion": "PENDING_RECOMMENDATION_KOREAN_INPUT",
+  "normalQuitAcceptance": "NOT_ASSESSED",
+  "personalDataAccessed": false
+}

@@ -1,0 +1,27 @@
+node:internal/errors:998
+  const err = new Error(message);
+              ^
+
+Error: Command failed: /Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app/Contents/MacOS/cabinet-desktop-shell --packaged-ui-scale-smoke /tmp/cabinet-topology-scale-smoke.606rxx e747092e3a9f1a5b5de4dce0bd2b63443f2e529bee589bea37b59b694e5c8886 3c5562a6d5e1e6e742b25f68bf4f13ee3d035c9c67018bda4a8021866d648c0d
+
+    at genericNodeError (node:internal/errors:998:15)
+    at wrappedFn (node:internal/errors:543:14)
+    at ChildProcess.exithandler (node:child_process:417:12)
+    at ChildProcess.emit (node:events:509:20)
+    at maybeClose (node:internal/child_process:1108:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:305:5) {
+  code: 1,
+  killed: false,
+  signal: null,
+  cmd: '/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app/Contents/MacOS/cabinet-desktop-shell --packaged-ui-scale-smoke /tmp/cabinet-topology-scale-smoke.606rxx e747092e3a9f1a5b5de4dce0bd2b63443f2e529bee589bea37b59b694e5c8886 3c5562a6d5e1e6e742b25f68bf4f13ee3d035c9c67018bda4a8021866d648c0d',
+  stdout: 'topology_scale_budget=failed\n' +
+    'source_fingerprint=e747092e3a9f1a5b5de4dce0bd2b63443f2e529bee589bea37b59b694e5c8886\n' +
+    'app_fingerprint=3c5562a6d5e1e6e742b25f68bf4f13ee3d035c9c67018bda4a8021866d648c0d\n' +
+    'profile_count=3\n' +
+    'finding_count=2\n' +
+    'finding_ids=hover_p95_10000,settings_p95_10000\n' +
+    'error_code=PACKAGED_TOPOLOGY_SCALE_BUDGET_FAILED\n',
+  stderr: ''
+}
+
+Node.js v26.0.0

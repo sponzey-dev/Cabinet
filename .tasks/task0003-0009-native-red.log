@@ -1,0 +1,34 @@
+
+running 5 tests
+test durable_navigator_runtime_returns_camel_case_ready_page_after_restart ... ok
+test durable_navigator_runtime_returns_empty_and_safe_invalid_responses ... ok
+test durable_navigator_runtime_returns_retryable_sanitized_corruption_failure ... ok
+test native_current_title_query_reports_corrupt_current_catalog_instead_of_empty_success ... FAILED
+test native_title_query_reads_committed_current_catalog_without_a_seeded_navigator_snapshot ... FAILED
+
+failures:
+
+---- native_current_title_query_reports_corrupt_current_catalog_instead_of_empty_success stdout ----
+
+thread 'native_current_title_query_reports_corrupt_current_catalog_instead_of_empty_success' (1672322) panicked at apps/desktop/src-tauri/tests/document_navigator_runtime_tests.rs:55:5:
+assertion failed: !response.ok
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- native_title_query_reads_committed_current_catalog_without_a_seeded_navigator_snapshot stdout ----
+
+thread 'native_title_query_reads_committed_current_catalog_without_a_seeded_navigator_snapshot' (1672398) panicked at apps/desktop/src-tauri/tests/document_navigator_runtime_tests.rs:24:5:
+assertion `left == right` failed: normal document creation must feed the title recommendation query
+  left: 0
+ right: 2
+
+
+failures:
+    native_current_title_query_reports_corrupt_current_catalog_instead_of_empty_success
+    native_title_query_reads_committed_current_catalog_without_a_seeded_navigator_snapshot
+
+test result: FAILED. 3 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.52s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.98s
+     Running tests/document_navigator_runtime_tests.rs (target/debug/deps/document_navigator_runtime_tests-4caa8c4887e04040)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --test document_navigator_runtime_tests`

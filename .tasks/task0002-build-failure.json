@@ -1,0 +1,13 @@
+{
+  "buildCommand": "node scripts/build_unsigned_macos_release.mjs --receipt-file .tasks/task0002-local-release-receipt.json",
+  "buildExitCode": 1,
+  "errorCode": "RELEASE_TAURI_BUILD_FAILED",
+  "dependencyErrorCodes": ["E0463", "E0432"],
+  "dependency": "zerofrom / zerofrom_derive",
+  "directCargoReproduction": { "exitCode": 101, "sameError": true },
+  "observedProcMacro": { "exists": true, "architecture": "arm64", "codesignReadOnlyVerification": "PASS", "exportsRustProcMacroMetadata": true },
+  "rollback": { "appMatchesHistoricalDigest": true, "dmgMatchesHistoricalDigest": true, "replacementStageAbsent": true },
+  "newReceiptCreated": false,
+  "cause": "NOT_CONFIRMED",
+  "productRuntimeAcceptance": "NOT_RUN"
+}

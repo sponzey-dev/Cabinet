@@ -1,0 +1,23 @@
+
+running 3 tests
+test tests::local_opener_materializes_a_read_only_named_copy_before_launch ... ok
+test tests::local_opener_rejects_missing_and_non_file_objects_before_launch ... ok
+test tests::macos_launcher_reports_open_process_failure ... The file /var/folders/sq/0rzv6y753c3cm7_1ht7pfy7w0000gn/T/cabinet-asset-open-macos-launch-failure-96282/absent-file.txt does not exist.
+FAILED
+
+failures:
+
+---- tests::macos_launcher_reports_open_process_failure stdout ----
+
+thread 'tests::macos_launcher_reports_open_process_failure' (1677191) panicked at /tmp/cabinet-open-rust.42TMhYZX/tests.rs:21:5:
+assertion `left == right` failed
+  left: Ok(())
+ right: Err(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::macos_launcher_reports_open_process_failure
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+

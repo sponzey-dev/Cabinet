@@ -1,0 +1,11 @@
+{
+  "isolatedPresentationOnly": true,
+  "realReactCodeMirrorAndMilkdown": true,
+  "exactExplicitApply": "PASS",
+  "applyCount": 1,
+  "saveButtonReceivesExactSource": "PASS",
+  "fallbackReopenPreservesSource": "PASS",
+  "actualMacCommandS": "NOT_ASSESSED",
+  "actualSourceApply": "NOT_ASSESSED",
+  "rawContentOrIdentitiesLogged": false
+}

@@ -1,0 +1,40 @@
+{
+  "phase": "source-no-write",
+  "profileGeneration": "new-owned-fixture-after-missing-old-root",
+  "appDigest": "25ae21808caf2edfc2235c6d6bca358ee6efa59d82c8dd8c9c82124678e1e513",
+  "sourceFingerprint": "6aa76104e6db386457d4462edd32506100fbbd15f01167ee36279b0057290a46",
+  "currentDocuments": 2,
+  "currentCommittedHistorySearchGraphExact": true,
+  "documents": [
+    {
+      "alias": "source",
+      "bytes": 179,
+      "sha256": "098d2af57db498e3a9c817b40e9b70069b428fb1e95773b91382749e33f6137a",
+      "historyCount": 2,
+      "historyBodySha256": [
+        "479b076cd3a8bd35ea44eae727a30a48f00c85532e73e6a44f9a39409873b9d4",
+        "098d2af57db498e3a9c817b40e9b70069b428fb1e95773b91382749e33f6137a"
+      ],
+      "exactSource": true,
+      "exactSourceIgnoringTerminalWhitespace": true,
+      "fullFragmentPreserved": true
+    },
+    {
+      "alias": "target",
+      "bytes": 72,
+      "sha256": "530d0dbcf58ba6d1b7b3a1f26e12c58ea45977d547c479eb49f1763131bcb3df",
+      "historyCount": 2,
+      "historyBodySha256": [
+        "479b076cd3a8bd35ea44eae727a30a48f00c85532e73e6a44f9a39409873b9d4",
+        "530d0dbcf58ba6d1b7b3a1f26e12c58ea45977d547c479eb49f1763131bcb3df"
+      ],
+      "exactTarget": true
+    }
+  ],
+  "sourceBlockAccepted": true,
+  "oldProfileContinuity": "NOT_CLAIMED",
+  "actualHumanIme": "PRIOR_SAME_ARTIFACT_SEPARATE_EVIDENCE",
+  "readOnlyObserver": true,
+  "rawContentOrIdentitiesLogged": false,
+  "noWrite": true
+}

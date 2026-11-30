@@ -1,0 +1,24 @@
+✔ CodeMirror document content exposes a stable action identity and accessible name (0.625917ms)
+✔ macOS document save shortcut accepts only Command+S without conflicting modifiers (0.382542ms)
+✔ desktop entry owns the only save shortcut and routes it through manual save (4.431666ms)
+✔ desktop CodeMirror adapter owns Markdown runtime mount update and destroy while app owns shortcuts (2.2965ms)
+✔ unified action catalog merges compatible contracts and rejects conflicting execution meanings (0.860375ms)
+✔ literal action extraction reports source locations and audits unclassified actions (0.268708ms)
+✔ reverse coverage reports a connected contract absent from current source (0.120542ms)
+✔ every current React literal data action belongs to the unified current-source catalog (14.024458ms)
+✔ the six primary routes have one active menu while Search remains a global tool route (0.324584ms)
+✔ every current template action expression has one classified bounded family (1.997917ms)
+✔ dynamic action audit fails closed for a missing family and an unclassified expansion (0.13125ms)
+✔ shared shell form-bound search and route controls have connected callbacks (2.944667ms)
+✔ a named input is not connected when its ancestor form has no submit callback (0.144291ms)
+✔ core and exploration contracts form one unique manifest without pending actions (0.444792ms)
+✔ unified contracts cover every literal exploration action and exclude current mode indicator (2.294375ms)
+✔ original-delete preview, guarded confirmation and source-modal draft retain distinct boundaries (0.171334ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 532.8375

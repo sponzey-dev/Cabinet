@@ -1,0 +1,26 @@
+{
+  "stage": "next-artifact-baseline",
+  "sourceFingerprint": "d2e1d61a3b59a1d6e9c50c79eeb84fad02caac62d5cc5fbc3cce994431198dab",
+  "appDigest": "4e895d57e6e2bdf883edcf73052d691608d6e1db3dd977ef70f0aeea5d774338",
+  "pid": 49876,
+  "documents": [
+    {
+      "idHash": "38b2f8764d3601cea46aaa416bc4a1a38ded9c55493b598420871b425ee89455",
+      "titleHash": "b64e8b05b879eab0aa1133c99cfa9e541a67e275c4b65e9a74402f595181ffd3",
+      "bytes": 91,
+      "bodyHash": "625d839f52ecc6afe80ce8019050ba4f07531396c7e85a9c1bbee85729511f4e",
+      "historyCount": 2,
+      "historyMatches": true,
+      "snapshotMatches": true,
+      "ftsMatches": true,
+      "graphMatches": true,
+      "graphResolvedOutgoing": 0,
+      "graphUnresolvedOutgoing": 1,
+      "inboxState": null,
+      "capturedTwoLines": false,
+      "hasAppliedMarker": true,
+      "hasLiteralTag": true,
+      "knownLinkCount": 0
+    }
+  ]
+}

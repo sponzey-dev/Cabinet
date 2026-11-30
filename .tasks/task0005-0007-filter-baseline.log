@@ -1,0 +1,14 @@
+✔ tag projection creates deterministic deduplicated non-navigable tag nodes (0.80175ms)
+✔ tag projection disabled preserves the source topology without changing count semantics (0.061791ms)
+✔ topology visual filter searches safe labels and keeps only complete edges (0.786833ms)
+✔ topology visual filter never searches identity and preserves empty-query ordering (0.114417ms)
+✔ topology visual filter matches exact and nested canonical tags and fails closed (3.277791ms)
+✔ topology visual filter hides external nodes by default and keeps complete edges when enabled (0.106417ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 169.284584

@@ -1,0 +1,20 @@
+{
+  "date": "2026-11-23",
+  "appDigest": "ebd491ddb6942f54138fd442de0a6fb380f25f8d1f19b32216e8304379f655e7",
+  "documentHash": "cd54e1a9fbf30e7970de8955a757877bcc49fc0f7cf490324d97530c70db4511",
+  "origin": "global_shortcut",
+  "inboxStatus": "pending",
+  "initialSnapshot": {
+    "lineCount": 2,
+    "nonemptyLines": 2
+  },
+  "current": {
+    "lineCount": 2,
+    "nonemptyLines": 2
+  },
+  "currentTitleMatchesFirstLine": true,
+  "humanReply": "보인다",
+  "observedBehavior": "suggestions visible before pressing space during Korean composition",
+  "expectedFixtureTextMatches": false,
+  "readback": "task0003-resumed-human-suggestion-visible-readback.json"
+}

@@ -1,0 +1,59 @@
+
+running 28 tests
+test complete_asset_removal_tombstones_selected_fts5_search_across_reopen ... ok
+test completed_import_status_does_not_repair_graph_while_workspace_is_busy ... ok
+test completed_import_status_respects_store_document_and_asset_admission ... ok
+test native_import_cancel_requires_an_explicit_app_root ... ok
+test native_import_hands_completed_association_to_graph_projection_idempotently ... ok
+test native_import_projects_asset_search_work_to_selected_fts5_without_catalog_enumeration ... ok
+test native_import_runtime_cancel_removes_staging_and_replays_terminal_result ... ok
+test native_import_runtime_persists_completed_operation_metadata_and_association_across_restart ... ok
+test native_import_runtime_rejects_scope_mismatch_before_creating_operation ... ok
+test native_import_runtime_rejects_unknown_handle_before_storage_mutation ... ok
+test native_import_runtime_reports_pending_cleanup_and_retries_after_next_restart ... ok
+test native_import_runtime_start_returns_durable_selected_status_before_execution ... ok
+test native_import_runtime_startup_finishes_persisted_metadata_cleanup ... ok
+test native_import_runtime_startup_recovers_active_staging_operation ... ok
+test post_commit_recovery_resumes_same_operation_after_restart_without_duplicate_revision ... ok
+test revision_guarded_import_claim_conflict_prevents_publication_and_unrelated_reservation_allows_it ... ok
+test revision_guarded_import_creates_attachment_revision_and_rejects_stale_second_link ... ok
+test revision_guarded_import_does_not_republish_reserved_original_digest ... ok
+test revision_guarded_import_rejects_redirected_metadata_without_foreign_publication ... ok
+test revision_guarded_import_replays_same_operation_without_duplicate_revision_or_association ... ok
+test revision_guarded_import_reserved_old_reference_is_blocked_before_new_object_publication ... ok
+test revision_guarded_import_upgrades_legacy_attachment_baseline_without_rewriting_history ... ok
+test revision_guarded_inline_image_import_publishes_bytes_and_document_association ... ok
+test startup_cleanup_claim_conflict_and_unknown_current_projection_are_preserved_for_retry ... ok
+test startup_cleanup_does_not_delete_metadata_changed_after_import_intent ... ok
+test startup_cleanup_preserves_legacy_or_reimported_metadata_without_owner_proof ... ok
+test startup_cleanup_retains_metadata_referenced_by_archived_canvas ... ok
+test startup_import_cleanup_preserves_original_deletion_reserved_metadata_and_intent ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.34s
+
+
+running 17 tests
+test attachment_projection_enqueue_failure_recovers_on_runtime_restart_without_user_retry ... ok
+test attachment_restore_converges_association_graph_and_object_across_restart ... ok
+test attachment_startup_common_claim_defers_all_writes_then_repairs_graph_after_release ... ok
+test attachment_startup_reserved_or_corrupt_evidence_keeps_canonical_bytes ... ok
+test current_delete_authorizes_canonical_and_expected_history_refs_even_without_physical_relations ... ok
+test deleting_document_preserves_shared_asset_reference_and_history_after_runtime_reopen ... ok
+test desktop_link_is_revisioned_and_same_operation_replays_without_internal_token_response ... ok
+test desktop_unlink_uses_current_guard_and_preserves_asset_metadata ... ok
+test document_projection_worker_blocks_reserved_canonical_reference_even_without_physical_relation ... ok
+test revisioned_attachment_authorizes_reserved_old_reference_and_allows_unrelated_asset ... ok
+test revisioned_attachment_claim_conflict_precedes_missing_metadata_and_releases_on_return ... ok
+test revisioned_attachment_corrupt_unrelated_journal_is_fail_closed_and_path_free ... ok
+test revisioned_attachment_invalid_scope_keeps_existing_invalid_input_contract ... ok
+test revisioned_attachment_rejects_pending_original_deletion_before_any_write ... ok
+test shared_asset_unlink_preserves_other_document_object_and_canvas_across_restart ... ok
+test stale_and_missing_asset_fail_without_new_revision ... ok
+test stale_unlink_preserves_current_revision_association_metadata_and_object_bytes ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.31s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.70s
+     Running tests/asset_import_operation_runtime_tests.rs (target/debug/deps/asset_import_operation_runtime_tests-a467d322be43d1e8)
+     Running tests/document_attachment_mutation_runtime_tests.rs (target/debug/deps/document_attachment_mutation_runtime_tests-d6ec6c371380ff70)

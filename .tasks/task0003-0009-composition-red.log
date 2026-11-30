@@ -1,0 +1,46 @@
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✖ Crepe runtime keeps Korean composition suggestions visible but prevents premature commit (1346.081917ms)
+✖ composition prefix queries remain non-committable and ignore stale responses (1.779209ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3844.583833
+
+✖ failing tests:
+
+test at apps/desktop/tests/crepe_wikilink_suggestion_plugin_tests.ts:306:1
+✖ Crepe runtime keeps Korean composition suggestions visible but prevents premature commit (1346.081917ms)
+  AssertionError [ERR_ASSERTION]: timed out waiting for Crepe runtime state
+      at waitFor (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/crepe_wikilink_suggestion_plugin_tests.ts:521:10)
+      at async TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/crepe_wikilink_suggestion_plugin_tests.ts:355:5)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'fail',
+    diff: 'simple'
+  }
+
+test at apps/desktop/tests/document_link_suggestion_controller_tests.ts:283:1
+✖ composition prefix queries remain non-committable and ignore stale responses (1.779209ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 2
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/document_link_suggestion_controller_tests.ts:297:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

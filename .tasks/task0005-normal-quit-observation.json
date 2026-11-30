@@ -1,0 +1,11 @@
+{
+  "appDigest": "c5bcb40b772f3a1dd1890378462f078755f665d375c5b82574ba226cb633a21a",
+  "pid": 85165,
+  "runnerSession": 98754,
+  "observedAction": "CUA Command+Q",
+  "observedTerminal": { "exitCode": 0, "signal": null, "outputLimit": false },
+  "evidenceKind": "recorded runner terminal observation",
+  "originalLifecycleFilePreserved": false,
+  "limitation": "receipt-scoped report was overwritten by the next launch termination; this is an observation record, not reconstructed original report bytes",
+  "fullNormalQuitHookAcceptance": "NOT_ASSESSED"
+}

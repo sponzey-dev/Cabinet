@@ -1,0 +1,2388 @@
+
+running 170 tests
+test durable_asset_association_catalog::capacity_tests::preflight_matches_actual_hex_codec_at_unicode_and_nearest_byte_boundaries ... ok
+test durable_asset_association_catalog::unlink_completion_tests::initially_missing_namespace_needs_no_barrier_or_creation ... ok
+test durable_asset_association_catalog::unlink_completion_tests::link_completion_drift_preserves_replacement_and_reports_conflict ... ok
+test durable_asset_association_catalog::unlink_completion_tests::link_completion_failure_is_not_already_linked_on_existing_retry ... ok
+test durable_asset_association_catalog::unlink_completion_tests::link_completion_failure_is_not_success_after_fresh_publication ... ok
+test durable_asset_association_catalog::unlink_completion_tests::link_completion_syncs_owned_ancestor_chain_and_propagates_each_failure ... ok
+test durable_asset_association_catalog::unlink_completion_tests::missing_leaf_retry_finishes_completion_before_reporting_not_linked ... ok
+test durable_asset_association_catalog::unlink_completion_tests::post_completion_readback_drift_is_not_success_or_a_second_delete ... ok
+test durable_asset_association_catalog::unlink_completion_tests::post_remove_completion_failure_is_not_success_and_preserves_other_references ... ok
+test durable_asset_association_catalog::unlink_completion_tests::recovery_completes_empty_and_shared_directories_without_changing_records ... ok
+test durable_asset_association_catalog::unlink_completion_tests::recovery_directory_redirect_after_barrier_is_not_certified ... ok
+test durable_asset_import_operation_repository::publication_readback_tests::publication_readback_corrupt_bytes_are_not_success_or_rolled_back ... ok
+test durable_asset_import_operation_repository::publication_readback_tests::publication_readback_missing_record_is_not_success ... ok
+test durable_asset_import_operation_repository::publication_readback_tests::publication_readback_valid_state_drift_is_not_success_or_rolled_back ... ok
+test durable_asset_metadata_catalog::original_deletion_completion_tests::metadata_completion_error_rejects_success_and_reopened_absence_retry_finishes ... ok
+test durable_asset_metadata_catalog::original_deletion_completion_tests::replacement_during_metadata_completion_is_preserved_and_not_reported_absent ... ok
+test durable_asset_search_projection_recovery_repository::byte_budget_tests::checked_budget_matches_actual_codec_for_every_state_and_revision_kind ... ok
+test durable_asset_search_projection_recovery_repository::byte_budget_tests::unicode_producer_budget_matches_codec_at_and_around_the_byte_limit ... ok
+test durable_asset_search_projection_work_repository::byte_budget_tests::asset_work_budget_matches_actual_codec_for_all_states_and_change_kinds ... ok
+test durable_asset_search_projection_work_repository::byte_budget_tests::unicode_asset_work_budget_matches_exact_and_adjacent_codec_sizes ... ok
+test durable_knowledge_access_audit::tests::caches_the_next_sequence_after_the_first_durable_append ... ok
+test durable_local_graph_projection::completion_tests::delete_completion_drift_is_not_success_or_removed_again ... ok
+test durable_local_graph_projection::completion_tests::delete_completion_failure_is_not_success_and_missing_retry_completes ... ok
+test durable_local_graph_projection::completion_tests::replace_completion_drift_is_not_success_or_overwritten ... ok
+test durable_local_graph_projection::completion_tests::replace_completion_failure_is_not_success_and_reopen_retry_preserves_record ... ok
+test durable_projection_work_repository::batch_publication_tests::batch_directory_open_failure_preserves_records_and_restart_retry_finishes ... ok
+test durable_projection_work_repository::batch_publication_tests::batch_shares_one_directory_barrier_and_reads_back_every_record_after_restart ... ok
+test durable_projection_work_repository::batch_publication_tests::duplicate_input_keeps_existing_state_and_invalid_batches_have_no_effects ... ok
+test durable_projection_work_repository::batch_publication_tests::failed_batch_barrier_is_not_success_and_existing_only_retry_finishes_publication ... ok
+test durable_projection_work_repository::batch_publication_tests::incomplete_publication_retry_preserves_existing_work_and_fills_only_the_missing_record ... ok
+test durable_projection_work_repository::batch_publication_tests::late_corruption_preflight_does_not_publish_an_earlier_new_record ... ok
+test durable_projection_work_repository::batch_publication_tests::readback_drift_after_batch_barrier_is_not_reported_as_success ... ok
+test durable_projection_work_repository::batch_publication_tests::work_directory_device_policy_orders_metadata_before_last_full_per_device ... ok
+test durable_projection_work_repository::batch_publication_tests::work_directory_device_policy_propagates_every_barrier_error ... ok
+test durable_projection_work_repository::batch_publication_tests::work_file_publication_error_joins_every_started_record ... ok
+test durable_projection_work_repository::batch_publication_tests::work_file_publication_overlaps_three_records_and_joins ... ok
+test durable_projection_work_repository::batch_publication_tests::work_file_publication_panic_is_typed_and_other_records_are_joined ... ok
+test durable_projection_work_repository::batch_publication_tests::work_file_publication_partial_failure_retains_completed_records_for_restart_retry ... ok
+test durable_projection_work_repository::batch_publication_tests::work_file_publication_rejects_aliases_and_excess_before_any_write ... ok
+test durable_projection_work_repository::byte_budget_tests::checked_projection_budget_matches_codec_fields_and_decimal_widths ... ok
+test durable_projection_work_repository::byte_budget_tests::each_unicode_identity_field_counts_toward_the_exact_producer_limit ... ok
+test local_asset_original_deletion_store::original_deletion_completion_tests::object_completion_error_rejects_success_and_reopened_absence_retry_finishes ... ok
+test local_asset_original_deletion_store::original_deletion_completion_tests::replacement_during_completion_is_not_rolled_back_or_reported_absent ... ok
+test local_atomic_file::publication_directory_policy_tests::actual_directory_descriptors_sync_and_regular_files_fail_closed ... ok
+test local_atomic_file::publication_directory_policy_tests::all_metadata_precedes_last_full_sync_per_actual_device ... ok
+test local_atomic_file::publication_directory_policy_tests::every_metadata_and_full_stage_failure_stops_completion ... ok
+test local_atomic_file::synced_file_tests::publication_completion_failure_preserves_published_and_foreign_bytes ... ok
+test local_atomic_file::synced_file_tests::publication_hooks_observe_previous_then_replacement_without_early_success ... ok
+test local_atomic_file::synced_file_tests::synced_file_callback_borrows_exact_published_inode_and_device ... ok
+test local_atomic_file::synced_file_tests::synced_file_callback_failure_preserves_target_and_foreign_temp ... ok
+test local_atomic_file::synced_file_tests::synced_file_callback_precedes_publication ... ok
+test local_backup_restore_store::recovery_name_tests::non_utf8_recovery_entry_is_an_error_without_filesystem_creation ... ok
+test local_capture_note_execution_runtime::capture_port_diagnostics::capture_port_diagnostic_delegates_real_guarded_execution ... ok
+test local_capture_note_execution_runtime::capture_port_diagnostics::usecase_port_stage_diagnostic ... ignored, explicit development-only actual-port timing; not a performance acceptance gate
+test local_capture_note_execution_runtime::handoff_pair_tests::independent_capture_handoff_catalog_error_is_not_success ... ok
+test local_capture_note_execution_runtime::handoff_pair_tests::independent_capture_handoff_catalog_panic_is_typed_failure ... ok
+test local_capture_note_execution_runtime::handoff_pair_tests::independent_capture_handoff_home_error_joins_catalog ... ok
+test local_capture_note_execution_runtime::handoff_pair_tests::independent_capture_handoff_overlaps_and_joins_before_return ... ok
+test local_capture_note_store::publication_tests::capture_control_every_sync_failure_preserves_bytes_and_reopens_for_retry ... ok
+test local_capture_note_store::publication_tests::capture_control_final_device_flush_follows_publication_and_all_directory_metadata ... ok
+test local_capture_note_store::publication_tests::capture_control_final_flush_cannot_acknowledge_a_same_bytes_replacement ... ok
+test local_capture_note_store::publication_tests::capture_control_readback_corrupt_bytes_are_not_success ... ok
+test local_capture_note_store::publication_tests::capture_control_readback_missing_leaf_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_control_readback_valid_drift_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_directory_chain_failure_never_acknowledges_or_skips_a_device ... ok
+test local_capture_note_store::publication_tests::capture_directory_chain_syncs_all_metadata_before_one_full_flush_per_device ... ok
+test local_capture_note_store::publication_tests::capture_directory_credit_does_not_hide_another_device_failure ... ok
+test local_capture_note_store::publication_tests::capture_directory_credit_skips_only_the_actual_synced_device ... ok
+test local_capture_note_store::publication_tests::capture_draft_discard_recreated_leaf_is_not_success_or_removed_again ... ok
+test local_capture_note_store::publication_tests::capture_draft_discard_redirected_leaf_preserves_foreign_bytes ... ok
+test local_capture_note_store::publication_tests::capture_draft_readback_corrupt_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_draft_readback_missing_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_draft_readback_oversized_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_draft_readback_valid_bytes_drift_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_index_invalidation_recreated_leaf_is_not_rolled_back ... ok
+test local_capture_note_store::publication_tests::capture_index_invalidation_redirect_preserves_foreign_bytes ... ok
+test local_capture_note_store::publication_tests::capture_index_publication_late_barrier_failure_retains_metadata_revision ... ok
+test local_capture_note_store::publication_tests::capture_index_publication_readback_redirect_preserves_foreign_bytes ... ok
+test local_capture_note_store::publication_tests::capture_index_publication_readback_rejects_corrupt_drift_extra_and_missing_without_rollback ... ok
+test local_capture_note_store::publication_tests::capture_metadata_cas_rebuilds_exact_authoritative_entries ... ok
+test local_capture_note_store::publication_tests::capture_metadata_create_rebuilds_exact_authoritative_entries ... ok
+test local_capture_note_store::publication_tests::capture_metadata_mutations_publish_one_index_each ... ok
+test local_capture_note_store::publication_tests::capture_metadata_publication_failure_still_joins_scan ... ok
+test local_capture_note_store::publication_tests::capture_metadata_publication_readback_corrupt_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_metadata_publication_readback_missing_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_metadata_publication_readback_oversized_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_metadata_publication_readback_valid_drift_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_metadata_removal_recreated_leaf_is_not_rolled_back ... ok
+test local_capture_note_store::publication_tests::capture_metadata_removal_redirect_preserves_foreign_bytes ... ok
+test local_capture_note_store::publication_tests::capture_metadata_replay_preserves_legacy_bytes_and_processed_revision ... ok
+test local_capture_note_store::publication_tests::capture_metadata_replay_readback_corrupt_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_metadata_replay_readback_missing_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_metadata_replay_readback_redirect_does_not_touch_foreign_bytes ... ok
+test local_capture_note_store::publication_tests::capture_metadata_replay_readback_valid_drift_is_not_success ... ok
+test local_capture_note_store::publication_tests::capture_metadata_scan_failure_never_acknowledges_publication ... ok
+test local_capture_note_store::publication_tests::capture_metadata_scan_overlaps_publication_and_joins_before_acknowledgment ... ok
+test local_capture_note_store::publication_tests::capture_metadata_scan_panic_is_typed_failure ... ok
+test local_capture_note_store::publication_tests::capture_metadata_uncached_mutations_rebuild_authoritative_index ... ok
+test local_capture_note_store::publication_tests::capture_shared_barrier_rechecks_metadata_before_index_rename ... ok
+test local_capture_note_store::publication_tests::inbox_rebuild_does_not_retain_a_directory_sized_path_queue ... ok
+test local_capture_note_store::publication_tests::legacy_inbox_directory_selection_preserves_unsorted_order_and_errors ... ok
+test local_capture_note_store::publication_tests::oversized_inbox_publication_preserves_existing_index_and_metadata ... ok
+test local_capture_note_store::publication_tests::oversized_valid_inbox_cache_returns_limit_error_without_rebuilding_or_losing_metadata ... ok
+test local_capture_note_store::publication_tests::real_inbox_rebuild_budget_failure_does_not_publish_index_or_mutate_metadata ... ok
+test local_capture_note_store::publication_tests::streamed_inbox_budget_accounts_for_envelope_commas_escape_and_unicode_exactly ... ok
+test local_create_document_revision_runtime::create_stage_diagnostics::create_projection_pair_attachment_failure_still_joins_current ... ok
+test local_create_document_revision_runtime::create_stage_diagnostics::create_projection_pair_overlaps_and_joins_before_success ... ok
+test local_create_document_revision_runtime::create_stage_diagnostics::create_projection_pair_partial_failure_is_unknown_and_reopens_same_version ... ok
+test local_create_document_revision_runtime::create_stage_diagnostics::create_projection_pair_worker_error_and_panic_are_not_success ... ok
+test local_create_document_revision_runtime::create_stage_diagnostics::create_publication_stage_diagnostic ... ignored, explicit development-only create stage timing; not a performance acceptance gate
+test local_create_document_revision_runtime::create_stage_diagnostics::create_stage_observer_reports_actual_publication_order ... ok
+test local_current_document_attachment_projection::capacity_tests::aggregate_applying_envelope_checks_exact_existing_one_mib_limit ... ok
+test local_current_document_attachment_projection::capacity_tests::applying_recovery_completion_failure_preserves_checkpoint_for_matched_and_partial_catalog ... ok
+test local_current_document_attachment_projection::capacity_tests::borrowed_capacity_codec_matches_owned_marker_with_unicode_and_escapes ... ok
+test local_current_document_attachment_projection::capacity_tests::changed_catalog_keeps_applying_and_ready_publications ... ok
+test local_current_document_attachment_projection::capacity_tests::compensation_retry_completion_failure_preserves_partial_and_matched_catalog ... ok
+test local_current_document_attachment_projection::capacity_tests::known_version_compensation_recovers_exact_ready_budget_and_rejects_oversize_without_writes ... ok
+test local_current_document_attachment_projection::capacity_tests::marker_directory_completion_stops_at_owned_root_and_preserves_each_failure ... ok
+test local_current_document_attachment_projection::capacity_tests::marker_directory_redirect_after_completion_is_not_certified ... ok
+test local_current_document_attachment_projection::capacity_tests::marker_guards_reject_before_completion_or_mutation ... ok
+test local_current_document_attachment_projection::capacity_tests::marker_publication_completion_drift_is_not_success_or_overwritten ... ok
+test local_current_document_attachment_projection::capacity_tests::marker_publication_completion_failure_is_not_applied_or_already_current ... ok
+test local_current_document_attachment_projection::capacity_tests::matched_catalog_publishes_only_ready_and_replays_without_another_publication ... ok
+test local_current_document_attachment_projection::capacity_tests::snapshot_compensation_preserves_an_existing_exact_budget_ready_marker ... ok
+test local_current_document_revision_projection::byte_budget_tests::identity_budget_matches_actual_codec_and_revision_digits ... ok
+test local_current_document_revision_projection::publication_completion_tests::compensation_publication_drift_preserves_newer_identity ... ok
+test local_current_document_revision_projection::publication_completion_tests::compensation_publication_error_and_existing_retry_are_not_success ... ok
+test local_current_document_revision_projection::publication_completion_tests::completion_identity_drift_is_not_success_and_preserves_replacement ... ok
+test local_current_document_revision_projection::publication_completion_tests::current_publication_stage_diagnostic ... ignored, explicit development-only stage diagnostic; not a performance acceptance gate
+test local_current_document_revision_projection::publication_completion_tests::fresh_and_existing_completion_failure_is_not_success_and_retry_preserves_record ... ok
+test local_current_document_revision_projection::publication_completion_tests::old_index_completion_failure_keeps_old_metadata_for_missing_index_retry ... ok
+test local_current_document_revision_projection::publication_completion_tests::owned_directory_chain_covers_all_publication_paths_and_each_failure_preserves_bytes ... ok
+test local_current_document_revision_projection::publication_completion_tests::path_identity_readback_does_not_reload_body_and_rejects_wrong_mapping ... ok
+test local_current_document_revision_projection::publication_completion_tests::redirected_current_body_is_rejected_before_first_publication ... ok
+test local_current_document_version_pointer::byte_budget_tests::pointer_budget_matches_actual_codec_at_boundary_and_unicode ... ok
+test local_document_mutation_lock::tests::independent_lock_instances_exclude_same_document_until_guard_drop ... ok
+test local_document_operation_journal::admission_lock_tests::live_operation_lock_waits_for_release_instead_of_exhausting_poll_budget ... ok
+test local_document_operation_journal::admission_lock_tests::stable_lock_reuses_empty_marker_and_rejects_nonempty_or_redirected_files ... ok
+test local_document_operation_journal::directory_device_policy_tests::journal_directory_metadata_or_full_flush_failure_stops_before_readback ... ok
+test local_document_operation_journal::directory_device_policy_tests::journal_directory_metadata_precedes_last_full_flush_on_each_actual_device ... ok
+test local_document_operation_journal::directory_selection_tests::bounded_page_filters_before_selection_but_validates_before_cursor_and_after_full_page ... ok
+test local_document_operation_journal::directory_selection_tests::ordered_discovery_keeps_stable_json_paths_and_propagates_directory_errors ... ok
+test local_document_operation_journal::directory_selection_tests::private_page_directory_buffer_is_bounded_by_requested_limit ... ok
+test local_document_operation_journal::directory_selection_tests::real_private_pages_preserve_typed_order_and_reject_corruption_beyond_public_prefix ... ok
+test local_document_operation_journal::publication_readback_tests::document_publication_readback_corrupt_bytes_are_not_success_or_rolled_back ... ok
+test local_document_operation_journal::publication_readback_tests::document_publication_readback_missing_record_is_not_success ... ok
+test local_document_operation_journal::publication_readback_tests::document_publication_readback_valid_state_drift_is_not_success_or_rolled_back ... ok
+test local_restore_attachment_preimage::tests::corrupt_preimage_fails_closed_without_replacing_it ... ok
+test local_restore_attachment_preimage::tests::preimage_is_immutable_and_bound_to_exact_restore_identity ... ok
+test local_restore_document_revision_runtime::tests::failed_restore_compensation_does_not_rewind_concurrent_update_attachments ... ok
+test local_version_store::payload_publication_tests::payload_publication_legacy_unknown_keeps_only_two_files ... ok
+test local_version_store::payload_publication_tests::payload_publication_overlaps_only_three_independent_files_and_joins_all ... ok
+test local_version_store::payload_publication_tests::payload_publication_worker_panic_is_error_after_siblings_finish ... ok
+test local_version_store::payload_publication_tests::payload_publication_write_error_still_joins_every_started_file ... ok
+test local_workspace_home_projection::authoritative_mutation_tests::home_authoritative_remove_only_removes_target_without_truncating_other_entries ... ok
+test local_workspace_home_projection::authoritative_mutation_tests::home_authoritative_upsert_preserves_lists_beyond_query_limit ... ok
+test local_workspace_home_projection::cache_size_tests::oversized_valid_home_cache_is_rejected_without_mutation_and_can_be_explicitly_replaced ... ok
+test local_workspace_home_projection::namespace_latency_tests::home_directory_device_policy_stops_at_every_failed_barrier ... ok
+test local_workspace_home_projection::namespace_latency_tests::home_directory_device_policy_syncs_all_metadata_before_last_full_per_device ... ok
+test local_workspace_home_projection::namespace_latency_tests::home_namespace_guard_and_query_latency_are_measured_separately ... ok
+test local_workspace_home_projection::namespace_latency_tests::home_publication_after_barrier_readback_failures_preserve_drift ... ok
+test local_workspace_home_projection::namespace_latency_tests::home_publication_readback_redirect_preserves_foreign_bytes ... ok
+test local_workspace_mutation_claim::generation_directory_tests::generation_counter_readback_rejects_drift_without_rollback ... ok
+test local_workspace_mutation_claim::generation_directory_tests::generation_directories_sync_metadata_before_last_flush_on_actual_device ... ok
+test local_workspace_mutation_claim::generation_directory_tests::generation_directory_every_sync_error_stops_without_touching_foreign_bytes ... ok
+test local_workspace_mutation_claim::generation_directory_tests::generation_witness_and_counter_barriers_fail_closed_and_reopen_monotonically ... ok
+test macos_keychain_bearer_credential_store::tests::matches_distinguishes_missing_unavailable_and_corrupt_keychain_values ... ok
+test macos_keychain_bearer_credential_store::tests::replace_and_revoke_fail_closed_when_keychain_is_unavailable ... ok
+test macos_keychain_bearer_credential_store::tests::replace_persists_across_store_instances_and_revoke_is_idempotent ... ok
+test tests::adapters_layer_references_inward_contracts ... ok
+
+test result: ok. 167 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 27.81s
+
+
+running 2 tests
+test composite_preserves_base_revision_and_merges_canvas_relations_for_local_and_global_reads ... ok
+test composite_rejects_node_identity_conflict_instead_of_returning_invalid_graph ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 2 tests
+test deterministic_embedding_provider_rejects_empty_input_and_invalid_dimension ... ok
+test deterministic_embedding_provider_returns_stable_vectors_for_same_input ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 11 tests
+test association_catalog_links_same_asset_to_two_documents_and_survives_restart ... ok
+test association_read_budget_accepts_exact_and_near_boundary_with_unicode ... ok
+test complete_association_snapshot_rejects_invalid_limits_before_storage_reads ... ok
+test dangling_association_is_not_empty_or_replaced_or_unlinked ... ok
+test every_association_namespace_level_rejects_redirects_before_any_effect ... ok
+test genuine_missing_associations_and_invalid_limits_keep_existing_semantics ... ok
+test mismatched_association_path_is_not_returned_replayed_or_unlinked ... ok
+test occupied_association_directory_preserves_storage_unavailable_semantics ... ok
+test oversized_existing_association_is_not_returned_or_replayed_and_preserves_bytes ... ok
+test redirected_association_leaf_is_not_read_or_replayed ... ok
+test redirected_association_namespace_does_not_read_link_or_unlink_target ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.31s
+
+
+running 20 tests
+test mismatched_record_identity_is_not_returned_as_a_recovery_candidate ... ok
+test mismatched_record_identity_rejects_get_create_and_replace_without_writes ... ok
+test non_regular_record_rejects_read_and_preserves_the_directory ... ok
+test oversized_new_record_is_not_published_or_used_to_replace_a_valid_record ... ok
+test oversized_valid_legacy_record_is_rejected_without_rewriting_it ... ok
+test publication_barrier_stops_at_owned_root_not_unreadable_parent ... ok
+test publication_replace_failure_keeps_published_state_and_exact_retry_finishes ... ok
+test publication_replay_cannot_report_existing_success_without_directory_barrier ... ok
+test publication_requires_directory_barrier_before_success ... ok
+test redirected_empty_parent_cannot_report_missing_or_empty_operations ... ok
+test redirected_record_rejects_read_replace_create_and_discovery ... ok
+test redirected_root_rejects_create_without_foreign_writes ... ok
+test repository_enforces_expected_state_workspace_scope_and_active_limit ... ok
+test repository_persists_published_asset_result_for_completed_operation_replay ... ok
+test repository_reads_schema_one_operations_without_a_published_asset_result ... ok
+test repository_recovers_metadata_cleanup_intent_after_restart ... ok
+test repository_reports_unknown_schema_and_checksum_corruption ... ok
+test repository_survives_restart_and_supports_idempotent_create_and_cas_replace ... ok
+test schema_two_publication_near_the_budget_survives_reopen ... ok
+test valid_schema_one_record_at_the_byte_budget_is_readable ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+
+
+running 19 tests
+test backup_restore_does_not_grant_cleanup_authority_from_payload_alone ... ok
+test backup_restore_does_not_reactivate_old_import_compensation_ownership ... ok
+test backup_restore_rollback_does_not_restore_old_cleanup_authority ... ok
+test catalog_archival_is_idempotent_and_survives_restart ... ok
+test catalog_removal_is_idempotent_and_survives_restart ... ok
+test catalog_reports_invalid_limit_and_corruption ... ok
+test catalog_survives_restart_is_idempotent_and_lists_stable_cursor_pages ... ok
+test complete_maintenance_record_snapshot_rejects_oversize_and_invalid_namespace_alias ... ok
+test complete_maintenance_record_snapshot_rejects_redirected_leaf ... ok
+test complete_maintenance_snapshots_include_asset_only_and_archived_metadata ... ok
+test complete_maintenance_snapshots_reject_quota_instead_of_partial_prefix ... ok
+test complete_maintenance_workspace_discovery_rejects_redirected_parent ... ok
+test import_cleanup_ownership_survives_restart_but_not_archive_or_same_hash_reimport ... ok
+test legacy_schema3_metadata_remains_readable_but_does_not_certify_live_cleanup ... ok
+test malformed_import_epoch_blocks_cleanup_and_new_owned_publication_without_metadata_effects ... ok
+test metadata_namespace_and_record_aliases_fail_closed_without_foreign_changes ... ok
+test metadata_path_identity_mismatch_is_not_a_current_record ... ok
+test missing_import_epoch_cannot_reauthorize_old_owner_when_new_import_initializes_it ... ok
+test redirected_import_epoch_parent_and_leaf_preserve_local_and_foreign_records ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.66s
+
+
+running 15 tests
+test active_listing_is_complete_or_limit_exceeded ... ok
+test compare_and_replace_rejects_stale_state_changed_facts_and_skipped_transitions ... ok
+test corruption_and_unsupported_schema_fail_closed_for_reads_and_reservations ... ok
+test immutable_identity_and_active_asset_are_guarded_but_workspaces_are_independent ... ok
+test journal_contention_and_unusable_root_never_publish_a_record ... ok
+test journal_coordination_is_independent_of_the_outer_workspace_mutation_lease ... ok
+test oversized_record_and_non_reserving_operation_are_rejected ... ok
+test restart_keeps_exact_recovery_checkpoint_and_completion_resolves_reservation ... ok
+test startup_discovery_includes_journal_only_workspaces_and_releases_scan_gate ... ok
+test store_snapshot_guard_rejects_foreign_proof_and_invalid_limit_before_journal_effects ... ok
+test store_snapshot_guard_scans_undiscovered_workspaces_and_blocks_raw_journal_writers ... ok
+test terminal_reservation_allows_store_guard_but_corrupt_completed_record_does_not ... ok
+test two_independent_writers_cannot_both_reserve_the_same_asset ... ok
+test valid_checksum_cannot_hide_invalid_checkpoint_or_mismatched_record_identity ... ok
+test validated_snapshot_admits_borrowed_workspace_without_nested_journal_gate ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+
+
+running 9 tests
+test boundary_existing_records_survive_reopen_replay_and_completion ... ok
+test durable_recovery_survives_restart_is_idempotent_and_completes_once ... ok
+test non_directory_namespace_and_non_plain_leaf_do_not_change_recovery_state ... ok
+test oversized_completion_preserves_existing_pending_record ... ok
+test oversized_existing_recovery_is_not_listed_replayed_or_completed ... ok
+test oversized_recovery_producer_fails_before_publication ... ok
+test redirected_operations_cannot_publish_a_recovery_record ... ok
+test redirects_and_dangling_redirects_cannot_supply_or_complete_recovery_intents ... ok
+test unicode_producer_boundary_is_durable_and_complete_is_idempotent ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.85s
+
+
+running 9 tests
+test actual_unicode_producer_boundary_survives_restart_replay_and_guarded_replace ... ok
+test asset_queue_rejects_oversized_record_before_decode_or_replace ... ok
+test asset_queue_rejects_redirected_namespaces_before_any_effect ... ok
+test asset_queue_rejects_redirected_record_without_modifying_target ... ok
+test durable_asset_search_work_rejects_corrupt_records_without_returning_them ... ok
+test durable_asset_search_work_survives_restart_and_preserves_guarded_state ... ok
+test oversized_asset_work_producer_has_no_publication ... ok
+test oversized_same_identity_asset_work_replace_preserves_near_limit_record ... ok
+test valid_checksum_reader_boundaries_preserve_bytes_on_replay_and_oversize_failure ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+
+
+running 18 tests
+test backup_after_asset_deletion_omits_bytes_and_preserves_existing_export ... ok
+test catalog_pages_newest_first_and_survives_adapter_restart ... ok
+test catalog_rejects_noncanonical_cursor_and_corrupt_package_entry ... ok
+test catalog_rejects_redirected_manifest ... ok
+test catalog_rejects_redirected_workspace_directory ... ok
+test catalog_rejects_symlink_package_without_following_it ... ok
+test package_build_covers_authoritative_data_and_validates_after_restart ... ok
+test package_build_rejects_symlink_in_authoritative_source ... ok
+test package_creation_time_is_injected_persisted_and_legacy_compatible ... ok
+test package_discard_rejects_symlink_package_root_without_following_it ... ok
+test package_discard_removes_published_package_and_is_idempotent ... ok
+test package_publish_rejects_existing_identity_without_overwrite ... ok
+test package_validation_detects_asset_object_tampering ... ok
+test schema_one_package_without_capture_metadata_remains_valid ... ok
+test snapshot_build_rejects_busy_authority_and_admitted_view_requires_exact_origin ... ok
+test snapshot_build_rejects_redirected_source_parent_and_package_parent ... ok
+test snapshot_build_rejects_related_reservation_or_corrupt_journal_but_allows_unrelated_workspace ... ok
+test unsupported_future_manifest_fails_closed_without_mutating_authoritative_workspace ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.20s
+
+
+running 2 tests
+test durable_reader_ignores_stale_document_reference_after_empty_source_replace ... ok
+test durable_store_replaces_reads_and_removes_canvas_relations_across_restart ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 10 tests
+test advisory_canvas_discovery_keeps_incomplete_identities_without_certifying_current ... ok
+test advisory_canvas_discovery_rejects_redirected_or_malformed_namespace ... ok
+test durable_canvas_catalog_is_workspace_bounded_and_filters_archived_records ... ok
+test durable_canvas_discovers_current_records_with_workspace_identity_and_limit ... ok
+test durable_canvas_recovery_activates_latest_valid_revision_after_restart ... ok
+test durable_canvas_recovery_rejects_revision_symlink_without_following_it ... ok
+test durable_canvas_reports_checksum_and_future_schema_without_leaking_content ... ok
+test durable_canvas_roundtrips_revisions_geometry_targets_edges_and_viewport ... ok
+test durable_canvas_viewport_projection_is_bounded_restartable_and_explicitly_corruptible ... ok
+test durable_last_canvas_selection_roundtrips_and_rejects_corruption ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
+
+
+running 5 tests
+test catalog_rejects_corruption_without_raw_content ... ok
+test catalog_remove_is_idempotent_isolated_and_durable_across_restart ... ok
+test catalog_resolves_exact_title_slug_and_path_after_restart ... ok
+test catalog_resolves_relative_paths_from_source_and_rejects_workspace_escape ... ok
+test catalog_returns_unresolved_ambiguous_and_isolates_workspaces ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+
+running 1 test
+test durable_global_listing_is_workspace_scoped_stable_and_cursor_bounded ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 3 tests
+test appends_only_allowlisted_access_facts_across_restart ... ok
+test corrupted_existing_fact_name_fails_closed_during_writer_initialization ... ok
+test unavailable_audit_directory_fails_closed ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 2 tests
+test durable_reference_catalog_removes_deleted_current_document_and_never_persists_path_or_body ... ok
+test durable_reference_catalog_resolves_only_current_same_workspace_resources_after_restart ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 8 tests
+test durable_graph_projection_cache_observes_an_external_atomic_replacement ... ok
+test durable_graph_projection_delete_is_idempotent_and_survives_restart ... ok
+test durable_graph_projection_rejects_invalid_revision_and_corrupt_schema ... ok
+test durable_graph_projection_separates_workspace_and_reports_missing ... ok
+test durable_graph_projection_survives_adapter_restart_with_revision ... ok
+test durable_graph_rejects_directory_occupied_snapshot_for_every_entry_with_warm_cache ... ok
+test durable_graph_rejects_redirected_namespace_for_every_entry_even_with_warm_cache ... ok
+test durable_graph_rejects_redirected_snapshot_for_every_entry_even_with_warm_cache ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+
+running 4 tests
+test local_projection_denies_a_context_without_search_scope ... ok
+test local_projection_rejects_a_cursor_from_a_previous_revision ... ok
+test local_projection_returns_opaque_current_results_and_revision_bound_cursor ... ok
+test local_projection_uses_the_trusted_workspace_not_a_caller_supplied_locator ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+
+running 6 tests
+test durable_link_index_delete_is_idempotent_and_survives_restart ... ok
+test durable_link_index_isolates_workspaces_and_reports_missing ... ok
+test durable_link_index_pages_backlinks_without_materializing_every_projection ... ok
+test durable_link_index_rejects_corrupt_and_unknown_schema_without_raw_content ... ok
+test durable_link_index_survives_restart_and_replaces_removed_relations ... ok
+test durable_link_index_updates_an_opaque_relation_revision_and_fails_closed_when_manifest_is_missing ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+
+running 3 tests
+test durable_search_indexes_title_path_and_body_after_restart ... ok
+test durable_search_rejects_unknown_schema_and_checksum_corruption ... ok
+test durable_search_replaces_deletes_and_isolates_workspaces ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 6 tests
+test repair_operation_survives_restart_and_expected_state_blocks_stale_writer ... ok
+test repair_repository_exposes_corruption_schema_and_missing_without_raw_data ... ok
+test repair_repository_lists_only_workspace_active_operations_in_stable_bounded_order ... ok
+test repair_repository_rejects_redirected_namespace_before_any_entry_effect ... ok
+test repair_repository_rejects_redirected_record_without_touching_target ... ok
+test repair_repository_rejects_wrong_identity_and_oversized_record_without_replace ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 14 tests
+test actual_unicode_producer_limit_is_durable_and_state_growth_is_no_write ... ok
+test bounded_reader_preserves_schema_and_legacy_path_compatibility_at_the_limit ... ok
+test durable_projection_work_distinguishes_corruption_unsupported_schema_and_missing ... ok
+test durable_projection_work_lists_only_resumable_records_in_stable_bounded_order ... ok
+test durable_projection_work_matches_idempotency_when_reindex_omits_timestamp_metadata ... ok
+test durable_projection_work_preserves_canonical_change_time_after_restart ... ok
+test durable_projection_work_preserves_change_kind_after_restart ... ok
+test durable_projection_work_reads_and_replaces_legacy_short_key_records ... ok
+test durable_projection_work_supports_runtime_sized_document_and_version_ids ... ok
+test durable_projection_work_survives_restart_and_preserves_guarded_state ... ok
+test oversized_projection_producer_and_late_batch_member_have_no_publication ... ok
+test oversized_valid_projection_record_is_not_read_replayed_or_replaced ... ok
+test redirected_projection_namespace_rejects_enqueue_without_foreign_writes ... ok
+test redirected_projection_record_rejects_read_and_replace_without_foreign_writes ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.80s
+
+
+running 5 tests
+test current_snapshot_marker_changes_when_current_change_projection_changes ... ok
+test durable_projection_fails_closed_for_a_corrupted_version_reference ... ok
+test durable_projection_lists_newest_internal_candidates_first ... ok
+test durable_projection_persists_and_idempotently_removes_asset_change ... ok
+test durable_projection_rejects_missing_time_and_removes_deleted_current_document ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 9 tests
+test generation_parent_redirect_cannot_create_an_external_state ... ok
+test generation_record_redirect_cannot_replace_current_state ... ok
+test generation_record_redirect_cannot_supply_current_state ... ok
+test generation_root_redirect_and_dangling_namespace_do_not_mean_absence ... ok
+test oversized_generation_create_is_rejected_before_publishing_a_record ... ok
+test oversized_valid_generation_record_cannot_supply_current_state ... ok
+test repository_persists_generation_across_restart_and_replaces_expected_state ... ok
+test repository_rejects_stale_or_corrupt_state ... ok
+test repository_round_trips_every_generation_state ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+
+running 5 tests
+test fake_ai_provider_can_return_retryable_timeout_without_network ... ok
+test fake_ai_provider_returns_configured_response_and_counts_calls ... ok
+test local_ai_answer_store_cached_status_and_result_lookup_stays_under_300ms ... ok
+test local_ai_answer_store_persists_status_and_refusal_result_by_job_id ... ok
+test prompt_reference_rejects_secret_like_fixture_text ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test fake_connector_gateway_returns_configured_success_or_failure ... ok
+test local_connector_activity_store_records_and_lists_by_workspace ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test fake_webhook_transport_returns_configured_success_or_failure ... ok
+test local_dead_letter_store_saves_entries_without_payload_body ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test continuation_token_rejects_oversized_input_before_decoding ... ok
+test continuation_token_rejects_tampering_and_cross_workspace_reuse ... ok
+test continuation_token_round_trips_deterministically_without_plaintext_state ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 10 tests
+test already_next_pointer_resumes_publication_after_cas_conflict ... ok
+test create_maps_must_not_exist_to_none_expected_pointer ... ok
+test oversized_current_version_identity_does_not_prepare_or_mutate_pointer ... ok
+test pointer_error_with_unexpected_current_requires_recovery ... ok
+test pointer_storage_error_is_typed_when_current_remains_expected ... ok
+test prepare_failure_stops_before_pointer_and_publication ... ok
+test publication_failure_or_mismatched_result_requires_recovery ... ok
+test stale_pointer_conflict_discards_prepared_without_publication ... ok
+test successful_update_prepares_compares_and_publishes_in_order ... ok
+test unsupported_attachment_envelopes_do_not_prepare_or_mutate_current ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 3 tests
+test keeps_operations_isolated_and_bounds_retained_buckets ... ok
+test limits_one_key_operation_then_allows_a_new_window ... ok
+test rejects_zero_or_unbounded_policy_values ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test inbox_page_reader_prefers_durable_index_before_legacy_fallback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test v2_search_page_maps_to_current_allowed_retrieval_candidates_with_opaque_provenance ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test empty_batch_performs_no_required_filesystem_setup ... ok
+test filesystem_traversal_failure_is_storage_unavailable ... ok
+test non_regular_object_is_corrupted_instead_of_available ... ok
+test resolves_regular_and_missing_objects_in_request_order ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 3 tests
+test local_opener_materializes_a_read_only_named_copy_before_launch ... ok
+test local_opener_rejects_missing_and_non_file_objects_before_launch ... ok
+test macos_launcher_reports_open_process_failure ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 5 tests
+test registry_reads_inline_bytes_without_requiring_a_selected_file_path ... ok
+test registry_rejects_empty_inline_bytes ... ok
+test registry_rejects_invalid_config_unsafe_file_types_and_zero_byte_file ... ok
+test registry_rejects_oversized_reads_and_detects_source_mutation ... ok
+test registry_returns_safe_descriptor_and_bounded_chunks_without_exposing_path ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test reads_verified_bounded_content_addressed_object ... ok
+test rejects_oversized_and_corrupted_objects ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test exact_presence_is_independent_of_search_terms_and_workspace_scoped ... ok
+test local_asset_search_index_deletes_assets_and_isolates_workspaces ... ok
+test local_asset_search_index_respects_limit_and_orders_higher_score_first ... ok
+test local_asset_search_index_returns_matching_assets_by_file_name ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test staging_writer_supports_restart_finalize_offset_guard_and_cleanup ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 5 tests
+test local_asset_store_reads_metadata_even_when_object_file_is_missing ... ok
+test local_asset_store_reads_object_bytes_separately_from_metadata ... ok
+test local_asset_store_reports_corrupted_metadata ... ok
+test local_asset_store_reports_duplicate_registration_as_already_present ... ok
+test local_asset_store_reports_missing_object_when_metadata_exists ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 4 tests
+test atomic_recovery_removes_stale_temp_without_touching_target ... ok
+test atomic_write_reports_prepare_failure_when_parent_path_is_file ... ok
+test atomic_write_writes_bytes_and_reports_completed_state ... ok
+test concurrent_atomic_writers_do_not_share_or_remove_each_others_temp_file ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 3 tests
+test local_audit_log_store_filters_actor_and_target_scopes_across_instances ... ok
+test local_audit_log_store_persists_workspace_events_with_cursor_pagination ... ok
+test local_audit_log_store_reports_corrupted_audit_event_file ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+running 6 tests
+test in_memory_session_store_creates_updates_and_looks_up_by_lookup_key ... ok
+test local_credential_verifier_returns_user_only_for_matching_password ... ok
+test local_session_store_persists_create_and_update_across_instances ... ok
+test local_session_store_reports_conflict_and_missing_update_without_raw_lookup_output ... ok
+test local_session_store_reports_unavailable_for_corrupted_session_file ... ok
+test local_token_issuer_uses_config_without_exposing_secret_in_token_or_debug ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 45 tests
+test apply_restores_authoritative_data_removes_stale_projections_and_rollback_restores_previous_data ... ok
+test busy_rollback_and_startup_recovery_preserve_applied_bytes_and_status ... ok
+test cancel_removes_prepared_payload_and_persists_cancelled_status ... ok
+test completed_restore_finishes_interrupted_owned_cleanup_without_rollback ... ok
+test direct_apply_refuses_busy_workspace_without_changing_data_or_status ... ok
+test direct_apply_rejects_related_or_corrupt_deletion_journal_but_allows_other_workspace ... ok
+test finalize_requires_applied_state_and_preserves_completed_status ... ok
+test interrupted_projection_rebuild_keeps_restored_data_and_never_rolls_back ... ok
+test prepare_requires_valid_package_and_persists_staging_status_across_restart ... ok
+test rebuild_finalization_rejects_changed_authoritative_slots_after_verification ... ok
+test rebuild_finalization_requires_successful_verification_under_exclusive_store ... ok
+test rebuilding_commit_refuses_changed_authoritative_data ... ok
+test recovery_generation_corruption_preserves_current_and_status ... ok
+test recovery_generation_preserves_actual_deletion_after_interrupted_rollback ... ok
+test request_persists_staging_before_copy_and_prepare_resumes_registered_operation ... ok
+test restore_and_rollback_invalidate_stale_inbox_index ... ok
+test restore_checkpoint_rejects_missing_foreign_or_corrupt_preimage_without_status_write ... ok
+test restore_checkpoint_resumes_rollback_after_target_removal_or_preimage_rename ... ok
+test restore_checkpoint_rollback_preserves_data_written_after_interrupted_restore ... ok
+test restore_checkpoint_startup_preserves_newer_current_and_cannot_finalize_it ... ok
+test restore_checkpoint_survives_package_discard_and_partial_rollback_restart ... ok
+test restore_preflight_missing_staged_class_preserves_staging_and_all_current_data ... ok
+test restore_preflight_rechecks_staged_payload_before_any_current_or_status_change ... ok
+test restore_preflight_rejects_redirected_package_parent_before_staging ... ok
+test restore_preflight_rejects_redirected_target_during_rollback_finalize_and_recovery ... ok
+test restore_preflight_rejects_redirected_target_parent_before_status_or_current_changes ... ok
+test restore_preflight_status_rejects_redirected_operation_and_status_file ... ok
+test restore_preflight_status_requires_one_schema_unique_fields_and_bounded_record ... ok
+test restore_refuses_corrupt_import_authority_before_any_target_or_status_effect ... ok
+test restore_view_requires_exact_origin_root_and_workspace_and_borrows_live_lease ... ok
+test schema_one_restore_without_capture_metadata_clears_live_capture_classification ... ok
+test startup_recovery_accepts_exact_combined_discovery_bound ... ok
+test startup_recovery_fails_closed_before_mutation_when_expected_rollback_slot_is_missing ... ok
+test startup_recovery_isolates_legacy_ambiguous_marker_without_mutation ... ok
+test startup_recovery_preflights_all_temporary_trees_before_any_cleanup ... ok
+test startup_recovery_preserves_prepared_operation_and_isolates_corrupt_status ... ok
+test startup_recovery_preserves_rebuilt_projection_after_interrupted_restore ... ok
+test startup_recovery_preserves_staging_before_rejecting_redirected_operation_entry ... ok
+test startup_recovery_preserves_staging_on_combined_discovery_limit ... ok
+test startup_recovery_preserves_staging_on_noncanonical_operation_alias ... ok
+test startup_recovery_preserves_staging_on_unicode_operation_name ... ok
+test startup_recovery_preserves_staging_on_unknown_hidden_operation ... ok
+test startup_recovery_rejects_rollback_symlink_without_touching_outside_or_live_data ... ok
+test startup_recovery_retries_durable_recovery_required_operation ... ok
+test startup_recovery_rolls_back_interrupted_reopen_cleans_temps_and_is_idempotent ... ok
+
+test result: ok. 45 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 33.49s
+
+
+running 3 tests
+test local_backup_store_persists_job_snapshot_across_instances ... ok
+test local_backup_store_reports_missing_and_corrupted_job_files ... ok
+test local_backup_store_validates_and_applies_restore_staging ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 2 tests
+test local_canvas_repository_keeps_workspace_canvases_separate ... ok
+test local_canvas_repository_replaces_existing_canvas_record ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 65 tests
+test capture_draft_budget_exact_encoded_limit_and_envelope_growth_preserve_original ... ok
+test capture_draft_budget_legacy_line_endings_keep_existing_body_policy ... ok
+test capture_draft_budget_preserves_maximum_ascii_unicode_and_json_escaped_source ... ok
+test capture_draft_budget_rejects_body_larger_than_contract_and_preserves_existing_draft ... ok
+test capture_draft_budget_rejects_oversized_valid_json_without_rewriting ... ok
+test capture_draft_budget_rejects_raw_or_escaped_facts_and_invalid_utf8_without_rewrite ... ok
+test capture_draft_publication_absent_retry_still_requires_directory_barrier ... ok
+test capture_draft_publication_discard_requires_directory_barrier_before_acknowledgment ... ok
+test capture_draft_publication_fresh_absence_remains_idempotent ... ok
+test capture_draft_publication_requires_directory_barrier_before_acknowledgment ... ok
+test capture_draft_survives_restart_and_explicit_discard ... ok
+test capture_index_invalidation_cas_failure_preserves_expected_revision ... ok
+test capture_index_invalidation_cas_retry_and_then_stale_remain_no_write ... ok
+test capture_index_invalidation_new_failure_preserves_metadata_absence ... ok
+test capture_index_publication_new_requires_index_directory_barrier ... ok
+test capture_index_publication_rebuild_requires_index_directory_barrier ... ok
+test capture_index_publication_replay_requires_index_directory_barrier ... ok
+test capture_metadata_cas_identity_rejects_a_different_document_without_publication ... ok
+test capture_metadata_cas_identity_rejects_changed_capture_facts_without_publication ... ok
+test capture_metadata_cleanup_is_idempotent_and_rejects_corrupt_records ... ok
+test capture_metadata_publication_cas_requires_owned_ancestor_barrier ... ok
+test capture_metadata_publication_new_requires_owned_ancestor_barrier ... ok
+test capture_metadata_publication_replay_requires_owned_ancestor_barrier_without_reset ... ok
+test capture_metadata_removal_absent_retry_does_not_ignore_corrupt_neighbor ... ok
+test capture_metadata_removal_absent_retry_repairs_stale_index_and_preserves_neighbor ... ok
+test capture_metadata_removal_absent_retry_requires_directory_barrier ... ok
+test capture_metadata_removal_fresh_absence_is_durable_and_idempotent ... ok
+test capture_metadata_removal_live_barrier_failure_recovers_after_restart ... ok
+test capture_publication_existing_claim_finishes_barrier_without_rewrite ... ok
+test capture_publication_existing_legacy_spacing_is_preserved ... ok
+test capture_publication_existing_state_preserves_receipt_during_barrier_retry ... ok
+test capture_publication_new_claim_requires_directory_barrier ... ok
+test capture_publication_new_state_requires_directory_barrier ... ok
+test capture_publication_state_cas_barrier_failure_preserves_published_state_for_replay ... ok
+test capture_publication_state_cas_cannot_discard_committed_receipt ... ok
+test capture_publication_state_cas_rejects_changed_immutable_identity_before_write ... ok
+test capture_publication_stops_at_owned_root_not_unreadable_parent ... ok
+test capture_record_budget_escaping_failure_preserves_existing_index_before_publication ... ok
+test capture_record_budget_exact_boundary_reopens_all_small_families ... ok
+test capture_record_budget_exact_encoded_publication_and_one_byte_growth ... ok
+test capture_record_budget_invalid_utf8_and_cached_query_preserve_records_and_index ... ok
+test capture_record_budget_rebuild_cannot_accept_oversized_metadata_or_publish_index ... ok
+test capture_record_budget_rejects_new_oversized_claim_without_publication ... ok
+test capture_record_budget_rejects_oversized_metadata_without_index_or_record_mutation ... ok
+test capture_record_budget_rejects_oversized_receipt_without_changing_checkpoint ... ok
+test capture_record_budget_rejects_oversized_state_before_compare_and_replace ... ok
+test capture_record_budget_rejects_oversized_valid_legacy_claim_without_rewriting ... ok
+test corrupt_durable_record_fails_closed ... ok
+test corrupt_inbox_index_fails_closed ... ok
+test existing_capture_retry_repairs_a_missing_inbox_index ... ok
+test inbox_page_fails_closed_for_a_corrupt_metadata_candidate ... ok
+test inbox_page_is_restart_safe_newest_first_filtered_and_cursor_bounded ... ok
+test metadata_mutation_repairs_valid_but_incomplete_index ... ok
+test metadata_parallel_rebuild_rejects_unrelated_corruption_without_index_publication ... ok
+test missing_inbox_index_is_rebuilt_from_existing_metadata_before_later_capture ... ok
+test non_regular_capture_record_is_rejected_without_changing_the_namespace ... ok
+test redirected_capture_journal_rejects_existing_record_without_reading_foreign_bytes ... ok
+test redirected_capture_root_rejects_claim_without_foreign_writes ... ok
+test redirected_inbox_directory_cannot_hide_behind_a_cached_empty_index ... ok
+test redirected_inbox_directory_rejects_deletion_and_preserves_metadata_and_index ... ok
+test redirected_inbox_index_blocks_metadata_update_and_deletion_before_any_effect ... ok
+test restart_preserves_claim_state_receipt_and_pending_metadata ... ok
+test state_and_metadata_compare_and_replace_reject_stale_values ... ok
+test ten_thousand_item_inbox_page_p95_is_within_three_hundred_milliseconds ... ok
+test ten_thousand_item_inbox_page_uses_the_durable_index ... ok
+
+test result: ok. 65 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.33s
+
+
+running 3 tests
+test local_comment_repository_appends_comments_and_updates_thread_state_durably ... ok
+test local_comment_repository_persists_thread_and_document_index_across_instances ... ok
+test local_comment_repository_reports_corrupted_thread_file ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 3 tests
+test reads_full_published_record_with_revision_body_and_attachments_after_restart ... ok
+test rejects_corrupt_entry_body_and_attachment_sidecar_with_stable_error ... ok
+test returns_none_for_missing_published_version ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+
+running 5 tests
+test preparation_refuses_a_staging_symlink_without_reading_or_mutating_its_target ... ok
+test prepared_identity_is_read_only_and_same_size_changed_staging_is_rejected_before_publication ... ok
+test prepared_publication_refuses_foreign_root_and_corrupt_same_size_existing_object ... ok
+test publisher_hashes_staging_and_reuses_duplicate_content_after_restart ... ok
+test publisher_rejects_missing_staging_and_size_mismatch ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 7 tests
+test borrowed_creation_rejects_foreign_authority_and_requires_exact_origin_without_nested_claim ... ok
+test changed_payload_conflict_and_invalid_input_leave_durable_state_unchanged ... ok
+test create_publishes_ready_empty_attachments_for_complete_reference_readback ... ok
+test create_rejects_a_busy_common_workspace_before_canonical_writes ... ok
+test local_runtime_creates_and_replays_same_revision_after_restart ... ok
+test obsolete_create_replay_does_not_repair_a_newer_current_attachment_marker ... ok
+test projection_failure_is_recovery_required_and_same_operation_repairs_without_new_revision ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+
+
+running 15 tests
+test association_missing_extra_or_relabelled_is_not_a_complete_ready_snapshot ... ok
+test canvas_reads_exact_current_revision_excludes_old_nodes_and_rejects_wrong_revision_file ... ok
+test complete_reference_snapshot_performance ... ok
+test current_documents_and_archived_canvas_count_but_other_workspace_and_history_do_not ... ok
+test current_query_does_not_read_body_or_history_and_is_workspace_scoped ... ok
+test document_canvas_and_association_limits_return_no_partial_snapshot ... ok
+test empty_workspace_and_deleted_current_with_remaining_pointer_marker_association_are_not_current ... ok
+test invalid_limits_duplicate_metadata_and_unknown_revision_schema_are_rejected ... ok
+test missing_applying_or_stale_attachment_marker_never_means_zero ... ok
+test missing_or_mismatched_current_metadata_and_corrupt_canvas_are_fail_closed ... ok
+test oversize_marker_metadata_pointer_and_canvas_are_bounded_before_decode ... ok
+test redirected_authority_and_dangling_association_are_not_treated_as_empty ... ok
+test stale_or_missing_revision_identity_never_means_zero ... ok
+test unknown_or_corrupt_association_and_path_identity_mismatch_fail_closed ... ok
+test unsupported_schema_and_corruption_are_typed_errors ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.06s
+
+
+running 8 tests
+test aggregate_marker_over_existing_reader_budget_is_rejected_before_publication ... ok
+test applying_marker_resumes_after_partial_catalog_failure ... ok
+test corrupted_marker_stops_before_catalog_mutation ... ok
+test dangling_or_non_directory_marker_namespace_preserves_associations ... ok
+test initial_apply_survives_restart_and_becomes_already_current ... ok
+test marker_reader_accepts_exact_budget_and_rejects_one_more_byte_without_writes ... ok
+test newer_full_set_relabels_removes_and_links_while_stale_request_conflicts ... ok
+test redirected_marker_cannot_change_current_associations ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+
+running 5 tests
+test catalog_lists_stable_document_and_current_version_identities ... ok
+test missing_fresh_catalog_is_empty_but_excess_documents_are_not_partial ... ok
+test redirected_catalog_ancestor_cannot_certify_an_empty_workspace ... ok
+test redirected_current_pointer_directory_cannot_supply_catalog_version ... ok
+test redirected_current_pointer_file_cannot_supply_catalog_version ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 9 tests
+test adds_revision_identity_to_legacy_current_record_without_losing_content_or_path ... ok
+test applies_current_projection_and_replays_idempotently_after_restart ... ok
+test applies_higher_revision_and_rejects_stale_or_same_revision_conflict_without_changes ... ok
+test exact_identity_budget_at_max_revision_reopens_without_loss ... ok
+test oversized_existing_identity_blocks_body_and_identity_publication ... ok
+test oversized_identity_candidate_preserves_current_body_and_identity ... ok
+test rejects_corrupt_identity_without_mutating_current_projection ... ok
+test rejects_dangling_and_non_directory_identity_without_first_publication ... ok
+test rejects_redirected_identity_before_current_mutation ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.62s
+
+
+running 8 tests
+test exact_pointer_budget_reopens_and_oversized_existing_record_blocks_writes ... ok
+test local_pointer_compare_and_delete_requires_matching_version_and_persists_absence ... ok
+test local_pointer_compare_and_set_persists_across_restart ... ok
+test local_pointer_isolates_workspace_and_document_and_hides_raw_ids ... ok
+test local_pointer_rejects_corrupt_snapshot_without_leaking_content ... ok
+test local_pointer_rejects_wrong_expected_without_mutation ... ok
+test oversized_pointer_candidate_preserves_the_existing_record ... ok
+test redirected_pointer_is_corrupt_but_occupied_directory_remains_unavailable ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 5 tests
+test absent_catalog_distinguishes_new_empty_workspace_from_unavailable_current_index ... ok
+test current_title_pages_preserve_duplicates_skip_deleted_current_and_do_not_read_bodies_or_history ... ok
+test redirected_title_catalog_is_not_followed ... ok
+test title_index_cannot_override_current_metadata_or_a_missing_pointer ... ok
+test title_index_capacity_and_byte_budget_fail_closed_without_repairs ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+
+running 9 tests
+test catalog_lists_canonical_current_workspaces_in_stable_order ... ok
+test catalog_rejects_duplicate_decoded_workspace_namespaces ... ok
+test catalog_rejects_malformed_workspace_directory ... ok
+test catalog_rejects_redirected_app_root ... ok
+test catalog_rejects_redirected_current_namespace ... ok
+test catalog_rejects_symlink_workspace_directory ... ok
+test catalog_rejects_zero_or_excess_limit ... ok
+test search_recovery_union_includes_metadata_only_and_deduplicates_shared_workspace ... ok
+test search_recovery_union_quota_counts_unique_workspaces_across_both_sources ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 3 tests
+test local_document_asset_repository_attaches_and_lists_metadata_without_object_bytes ... ok
+test local_document_asset_repository_isolates_assets_by_document ... ok
+test local_document_asset_repository_returns_already_attached_without_duplicate ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+
+running 3 tests
+test local_document_lock_repository_deletes_and_replaces_lock_durably ... ok
+test local_document_lock_repository_persists_lock_across_instances ... ok
+test local_document_lock_repository_reports_corrupted_lock_file ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 4 tests
+test local_navigator_projection_filters_all_view_kinds_with_stable_order ... ok
+test local_navigator_projection_pages_results_and_isolates_workspaces ... ok
+test local_navigator_projection_persists_restart_deduplicates_and_caps_items ... ok
+test local_navigator_projection_returns_empty_missing_and_rejects_corruption ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 29 tests
+test concurrent_local_journal_claim_has_one_claimed_and_one_existing_result ... ok
+test journal_accepts_exact_byte_budget_and_rejects_one_more_valid_json_byte ... ok
+test journal_publication_barrier_stops_at_owned_root_not_unreadable_parent ... ok
+test journal_publication_existing_claim_requires_barrier_without_rewriting ... ok
+test journal_publication_new_claim_requires_directory_barrier_before_success ... ok
+test journal_publication_terminal_failure_preserves_result_and_claim_replay_finishes_barrier ... ok
+test json_escaping_growth_is_bounded_before_journal_publication ... ok
+test local_journal_claim_survives_restart_and_distinguishes_identity_conflict ... ok
+test local_journal_persists_fingerprint_and_rejects_changed_request_after_restart ... ok
+test local_journal_persists_restore_recovery_required_until_explicit_completion ... ok
+test local_journal_preserves_terminal_failure_after_restart ... ok
+test local_journal_reads_legacy_record_without_failure_field ... ok
+test local_journal_records_published_restore_without_intermediate_committed_state ... ok
+test local_journal_rejects_corrupt_records_instead_of_treating_them_as_missing ... ok
+test local_journal_rejects_recovery_required_for_non_restore_mutation ... ok
+test local_journal_requires_claim_and_preserves_terminal_result_after_restart ... ok
+test local_journal_restore_scan_rejects_corrupt_record ... ok
+test local_journal_scans_claimed_restore_without_inventing_a_result ... ok
+test local_journal_scans_only_committed_restore_candidates_in_stable_order ... ok
+test local_journal_scans_only_recoverable_restore_with_previous_and_candidate_identity ... ok
+test local_journal_schema_excludes_document_and_asset_payloads ... ok
+test mismatched_attachment_candidate_filename_is_corruption_not_a_duplicate ... ok
+test mismatched_restore_candidate_filename_is_corruption_not_a_duplicate ... ok
+test non_regular_journal_record_rejects_load_without_changes ... ok
+test oversized_claim_and_terminal_result_are_not_published ... ok
+test oversized_valid_json_is_rejected_by_load_mutation_and_discovery_without_rewrite ... ok
+test redirected_empty_journal_cannot_report_missing_or_empty_candidates ... ok
+test redirected_record_rejects_load_mutation_and_candidate_scans ... ok
+test redirected_root_rejects_missing_journal_read ... ok
+
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+
+
+running 6 tests
+test local_document_repository_delete_removes_id_and_path_lookup ... ok
+test local_document_repository_lists_current_documents_without_requiring_links ... ok
+test local_document_repository_reads_current_snapshot_by_path_with_direct_lookup_index ... ok
+test local_document_repository_reports_corrupted_metadata ... ok
+test local_document_repository_round_trips_creation_time_and_reads_legacy_unknown ... ok
+test local_document_repository_writes_and_reads_current_snapshot_by_id ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+
+running 2 tests
+test local_create_is_replayed_without_duplicate_revision_before_and_after_restart ... ok
+test local_update_advances_revision_and_stale_retry_is_terminal_without_mutation ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+
+running 4 tests
+test allocator_handles_create_and_rejects_pointer_or_history_mismatch ... ok
+test allocator_validates_pointer_and_finds_expected_revision_across_pages ... ok
+test local_fingerprint_is_deterministic_and_changes_with_canonical_payload ... ok
+test local_metadata_source_generates_unique_ids_derived_snapshot_and_positive_clock ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test local_recovery_completes_pre_primary_and_post_primary_claimed_operations_after_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+
+running 10 tests
+test completed_marker_requires_both_authoritative_roots ... ok
+test completed_migration_does_not_compare_advanced_authoritative_store_with_legacy_source ... ok
+test completed_store_migration_remains_read_only_during_busy_or_reserved_startup ... ok
+test dangling_legacy_root_symlink_fails_closed_without_initializing_authoritative_roots ... ok
+test initialized_clean_store_can_restart_with_pending_deletion_without_initialization_writes ... ok
+test invalid_completed_marker_never_skips_migration_validation ... ok
+test migration_authority_corrupt_reservation_namespace_does_not_publish ... ok
+test migration_authority_pending_deletion_does_not_publish_or_change_legacy_bytes ... ok
+test migration_authority_root_contention_does_not_publish_or_change_legacy_bytes ... ok
+test migration_authority_writer_in_workspace_absent_from_discovery_prevents_tree_switch ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+
+
+running 2 tests
+test local_event_subscription_repository_replaces_disabled_subscription ... ok
+test local_event_subscription_repository_saves_finds_and_lists_by_workspace ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test local_first_run_store_creates_clean_temp_profile ... ok
+test local_first_run_store_is_idempotent_for_existing_temp_profile ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 1 test
+test local_graph_projection_store_keeps_workspace_projections_separate ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test local_group_repository_persists_group_and_name_index_across_instances ... ok
+test local_group_repository_persists_membership_idempotency_across_instances ... ok
+test local_group_repository_reports_conflict_and_corrupted_records ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 8 tests
+test complete_archived_old_scope_blocks_removal_when_its_original_is_reserved ... ok
+test foreign_root_origin_and_workspace_are_rejected_before_publication ... ok
+test historical_activation_with_unknown_current_requires_no_pending_reservations ... ok
+test missing_required_original_is_no_write_and_same_adapter_retries_after_repair ... ok
+test redirected_canvas_namespace_cannot_publish_under_another_roots_lease ... ok
+test redirected_current_revision_cannot_hide_reserved_old_references ... ok
+test unleased_mutation_and_historical_activation_fail_before_repository_io ... ok
+test unrelated_reservation_permits_complete_transition_and_missing_old_original_removal ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.56s
+
+
+running 1 test
+test local_html_renderer_renders_headings_paragraphs_and_escapes_html ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test local_read_hides_denied_and_missing_resources_and_rejects_stale_projection ... ok
+test local_read_returns_only_safe_current_document_for_a_search_resource ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+
+running 2 tests
+test local_related_hides_deleted_candidates_and_denies_missing_read_scope ... ok
+test local_related_returns_safe_outgoing_and_incoming_current_candidates ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+
+running 12 tests
+test borrowed_store_origin_requires_exact_issuer_and_local_document_proof ... ok
+test canonical_compatibility_create_update_and_replay_share_current_and_ready_identity ... ok
+test canonical_compatibility_retry_after_prepare_failure_does_not_stall_claimed_operation ... ok
+test canonical_compatibility_unknown_promotion_appends_known_without_changing_old_snapshot ... ok
+test legacy_authority_includes_canonical_references_without_physical_or_legacy_refs ... ok
+test legacy_authority_rejects_foreign_origin_root_and_document_without_storage_effects ... ok
+test legacy_known_snapshot_targets_block_without_any_physical_association ... ok
+test legacy_oversized_sidecar_is_not_an_unbounded_reference_source ... ok
+test legacy_pointer_without_snapshot_is_incomplete_scope_not_empty ... ok
+test legacy_readback_checks_body_pointer_and_returned_metadata_under_retained_claim ... ok
+test legacy_redirected_sidecar_is_not_trusted_as_zero_reference_scope ... ok
+test maintenance_admission_retains_validated_journal_without_nested_scope_claim ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.24s
+
+
+running 4 tests
+test local_link_index_pages_backlinks_at_the_port_boundary ... ok
+test local_link_index_queries_unresolved_links_and_orphan_documents ... ok
+test local_link_index_replaces_source_projection_and_queries_backlinks ... ok
+test local_link_index_returns_source_projection_by_document_id ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test local_markdown_parser_enforces_tag_character_limit_before_count_limit ... ok
+test local_markdown_parser_extracts_headings_wikilinks_and_asset_references ... ok
+test local_markdown_parser_extracts_normalized_bounded_unicode_tags ... ok
+test local_markdown_parser_extracts_relative_document_links_with_fragments_and_ignores_images ... ok
+test local_markdown_parser_extracts_standard_external_links_but_ignores_code_and_relative_targets ... ok
+test local_markdown_parser_ignores_invalid_asset_reference_without_failing_parse ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+test local_migration_runner_preserves_a_future_ledger_without_recording ... ok
+test local_migration_runner_releases_lock_after_malformed_ledger_failure ... ok
+test local_migration_store_atomically_replaces_valid_ledger_and_discards_stale_staging ... ok
+test local_migration_store_records_initial_noop_version_after_first_run ... ok
+test local_migration_store_refuses_to_overwrite_invalid_ledger_when_recording ... ok
+test local_migration_store_rejects_malformed_duplicate_and_out_of_order_ledgers ... ok
+test local_migration_store_rerun_does_not_duplicate_initial_version ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 24 tests
+test aggregate_marker_over_budget_is_rejected_before_current_or_history_mutation ... ok
+test attachment_projection_failure_replays_primary_commit_and_resumes_association ... ok
+test attachment_recovery_rejects_invalid_page_limits_before_handoff ... ok
+test imported_asset_linker_commits_once_replays_and_rejects_stale_current ... ok
+test imported_legacy_already_linked_resolves_metadata_without_reporting_corruption ... ok
+test imported_linker_uses_borrowed_guards_and_rejects_foreign_workspace_without_writes ... ok
+test legacy_current_preserves_existing_durable_associations_in_new_version ... ok
+test legacy_current_uses_empty_durable_association_baseline_and_appends_new_version ... ok
+test local_link_survives_restart_and_same_operation_replays_without_duplicate_history ... ok
+test local_unlink_preserves_other_attachment_and_document_body ... ok
+test multiple_stale_pages_reach_current_handoff_and_retry_failure_after_restart ... ok
+test over_capacity_link_fails_before_changing_current_or_history ... ok
+test oversized_association_label_is_rejected_before_current_or_history_mutation ... ok
+test projection_failure_retry_repairs_projection_without_duplicate_revision ... ok
+test saturated_legacy_page_is_not_complete_but_explicit_complete_baseline_is_supported ... ok
+test stale_mutation_leaves_durable_state_unchanged ... ok
+test startup_attachment_recovery_corrupt_reservations_defer_then_retry ... ok
+test startup_attachment_recovery_does_not_recreate_deleted_current_from_version_pointer ... ok
+test startup_attachment_recovery_handoff_retains_root_and_failure_retries_without_history_append ... ok
+test startup_attachment_recovery_missing_target_original_is_no_write_deferred ... ok
+test startup_attachment_recovery_reserves_complete_old_scope_but_allows_independent_asset ... ok
+test startup_attachment_recovery_root_contention_defers_projection_without_writes ... ok
+test startup_recovery_reaches_current_attachment_beyond_a_saturated_stale_page ... ok
+test startup_recovery_skips_stale_attachment_candidate_and_reapplies_current_unlink ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.27s
+
+
+running 4 tests
+test local_notification_stub_can_reject_unsupported_event_type ... ok
+test local_notification_stub_can_simulate_delivery_failure_without_recording_payload ... ok
+test local_notification_stub_records_delivered_events_without_transport ... ok
+test local_notification_stub_rejects_duplicate_correlation_target_and_event ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test local_permission_policy_repository_persists_role_assignments_and_subject_indexes ... ok
+test local_permission_policy_repository_reports_corrupted_assignment_and_policy_files ... ok
+test local_permission_policy_repository_round_trips_collection_and_document_policies ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+
+running 4 tests
+test local_phase002_fixture_store_failed_commit_preserves_existing_fixture ... ok
+test local_phase002_fixture_store_reports_corrupted_fixture_file ... ok
+test local_phase002_fixture_store_rerun_is_idempotent ... ok
+test local_phase002_fixture_store_saves_and_loads_required_records ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test local_realtime_transport_records_join_operation_presence_and_replay_separately ... ok
+test local_realtime_transport_rejects_unjoined_room_broadcasts_with_stable_error ... ok
+test local_room_owner_policy_uses_explicit_namespace_without_global_state ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 9 tests
+test document_projection_failure_restores_prior_attachment_associations ... ok
+test interruption_after_handoff_restarts_nonterminal_and_reuses_restore_version ... ok
+test local_restore_commits_new_revision_projects_attachments_and_replays_after_restart ... ok
+test missing_target_asset_blocks_restore_before_new_history_or_pointer_write ... ok
+test normal_restore_authorizes_previous_and_target_assets_but_allows_unrelated_reservations ... ok
+test normal_restore_rejects_a_truncated_compensation_baseline_before_version_append ... ok
+test normal_restore_respects_common_workspace_claim_before_any_canonical_write ... ok
+test projection_failure_logs_primary_commit_before_recovery_required ... ok
+test stale_local_restore_does_not_publish_revision_or_attachment_projection ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.28s
+
+
+running 14 tests
+test claimed_prepared_stale_prefix_does_not_hide_authoritative_restore ... ok
+test committed_replay_defers_busy_or_missing_assets_and_retries_failed_handoff ... ok
+test fresh_startup_recovers_current_restore_after_saturated_stale_prefix ... ok
+test pending_stale_prefix_does_not_hide_later_previous_current_repair ... ok
+test restart_does_not_revert_newer_current_after_failed_restore ... ok
+test restart_publishes_prepared_restore_after_pointer_switch_crash ... ok
+test restart_recovery_does_not_promote_failed_restore_attempt ... ok
+test restart_recovery_skips_restore_that_is_no_longer_authoritative_current ... ok
+test restart_repairs_legacy_unknown_previous_associations_after_partial_restore ... ok
+test restart_repairs_partial_attachment_projection_from_previous_version ... ok
+test restart_repairs_recoverable_restore_left_after_partial_document_write ... ok
+test restart_repairs_restore_after_primary_commit_before_pending_journal_record ... ok
+test restart_replay_does_not_recreate_deleted_current_from_restore_pointer ... ok
+test startup_recovery_rejects_empty_app_root_before_storage_discovery ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.24s
+
+
+running 3 tests
+test local_retrieval_source_excludes_source_kinds_outside_scope ... ok
+test local_retrieval_source_record_rejects_empty_or_control_search_text ... ok
+test local_retrieval_source_returns_matching_candidates_by_query_and_source_kind ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test local_review_workflow_repository_persists_review_requests_and_document_index ... ok
+test local_review_workflow_repository_persists_workflow_state_across_instances ... ok
+test local_review_workflow_repository_reports_invalid_id_and_corrupted_files ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+
+running 3 tests
+test local_search_index_delete_removes_document_from_results ... ok
+test local_search_index_respects_limit_and_orders_higher_score_first ... ok
+test local_search_index_returns_matching_documents_with_snippets ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test local_setup_health_checker_reports_healthy_first_run_profile ... ok
+test local_setup_health_checker_reports_missing_first_run_marker ... ok
+test local_setup_health_checker_reports_missing_required_directory ... ok
+test local_setup_health_checker_reports_path_that_is_not_directory ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 9 tests
+test borrowed_save_requires_exact_same_root_origin_without_nested_claim ... ok
+test local_update_preserves_attachment_and_replays_after_restart ... ok
+test missing_current_projection_stops_before_primary_update ... ok
+test obsolete_save_replay_preserves_newer_current_when_ready_marker_is_missing ... ok
+test projection_failure_is_recovery_required_and_retry_preserves_path_without_new_revision ... ok
+test save_authorizes_complete_current_scope_and_fails_closed_before_append ... ok
+test stale_or_missing_update_does_not_change_current_revision ... ok
+test update_preserves_current_references_and_refreshes_ready_version_after_restart ... ok
+test update_rejects_a_busy_common_workspace_before_version_append ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.64s
+
+
+running 3 tests
+test local_user_repository_persists_user_and_identity_indexes_across_instances ... ok
+test local_user_repository_reports_conflict_missing_update_and_corruption ... ok
+test local_user_repository_updates_status_and_lists_users_in_stable_order ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
+
+
+running 3 tests
+test local_vector_index_applies_source_kind_filter_and_limit ... ok
+test local_vector_index_returns_results_ordered_by_similarity_score ... ok
+test vector_index_contract_rejects_empty_vector_and_invalid_limit ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 6 tests
+test discard_is_idempotent_and_isolated_by_workspace_and_operation ... ok
+test malformed_manifest_is_reported_as_corruption_without_payload_leakage ... ok
+test missing_prepared_payload_is_reported_as_corruption ... ok
+test prepare_rejects_record_without_assigned_revision_or_timestamp ... ok
+test prepare_round_trips_after_restart_without_history_or_snapshot_visibility ... ok
+test same_operation_and_record_is_idempotent_but_different_record_conflicts_without_mutation ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+
+running 6 tests
+test existing_committed_payload_mismatch_is_conflict_without_overwrite ... ok
+test first_publication_exposes_snapshot_and_single_history_entry ... ok
+test missing_prepared_operation_does_not_write_history ... ok
+test repeated_and_restart_publication_do_not_duplicate_history ... ok
+test revision_mismatch_preserves_prepared_and_committed_state ... ok
+test snapshot_only_interruption_resumes_history_publication ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+
+running 14 tests
+test local_version_store_appends_and_reads_specific_snapshot ... ok
+test local_version_store_assigns_next_revision_number_during_append ... ok
+test local_version_store_paginates_history_with_cursor ... ok
+test local_version_store_persists_injected_creation_time_and_reads_legacy_unknown ... ok
+test local_version_store_preserves_known_empty_attachment_snapshot ... ok
+test local_version_store_rejects_corrupt_attachment_sidecar ... ok
+test local_version_store_rejects_duplicate_version_id ... ok
+test local_version_store_rejects_explicit_revision_mismatch_before_write ... ok
+test local_version_store_reports_corrupted_version_metadata ... ok
+test local_version_store_round_trips_assigned_revision_number ... ok
+test local_version_store_round_trips_known_attachment_snapshot_after_restart ... ok
+test revision_migration_assigns_history_order_and_is_byte_stable_on_rerun ... ok
+test revision_migration_completes_valid_partial_assignment ... ok
+test revision_migration_rejects_mismatch_before_writing_any_entry ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+
+running 2 tests
+test local_dead_letter_store_lists_entries_by_workspace ... ok
+test local_event_log_store_appends_and_lists_by_workspace_without_raw_payload ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test durable_revision_is_stable_for_same_state_and_changes_after_catalog_mutation ... ok
+test snapshot_adapter_delegates_independent_cursors_and_rejects_expired_reads ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test invalid_capacity_and_corruption_fail_closed_without_overwrite ... ok
+test missing_upsert_creates_bounded_projection_and_restart_restores_it ... ok
+test remove_cleans_document_categories_preserves_tags_and_is_idempotent ... ok
+test upsert_deduplicates_moves_to_front_and_applies_independent_capacity ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+
+running 15 tests
+test home_projection_fixtures_with_same_name_have_distinct_roots ... ok
+test home_projection_namespace_empty_root_is_unavailable_without_io ... ok
+test home_projection_namespace_nonregular_leaf_is_rejected_without_replacement ... ok
+test home_projection_redirect_dangling_leaf_is_not_empty ... ok
+test home_projection_redirect_leaf_is_rejected ... ok
+test home_projection_redirect_parent_is_rejected ... ok
+test home_projection_redirect_root_is_rejected ... ok
+test home_publication_parent_barrier_is_required_before_success ... ok
+test home_publication_root_barrier_is_required_before_success ... ok
+test local_workspace_home_projection_codec_does_not_store_document_body_or_absolute_root ... ok
+test local_workspace_home_projection_defaults_legacy_summary_and_rejects_malformed_counts ... ok
+test local_workspace_home_projection_maps_invalid_root_to_storage_unavailable ... ok
+test local_workspace_home_projection_persists_restarts_and_applies_independent_limits ... ok
+test local_workspace_home_projection_rejects_corrupted_or_unknown_schema_snapshot ... ok
+test local_workspace_home_projection_returns_empty_for_missing_workspace_and_isolates_workspaces ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+
+running 20 tests
+test a_missing_established_generation_is_not_reset_to_a_fresh_authority ... ok
+test a_redirected_lock_namespace_is_rejected ... ok
+test admission_generations_survive_restart_and_include_whole_store_writers ... ok
+test an_unusable_app_root_is_a_typed_storage_error ... ok
+test another_process_holds_the_same_lease_and_process_exit_releases_it ... ok
+test borrowed_ports_still_exclude_same_workspace_and_allow_independent_workspaces ... ok
+test corrupt_store_gate_never_creates_an_alternate_workspace_authority ... ok
+test corrupted_established_witness_refuses_normal_and_borrowed_admission ... ok
+test empty_app_root_is_rejected_before_any_lock_file_effects ... ok
+test exclusive_store_gate_blocks_all_workspaces_but_not_other_app_roots ... ok
+test explicit_borrowed_store_claim_does_not_reacquire_shared_store_admission ... ok
+test foreign_store_proof_cannot_create_a_borrowed_local_namespace ... ok
+test generation_reads_require_exact_live_guard_issuer ... ok
+test generation_redirect_is_rejected_without_writing_its_destination ... ok
+test independent_instances_share_one_workspace_lease_and_drop_releases_it ... ok
+test legacy_empty_lock_files_initialize_evidence_once_without_replacing_locks ... ok
+test lock_files_with_unexpected_content_are_not_treated_as_free_leases ... ok
+test malformed_or_overflowed_generations_refuse_admission_without_resetting_evidence ... ok
+test ordinary_independent_workspace_writers_share_gate_and_exclude_store_migration ... ok
+test workspace_claim_child ... ignored, helper executed by the parent subprocess test with an isolated root on stdin
+
+test result: ok. 19 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.63s
+
+
+running 5 tests
+test mcp_invalid_arguments_have_the_shared_public_error_meaning ... ok
+test mcp_mapper_keeps_authority_out_of_read_and_search_arguments ... ok
+test mcp_mapper_rejects_a_trusted_context_for_another_protocol_audience ... ok
+test mcp_mapper_rejects_unbounded_search_and_raw_locator ... ok
+test mcp_related_mapper_accepts_only_an_opaque_resource_and_bounded_limit ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test mcp_current_read_snapshot_contains_only_current_safe_fields ... ok
+test mcp_related_output_snapshot_contains_only_safe_current_relation_fields ... ok
+test mcp_search_output_snapshot_contains_only_safe_opaque_and_visible_fields ... ok
+test mcp_v2_asset_metadata_output_uses_only_the_catalogued_safe_fields ... ok
+test mcp_v2_recent_changes_output_preserves_opaque_pagination_and_safe_change_fields ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test fake_s3_config_redacts_credentials_in_debug_output ... ok
+test fake_s3_health_degraded_uses_backend_neutral_result ... ok
+test fake_s3_object_storage_passes_contract ... ok
+test local_object_storage_passes_contract ... ok
+test local_object_storage_reads_metadata_when_content_file_is_missing ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 1 test
+test generates_distinct_valid_opaque_bearers_without_debug_exposure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test copied_upgrade_does_not_overwrite_destination_with_corrupt_marker ... ok
+test copied_upgrade_preserves_source_and_is_idempotent ... ok
+test copied_upgrade_rejects_future_store_schema_without_publishing_destination ... ok
+test copied_upgrade_rejects_source_symlink ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+running 5 tests
+test clones_share_entries_while_a_new_instance_starts_empty ... ok
+test concurrent_compare_and_set_allows_exactly_one_winner ... ok
+test create_get_duplicate_and_capacity_are_distinct ... ok
+test registry_requires_positive_immutable_capacity ... ok
+test replace_uses_expected_state_and_conflict_does_not_overwrite ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test static_connector_definition_registry_distinguishes_read_only_and_read_write_descriptors ... ok
+test static_connector_definition_registry_does_not_expose_sensitive_fixtures ... ok
+test static_connector_definition_registry_returns_phase005_baseline_descriptors ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test tool_mapper_maps_api_like_write_suggestion_request_without_direct_write ... ok
+test tool_mapper_maps_mcp_like_search_request_to_internal_request ... ok
+test tool_mapper_output_does_not_expose_token_or_credential_fixture ... ok
+test tool_mapper_rejects_unknown_operation_with_stable_error ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test v2_public_resource_uri_rejects_malformed_oversized_and_wrong_kind_values ... ok
+test v2_public_resource_uri_round_trips_document_and_asset_handles_without_exposing_them ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test capture_borrowed_authority_rejects_foreign_guards_and_replays_only_exact_body ... ok
+test claim_is_held_before_journal_read_and_released_after_scope_or_error ... ok
+test corrupt_durable_reservation_is_an_error_for_even_empty_target_mutations ... ok
+test current_deletion_borrowed_authority_rejects_foreign_guards_and_requires_durable_absence ... ok
+test target_reservation_blocks_asset_and_workspace_snapshots_but_not_unrelated_assets ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.46s
+
+
+running 1 test
+test tests::core_layer_can_reference_application_boundaries ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test app_config_is_created_from_explicit_environment_snapshot ... ok
+test app_config_rejects_empty_app_data_dir ... ok
+test app_config_rejects_missing_app_data_dir ... ok
+test bootstrap_config_input_consumes_initial_environment_snapshot ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test first_run_initializer_completes_clean_profile ... ok
+test first_run_initializer_is_idempotent_for_existing_profile ... ok
+test first_run_initializer_returns_retryable_failed_outcome_when_store_creation_fails ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test first_run_failure_state_carries_error_code_and_retry_policy ... ok
+test first_run_plan_includes_all_local_store_directories ... ok
+test first_run_rejects_invalid_transition ... ok
+test first_run_transitions_to_completed_through_explicit_events ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test bootstrap_reads_external_environment_snapshot_once ... ok
+test bootstrap_returns_config_error_without_retrying_environment_reader ... ok
+test local_desktop_config_is_the_standard_phase008_config_contract ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test logger_ports_are_separated_by_log_policy_level ... ok
+test logging_config_defaults_keep_field_debug_and_development_disabled ... ok
+test product_log_event_uses_stable_name_and_error_code_only ... ok
+test sanitized_log_field_rejects_sensitive_keys_values_and_raw_paths ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 14 tests
+test migration_failure_state_carries_error_code_and_retry_policy ... ok
+test migration_plan_contains_initial_noop_step ... ok
+test migration_product_event_never_contains_phase002_sensitive_fixture_values ... ok
+test migration_rejects_invalid_transition ... ok
+test migration_runner_is_idempotent_when_initial_version_is_already_recorded ... ok
+test migration_runner_preserves_original_failure_when_cleanup_also_fails ... ok
+test migration_runner_records_initial_noop_version_when_missing ... ok
+test migration_runner_rejects_a_future_applied_version_without_recording_or_overwrite ... ok
+test migration_runner_releases_lock_when_version_read_fails ... ok
+test migration_runner_releases_lock_when_version_record_fails ... ok
+test migration_runner_reports_lock_release_failure_after_versions_are_recorded ... ok
+test migration_transitions_to_completed_through_explicit_events ... ok
+test phase002_fixture_rejects_missing_required_record_kind ... ok
+test phase002_self_host_fixture_contains_required_runtime_data_categories ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 14 tests
+test fixture_profiles_are_deterministic_and_record_scale ... ok
+test p0_corpus_specification_rejects_invalid_seed_language_permission_and_density ... ok
+test p0_corpus_specifications_fix_deterministic_language_permission_and_relation_composition ... ok
+test p0_evidence_set_never_certifies_simulated_or_shared_scenarios_for_current_release ... ok
+test p0_evidence_set_requires_every_required_scenario_and_a_matching_corpus_fingerprint ... ok
+test p0_fixture_descriptors_are_deterministic_content_safe_and_bounded ... ok
+test p0_knowledge_evidence_fails_closed_for_full_scans_slo_misses_and_non_measured_results ... ok
+test p0_knowledge_evidence_fixes_local_and_shared_slos_without_release_scope_expansion ... ok
+test p1_evidence_requires_reproducible_measurement_protocol_and_fixture_boundary ... ok
+test permission_aware_query_targets_have_300ms_p95_fixture ... ok
+test report_calculates_p95_by_target_and_checks_300ms_goal ... ok
+test report_keeps_standard_diff_and_restore_preview_latency_targets_separate ... ok
+test report_tracks_durable_capture_success_against_the_local_300ms_goal ... ok
+test report_tracks_inbox_page_lookup_against_the_local_300ms_goal ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test openapi_declares_only_catalogued_read_only_knowledge_operations_and_safe_fields ... ok
+test openapi_declares_the_stable_public_error_vocabulary_without_raw_details ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test v1_catalog_exposes_only_read_only_knowledge_operations ... ok
+test v1_catalog_has_stable_error_vocabulary_without_transport_prefixes ... ok
+test v1_catalog_keeps_public_fields_opaque_and_transport_neutral ... ok
+test v2_catalog_adds_read_only_asset_and_recent_change_contracts_without_mutating_v1 ... ok
+test v2_has_safe_transport_error_vocabulary_for_authenticated_read_access ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test v2_openapi_declares_bearer_auth_scopes_and_only_safe_errors ... ok
+test v2_openapi_declares_every_catalogued_read_only_operation_and_resource_uri ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 14 tests
+test empty_backup_store_location_is_rejected ... ok
+test empty_metadata_store_location_is_rejected ... ok
+test invalid_auth_session_ttl_is_rejected ... ok
+test invalid_auth_token_byte_length_is_rejected ... ok
+test invalid_auth_token_secret_is_rejected_without_debug_leak ... ok
+test invalid_backup_retention_days_is_rejected ... ok
+test invalid_bind_address_returns_stable_safe_error ... ok
+test invalid_development_log_mode_is_rejected ... ok
+test invalid_s3_bucket_is_rejected_with_safe_error ... ok
+test invalid_s3_endpoint_is_rejected_with_safe_error ... ok
+test invalid_s3_secret_is_rejected_without_debug_leak ... ok
+test local_dev_defaults_validate_without_external_services ... ok
+test s3_compatible_storage_config_is_validated_and_redacted ... ok
+test unsupported_storage_backend_is_rejected_before_bootstrap ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+test shared_codec_rejects_invalid_and_wrong_kind_uris ... ok
+test shared_codec_round_trips_opaque_document_handle_without_exposing_it_in_the_uri ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 52 tests
+test asset_original_deletion_presentation::tests::preview_missing_asset_is_non_retryable_not_found ... ok
+test quick_capture_host::tests::collision_keeps_the_app_running_without_a_shortcut_registration ... ok
+test quick_capture_host::tests::dismissal_refuses_main_and_unknown_windows_without_hiding_them ... ok
+test quick_capture_host::tests::hide_error_or_failed_visibility_readback_never_reports_success ... ok
+test quick_capture_host::tests::main_window_close_keeps_running_shortcut_but_explicit_quit_unregisters_it ... ok
+test quick_capture_host::tests::reopening_the_app_restores_the_main_window ... ok
+test quick_capture_host::tests::repeated_shortcut_and_status_requests_focus_one_window ... ok
+test quick_capture_host::tests::successful_dismiss_hides_only_capture_and_next_open_reuses_it ... ok
+test tests::asset_import_projection_warning_requires_recovery_without_exposing_details ... ok
+test tests::asset_import_status_projection_warning_requires_recovery ... ok
+test tests::asset_import_terminal_responses_do_not_require_recovery_by_default ... ok
+test tests::backup_restore_handoff_failure_persists_recovery_required ... ok
+test tests::backup_restore_handoff_refuses_foreign_identity_before_callback ... ok
+test tests::backup_restore_handoff_retains_workspace_and_whole_store_exclusion ... ok
+test tests::backup_restore_handoff_status_publication_failure_requires_recovery ... ok
+test tests::backup_restore_status_waits_for_enqueued_projections ... ok
+test tests::bundled_desktop_dist_dir_is_outside_src_tauri ... ok
+test tests::capture_stage_observer_reports_successful_boundaries_only ... ok
+test tests::cleanup_retry_preserves_newer_document_and_refuses_old_snapshot ... ok
+test tests::completed_backup_restore_status_survives_later_document_creation ... ok
+test tests::completed_restore_cleanup_required_can_retry_after_verification ... ok
+test tests::desktop_restore_handoff_crash_recovers_previous_and_reuses_same_version ... ok
+test tests::desktop_restore_terminal_crash_keeps_committed_version_after_restart ... ok
+test tests::desktop_shell_routes_to_platform_boundary ... ok
+test tests::document_change_sink_fans_out_rename_resolution_to_source_graph ... ok
+test tests::document_change_sink_persists_rename_and_delete_catalog_lifecycle ... ok
+test tests::failed_projection_rebuild_surfaces_retryable_recovery_state ... ok
+test tests::interrupted_projection_rebuild_resumes_same_restore_on_recovery ... ok
+test tests::local_desktop_command_contract_exposes_phase009_command_names ... ok
+test tests::local_desktop_command_request_dto_covers_discovery_asset_backup_and_restore_commands ... ok
+test tests::local_desktop_command_request_dto_maps_core_document_command_to_safe_response ... ok
+test tests::local_desktop_command_request_dto_maps_invalid_payload_to_stable_error_code ... ok
+test tests::local_desktop_command_request_dto_sanitizes_update_payload_response ... ok
+test tests::local_desktop_command_route_accepts_known_command_without_payload_logging ... ok
+test tests::local_desktop_command_route_rejects_old_alias_hosted_or_admin_commands ... ok
+test tests::packaged_runtime_smoke_does_not_require_node ... ok
+test tests::quick_capture_full_path_stage_diagnostic ... ignored, explicit development-only stage diagnostic; not a performance acceptance gate
+test tests::rebuild_failure_status_clears_when_same_operation_recovers ... ok
+test tests::restore_finishes_with_pre_restore_pending_document_work ... ok
+test tests::restore_rebuild_runs_workers_without_publishing_completion ... ok
+test tests::restore_rebuilds_missing_graph_before_completion ... ok
+test tests::restore_rebuilds_missing_search_before_completion ... ok
+test tests::restore_reconciles_asset_search_to_current_metadata ... ok
+test tests::restore_removes_asset_search_rows_absent_from_backup ... ok
+test tests::tauri_command_boundary_maps_to_platform_response_dto ... ok
+test tests::unfinished_backup_restore_does_not_report_completed_after_runtime_restart ... ok
+test tests::workspace_home_excludes_recent_documents_removed_by_backup_restore ... ok
+test tests::workspace_home_recognizes_a_created_backup ... ok
+test tests::workspace_home_request_dto_preserves_workspace_and_bounded_limits ... ok
+test tests::workspace_home_request_dto_rejects_invalid_limit_safely ... ok
+test tests::workspace_home_uses_restored_title_for_surviving_recent_document ... ok
+test tests::workspace_home_with_backup_lookup_meets_latency_target ... ignored, release-only home lookup measurement
+
+test result: ok. 50 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 27.00s
+
+
+running 20 tests
+test bounded_child_process::tests::kills_a_child_that_exceeds_the_deadline ... ok
+test bounded_child_process::tests::returns_the_completed_child_status ... ok
+test local_acceptance_profile::tests::local_acceptance_default_and_existing_smoke_selection_are_unchanged ... ok
+test local_acceptance_profile::tests::local_acceptance_malformed_arguments_do_not_fall_back ... ok
+test local_acceptance_profile::tests::local_acceptance_missing_wrong_and_oversize_markers_are_rejected_without_write ... ok
+test local_acceptance_profile::tests::local_acceptance_owned_profile_is_explicit_without_smoke_fixtures ... ok
+test local_acceptance_profile::tests::local_acceptance_redirected_or_shared_markers_and_unsafe_modes_are_rejected ... ok
+test local_acceptance_profile::tests::local_acceptance_unowned_external_missing_and_relative_roots_are_rejected ... ok
+test tests::canvas_command_diagnostic_is_opt_in_and_contains_no_private_fields ... ok
+test tests::local_acceptance_policy_does_not_change_default_or_smoke_windows ... ok
+test tests::local_acceptance_uses_ephemeral_rest_credentials_only ... ok
+test tests::local_acceptance_windows_use_nonpersistent_webview_storage ... ok
+test tests::native_scale_memory_provider_reads_positive_resident_bytes ... ok
+test tests::only_packaged_smoke_mode_requests_native_window_focus ... ok
+test tests::packaged_local_rest_response_reader_requires_the_declared_body_only ... ok
+test tests::packaged_local_rest_success_requires_complete_fixture_content ... ok
+test tests::packaged_upgrade_fixture_migrates_and_preserves_current_document ... ok
+test tests::packaged_upgrade_fixture_rejects_existing_store_without_replacement ... ok
+test tests::packaged_visual_summary_accepts_complete_accessibility_evidence ... ok
+test tests::packaged_visual_summary_rejects_incomplete_accessibility_evidence ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+
+running 2 tests
+test asset_drop_custom_event_names_and_payload_are_stable ... ok
+test tauri_composition_registers_path_private_asset_drop_bridge ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test completed_import_status_on_existing_synthetic_smoke_profile ... ignored, requires explicit synthetic smoke profile on stdin; task052 invokes this helper directly
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 28 tests
+test complete_asset_removal_tombstones_selected_fts5_search_across_reopen ... ok
+test completed_import_status_does_not_repair_graph_while_workspace_is_busy ... ok
+test completed_import_status_respects_store_document_and_asset_admission ... ok
+test native_import_cancel_requires_an_explicit_app_root ... ok
+test native_import_hands_completed_association_to_graph_projection_idempotently ... ok
+test native_import_projects_asset_search_work_to_selected_fts5_without_catalog_enumeration ... ok
+test native_import_runtime_cancel_removes_staging_and_replays_terminal_result ... ok
+test native_import_runtime_persists_completed_operation_metadata_and_association_across_restart ... ok
+test native_import_runtime_rejects_scope_mismatch_before_creating_operation ... ok
+test native_import_runtime_rejects_unknown_handle_before_storage_mutation ... ok
+test native_import_runtime_reports_pending_cleanup_and_retries_after_next_restart ... ok
+test native_import_runtime_start_returns_durable_selected_status_before_execution ... ok
+test native_import_runtime_startup_finishes_persisted_metadata_cleanup ... ok
+test native_import_runtime_startup_recovers_active_staging_operation ... ok
+test post_commit_recovery_resumes_same_operation_after_restart_without_duplicate_revision ... ok
+test revision_guarded_import_claim_conflict_prevents_publication_and_unrelated_reservation_allows_it ... ok
+test revision_guarded_import_creates_attachment_revision_and_rejects_stale_second_link ... ok
+test revision_guarded_import_does_not_republish_reserved_original_digest ... ok
+test revision_guarded_import_rejects_redirected_metadata_without_foreign_publication ... ok
+test revision_guarded_import_replays_same_operation_without_duplicate_revision_or_association ... ok
+test revision_guarded_import_reserved_old_reference_is_blocked_before_new_object_publication ... ok
+test revision_guarded_import_upgrades_legacy_attachment_baseline_without_rewriting_history ... ok
+test revision_guarded_inline_image_import_publishes_bytes_and_document_association ... ok
+test startup_cleanup_claim_conflict_and_unknown_current_projection_are_preserved_for_retry ... ok
+test startup_cleanup_does_not_delete_metadata_changed_after_import_intent ... ok
+test startup_cleanup_preserves_legacy_or_reimported_metadata_without_owner_proof ... ok
+test startup_cleanup_retains_metadata_referenced_by_archived_canvas ... ok
+test startup_import_cleanup_preserves_original_deletion_reserved_metadata_and_intent ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 13.15s
+
+
+running 2 tests
+test selection_runtime_maps_unsafe_source_without_path_detail ... ok
+test selection_runtime_returns_opaque_path_free_descriptors_and_cancel_result ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 23 tests
+test active_and_archived_canvas_references_both_block_original_deletion ... ok
+test assets_command_uses_guarded_runtime_and_reports_replayed_completion ... ok
+test assets_failure_responses_preserve_guards_and_resume_partial_failure ... ok
+test assets_preview_exposes_backend_eligibility_without_internal_identity_or_paths ... ok
+test assets_tauri_commands_are_registered_with_bootstrap_owned_runtime ... ok
+test backup_after_original_deletion_excludes_bytes_and_preserves_old_export_and_independent_asset ... ok
+test busy_root_is_checked_before_opening_a_missing_search_index ... ok
+test busy_workspace_blocks_preview_and_command_then_retries_after_release ... ok
+test completed_operation_replay_preserves_re_registered_same_hash_original ... ok
+test current_document_reference_blocks_original_deletion_and_preserves_document ... ok
+test deleted_original_blocks_historical_attachment_restore_without_current_or_history_writes ... ok
+test empty_startup_is_complete_without_initializing_search_and_rejects_invalid_limit ... ok
+test main_bootstrap_calls_original_recovery_before_migration_and_projection ... ok
+test metadata_version_changed_after_preview_rejects_delete_without_canonical_effects ... ok
+test redirected_original_is_preserved_and_exact_operation_retries_after_namespace_repair ... ok
+test search_failure_after_object_and_metadata_removal_is_recovery_required_and_resumes_after_reopen ... ok
+test startup_recovery_discovers_all_journal_only_workspaces_after_originals_are_removed ... ok
+test startup_recovery_rejects_redirected_journal_without_touching_foreign_bytes ... ok
+test unused_asset_delete_removes_actual_publisher_bytes_catalog_and_search_after_reopen ... ok
+test unused_asset_preview_reads_current_catalog_and_complete_reference_counts ... ok
+test workspace_recovery_busy_admission_precedes_missing_search_index ... ok
+test workspace_recovery_limit_and_corrupt_journal_preserve_all_canonical_assets ... ok
+test workspace_recovery_resumes_multiple_interrupted_operations_without_manual_retry ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.87s
+
+
+running 2 tests
+test metadata_query_is_not_blocked_by_asset_hashing_and_responses_are_safe ... ok
+test standard_asset_fixture_list_and_detail_p95_remain_within_budget ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.42s
+
+
+running 5 tests
+test backup_create_rejects_workspace_contention_before_package_publication ... ok
+test backup_native_entries_block_related_or_corrupt_reservations_but_not_other_workspaces ... ok
+test backup_worker_busy_authority_preserves_queued_status_and_can_retry ... ok
+test backup_worker_does_not_block_normal_document_reads ... ok
+test native_operation_runtime_starts_runs_reads_and_cancels_durable_status ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.09s
+
+
+running 1 test
+test completed_package_operation_survives_repository_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+
+running 6 tests
+test confirmation_is_required_before_restore_io_and_confirmed_restore_completes ... ok
+test confirmed_restore_preserves_current_asset_bytes_when_workspace_is_busy ... ok
+test native_runtime_creates_and_previews_ui_safe_complete_manifest ... ok
+test native_runtime_lists_bounded_backup_catalog_after_restart ... ok
+test restore_runtime_starts_statuses_and_runs_a_durable_operation ... ok
+test startup_recovery_and_cancel_return_stable_operation_results ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.14s
+
+
+running 1 test
+test tauri_composition_registers_backup_recovery_runtime_and_commands ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 2 tests
+test native_canvas_catalog_rejects_invalid_limit_and_missing_selection ... ok
+test native_canvas_catalog_returns_safe_initial_selection_and_persists_choice ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+
+running 1 test
+test tauri_canvas_catalog_commands_are_registered_with_one_bootstrap_policy ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 1 test
+test durable_canvas_query_p95_is_below_300ms_for_2000_nodes_and_4000_edges ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.70s
+
+
+running 16 tests
+test archived_canvas_startup_scope_defers_reserved_corrupt_and_missing_but_allows_unrelated ... ok
+test canvas_add_asset_reserved_target_is_no_write ... ok
+test canvas_cold_start_defers_incomplete_current_but_repairs_independent_canvas ... ok
+test canvas_create_root_contention_is_no_write_and_retries_after_release ... ok
+test canvas_startup_defers_redirected_current_without_graph_publication ... ok
+test canvas_startup_root_contention_defers_graph_publication_then_repairs ... ok
+test desktop_canvas_edges_flow_to_local_and_global_topology_and_disappear_on_remove_and_archive ... ok
+test desktop_canvas_runtime_edits_text_card_and_reads_it_after_restart ... ok
+test desktop_canvas_runtime_maps_complete_mutation_contract_and_archives ... ok
+test desktop_canvas_runtime_persists_complete_dto_and_rejects_stale_mutation ... ok
+test desktop_canvas_runtime_persists_rename_and_archive_across_restart ... ok
+test desktop_canvas_runtime_recovers_corrupt_current_pointer_and_reopens_revision ... ok
+test desktop_canvas_runtime_rejects_missing_durable_targets_without_revision_write ... ok
+test desktop_canvas_runtime_resolves_current_labels_and_preserves_deleted_targets_as_missing ... ok
+test desktop_canvas_runtime_surfaces_corrupt_and_future_schema_as_recovery_required ... ok
+test desktop_canvas_viewport_surfaces_missing_and_corrupt_projection ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.90s
+
+
+running 6 tests
+test clean_install_defaults_and_saved_preference_round_trips ... ok
+test corrupt_or_invalid_preference_falls_back_without_exposing_a_path ... ok
+test invalid_workspace_and_out_of_range_preference_fail_closed ... ok
+test legacy_v2_file_migrates_to_independent_global_and_local_modes ... ok
+test legacy_v3_modes_gain_authoritative_document_filter_defaults ... ok
+test legacy_v4_modes_gain_disabled_tag_node_default ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 2 tests
+test metadata_measurement_selects_the_190th_of_200_samples ... ok
+test native_attachment_list_and_shared_metadata_detail_meet_release_p95 ... ignored, release-only Native populated attachment metadata p95 acceptance evidence
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 17 tests
+test direct_asset_link_blocks_reserved_old_reference_before_reprojection ... ok
+test direct_asset_link_unlink_matches_complete_current_references_after_restart ... ok
+test direct_unlink_of_unlinked_asset_leaves_complete_empty_current_metadata ... ok
+test native_asset_claim_conflict_precedes_journal_reads_and_canonical_mutation ... ok
+test native_asset_corrupt_reservation_has_safe_error_no_write_and_releases_claim ... ok
+test native_asset_detail_and_unlink_return_capability_and_durable_readback ... ok
+test native_asset_link_and_unlink_pending_target_are_no_write_guards ... ok
+test native_asset_link_and_unlink_reindex_graph_attachment_edge_across_restart ... ok
+test native_asset_preview_rejects_content_over_runtime_bound ... ok
+test native_asset_preview_returns_bounded_matching_content_without_storage_path ... ok
+test native_asset_queries_reject_invalid_association_authority_after_reopen ... ok
+test native_asset_search_runtime_finds_metadata_without_exposing_root_path ... ok
+test native_asset_unrelated_pending_reservation_keeps_link_unlink_functional ... ok
+test native_document_assets_runtime_returns_durable_safe_metadata ... ok
+test native_document_assets_runtime_returns_empty_missing_and_corrupt_states ... ok
+test native_external_open_response_contains_no_internal_path ... ok
+test native_workspace_asset_page_and_existing_link_survive_restart ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.86s
+
+
+running 17 tests
+test attachment_projection_enqueue_failure_recovers_on_runtime_restart_without_user_retry ... ok
+test attachment_restore_converges_association_graph_and_object_across_restart ... ok
+test attachment_startup_common_claim_defers_all_writes_then_repairs_graph_after_release ... ok
+test attachment_startup_reserved_or_corrupt_evidence_keeps_canonical_bytes ... ok
+test current_delete_authorizes_canonical_and_expected_history_refs_even_without_physical_relations ... ok
+test deleting_document_preserves_shared_asset_reference_and_history_after_runtime_reopen ... ok
+test desktop_link_is_revisioned_and_same_operation_replays_without_internal_token_response ... ok
+test desktop_unlink_uses_current_guard_and_preserves_asset_metadata ... ok
+test document_projection_worker_blocks_reserved_canonical_reference_even_without_physical_relation ... ok
+test revisioned_attachment_authorizes_reserved_old_reference_and_allows_unrelated_asset ... ok
+test revisioned_attachment_claim_conflict_precedes_missing_metadata_and_releases_on_return ... ok
+test revisioned_attachment_corrupt_unrelated_journal_is_fail_closed_and_path_free ... ok
+test revisioned_attachment_invalid_scope_keeps_existing_invalid_input_contract ... ok
+test revisioned_attachment_rejects_pending_original_deletion_before_any_write ... ok
+test shared_asset_unlink_preserves_other_document_object_and_canvas_across_restart ... ok
+test stale_and_missing_asset_fail_without_new_revision ... ok
+test stale_unlink_preserves_current_revision_association_metadata_and_object_bytes ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.19s
+
+
+running 41 tests
+test authoring_startup_repairs_failed_restore_previous_derived_work ... ok
+test desktop_runtime_startup_migrates_legacy_revision_numbers_idempotently ... ok
+test desktop_runtimes_reject_corrupt_revision_number_at_startup ... ok
+test durable_authoring_runtime_catalogs_created_document_for_restart_resolution ... ok
+test durable_authoring_runtime_creates_reopens_updates_and_survives_restart ... ok
+test durable_authoring_runtime_enqueues_projection_work_that_survives_restart ... ok
+test durable_authoring_runtime_lists_history_and_blocks_stale_restore ... ok
+test durable_authoring_runtime_rejects_stale_or_empty_rename_without_mutation ... ok
+test durable_authoring_runtime_renames_metadata_and_preserves_identity_body_and_version ... ok
+test durable_authoring_runtime_returns_camel_case_safe_conflict_response ... ok
+test durable_authoring_runtime_returns_persisted_history_creation_time ... ok
+test durable_authoring_runtime_updates_restart_safe_home_projection_after_create ... ok
+test durable_authoring_runtime_validates_startup_policy_and_redacts_current_debug ... ok
+test legacy_canonical_create_is_visible_to_current_query_after_restart ... ok
+test legacy_canonical_create_rejects_reuse_of_deleted_identity_before_pointer_or_history_write ... ok
+test legacy_canonical_current_read_never_falls_back_on_incomplete_publication ... ok
+test legacy_canonical_current_read_uses_newer_committed_version_after_restart ... ok
+test legacy_canonical_fresh_update_after_modern_save_uses_authoritative_version ... ok
+test legacy_canonical_handoff_failure_replays_same_request_after_restart_without_duplicates ... ok
+test legacy_canonical_missing_required_original_is_no_write ... ok
+test legacy_canonical_projection_failure_replays_same_version_without_duplicate_history ... ok
+test legacy_canonical_rename_handoff_failure_is_not_reported_as_completed ... ok
+test legacy_canonical_stale_update_preserves_newer_current_without_history_write ... ok
+test legacy_canonical_update_after_migration_keeps_query_and_current_body_equal ... ok
+test legacy_commands_reject_corrupt_and_over_capacity_complete_physical_scope ... ok
+test legacy_create_authorizes_reserved_physical_old_scope ... ok
+test legacy_create_root_contention_is_no_write_and_same_request_retries ... ok
+test legacy_rename_authorizes_reserved_physical_old_scope ... ok
+test legacy_rename_root_contention_preserves_metadata_and_version ... ok
+test legacy_update_authorizes_reserved_physical_old_scope ... ok
+test legacy_update_root_contention_preserves_body_history_and_pointer ... ok
+test native_restore_refuses_common_claim_then_retries_without_duplicate_history ... ok
+test restore_derived_handoff_failure_preserves_previous_current_and_nonterminal_journal ... ok
+test restore_home_catalog_and_fanout_handoff_failures_repair_previous_on_restart ... ok
+test restore_preview_and_apply_block_unchanged_missing_target_asset_without_writes ... ok
+test restore_preview_reads_authoritative_current_pointer_and_rich_diff ... ok
+test separate_desktop_mutation_runtimes_wait_for_the_same_document_guard ... ok
+test startup_revision_authority_corrupt_reservations_prevent_constructor_writes ... ok
+test startup_revision_authority_pending_deletion_defers_then_resumes_both_constructors ... ok
+test startup_revision_authority_projection_canonical_root_is_guarded_and_resumes ... ok
+test startup_revision_authority_root_contention_defers_both_constructor_migrations ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.55s
+
+
+running 4 tests
+test native_backlinks_distinguish_empty_missing_target_invalid_and_corrupt_projection ... ok
+test native_backlinks_reject_stale_source_graph_then_exclude_removed_current_relation ... ok
+test native_backlinks_return_current_title_once_and_omit_deleted_sources_after_reopen ... ok
+test unavailable_source_authority_returns_sanitized_retryable_failure_without_writes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+
+running 2 tests
+test diff_measurement_uses_exact_200_sample_nearest_rank ... ok
+test native_standard_diff_and_restore_preview_meet_release_p95_without_writes ... ignored, release-only Native standard diff/restore-preview p95 acceptance evidence
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 8 tests
+test attachment_diff_mapper_preserves_labels_without_serializing_asset_identity ... ok
+test background_diff_accepts_without_waiting_and_polls_authoritative_result ... ok
+test background_diff_unknown_or_restarted_token_is_expired_and_invalid_token_is_rejected ... ok
+test current_to_version_diff_returns_bounded_hunks_without_storage_metadata ... ok
+test invalid_and_missing_diff_targets_return_stable_errors_without_partial_data ... ok
+test tauri_main_registers_authoritative_document_diff_command ... ok
+test tauri_main_registers_background_diff_state_and_commands ... ok
+test version_pair_and_too_large_are_explicit_runtime_outcomes ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+
+
+running 2 tests
+test native_current_link_and_backlink_query_meets_release_p95 ... ignored, release-only Native durable outgoing/incoming link p95 acceptance evidence
+test related_measurement_selects_the_190th_of_200_samples ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 17 tests
+test authoritative_desktop_runtime_creates_and_updates_current_projection ... ok
+test authoritative_mutation_updates_home_and_enqueues_projection_work_for_each_revision ... ok
+test current_create_and_save_respect_root_authority_and_ready_readback ... ok
+test current_delete_authorizes_complete_physical_old_scope_and_allows_unrelated_reservation ... ok
+test current_delete_corrupt_reservation_namespace_is_no_write ... ok
+test current_delete_rejects_over_capacity_physical_scope_without_current_mutation ... ok
+test current_delete_rejects_unreadable_complete_association_catalog_before_mutation ... ok
+test current_delete_root_contention_preserves_current_and_pointer_until_restart_retry ... ok
+test delete_capture_inbox_cleanup_failure_is_recoverable_before_pointer_cleanup ... ok
+test delete_fanout_failure_is_recovery_required_and_retry_finishes_pointer_cleanup ... ok
+test fanout_failure_is_recovery_required_and_same_operation_retry_does_not_add_revision ... ok
+test guarded_delete_removes_capture_inbox_metadata_and_index_entry ... ok
+test guarded_delete_removes_only_current_state_and_survives_restart ... ok
+test maps_operation_conflict_and_projection_recovery_without_payload_leakage ... ok
+test mutation_request_serialization_excludes_client_generated_storage_metadata ... ok
+test tauri_main_registers_authoritative_document_mutation_command ... ok
+test title_change_updates_link_catalog_and_reindexes_authoritative_dependents ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.15s
+
+
+running 5 tests
+test durable_navigator_runtime_returns_camel_case_ready_page_after_restart ... ok
+test durable_navigator_runtime_returns_empty_and_safe_invalid_responses ... ok
+test durable_navigator_runtime_returns_retryable_sanitized_corruption_failure ... ok
+test native_current_title_query_reports_corrupt_current_catalog_instead_of_empty_success ... ok
+test native_title_query_reads_committed_current_catalog_without_a_seeded_navigator_snapshot ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s
+
+
+running 2 tests
+test native_current_and_bounded_history_queries_meet_release_p95 ... ignored, release-only Native durable current/history p95 acceptance evidence
+test nearest_rank_p95_uses_the_190th_of_200_samples ... ok
+
+test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 4 tests
+test authoritative_history_supports_bounded_cursor_pagination ... ok
+test authoritative_query_reads_current_and_version_without_storage_metadata ... ok
+test query_maps_missing_and_corrupt_authoritative_records_without_partial_data ... ok
+test tauri_main_registers_authoritative_document_query_command ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.91s
+
+
+running 1 test
+test desktop_search_runtime_finds_body_text_and_returns_a_safe_camel_case_result ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 9 tests
+test clean_initialization_and_legacy_migration_read_back_across_process_restart ... ok
+test clean_profile_initializes_authoritative_document_store_targets ... ok
+test clean_startup_projection_reads_revisions_created_after_runtime_construction ... ok
+test desktop_startup_runs_document_store_migration_before_authoritative_runtimes ... ok
+test migrates_legacy_history_and_pointer_for_authoritative_query_without_changing_source ... ok
+test migration_process_child_entrypoint ... ok
+test rejects_a_future_document_store_marker_without_mutating_authoritative_roots ... ok
+test rejects_conflicting_target_and_corrupt_or_symlinked_legacy_without_overwrite ... ok
+test resumes_pointer_publish_after_version_only_partial_state ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.03s
+
+
+running 7 tests
+test native_global_graph_filters_orphans_and_deleted_projection_documents_from_current_storage ... ok
+test native_global_graph_rejects_invalid_opaque_cursor ... ok
+test native_global_graph_rejects_zero_limit_safely ... ok
+test native_global_graph_returns_bounded_camel_case_page_without_fake_center ... ok
+test native_global_graph_returns_every_current_document_even_without_links_or_projection ... ok
+test native_global_graph_uses_the_same_safe_document_and_attachment_labels_as_local_graph ... ok
+test startup_reconcile_backfills_missing_current_document_projections_once ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+
+
+running 1 test
+test bounded_durable_graph_query_p95_is_below_300ms ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.53s
+
+
+running 6 tests
+test deleted_current_with_remaining_pointer_and_metadata_is_neither_listed_opened_nor_completed ... ok
+test duplicate_titles_open_distinct_documents_without_title_matching ... ok
+test inbox_current_title_and_exact_open_are_read_only_and_tokens_survive_refresh ... ok
+test inbox_refresh_reads_the_latest_first_line_without_rewriting_capture_metadata_or_history ... ok
+test open_defers_under_workspace_or_store_replacement_and_retries_the_same_token_without_writes ... ok
+test unknown_open_token_is_safe_and_does_not_create_storage ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.90s
+
+
+running 11 tests
+test captured_document_inbox_completion_home_and_search_agree_after_runtime_restart ... ok
+test empty_inbox_returns_a_safe_empty_page ... ok
+test inbox_completion_refuses_busy_workspace_and_retries_the_same_token_after_release ... ok
+test inbox_corrupt_reservation_namespace_fails_closed_and_retry_preserves_token ... ok
+test inbox_metadata_only_scope_allows_independent_asset_reservation ... ok
+test inbox_query_and_completion_refuse_store_replacement_without_consuming_token ... ok
+test inbox_query_does_not_rebuild_index_while_workspace_is_busy ... ok
+test inbox_rejects_unknown_status_without_exposing_metadata ... ok
+test inbox_test_profiles_are_isolated_even_when_clock_nonces_are_identical ... ok
+test opaque_completion_token_is_idempotent_without_exposing_document_identity ... ok
+test oversized_inbox_cache_surfaces_safe_limit_error_and_explicit_rebuild_preserves_metadata ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.62s
+
+
+running 6 tests
+test native_graph_runtime_excludes_a_deleted_endpoint_and_its_edges ... ok
+test native_graph_runtime_rejects_a_missing_center_despite_retained_projection_and_pointer ... ok
+test native_graph_runtime_resolves_safe_labels_for_every_node_kind_without_recent_documents ... ok
+test native_graph_runtime_returns_bounded_camel_case_data_from_durable_projection ... ok
+test native_graph_runtime_returns_sanitized_corruption_failure ... ok
+test native_graph_runtime_returns_stable_missing_and_invalid_failures ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+
+running 3 tests
+test incoming_local_graph_excludes_deleted_or_stale_source_and_retains_noncolliding_edge_ids ... ok
+test native_depth_two_traverses_current_second_hop_without_rewriting_projections ... ok
+test target_local_graph_includes_incoming_current_source_without_mutating_its_own_projection ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+
+running 4 tests
+test desktop_lifecycle_keeps_running_only_after_a_successful_rotation ... ok
+test desktop_lifecycle_keeps_the_published_endpoint_after_a_successful_rotation ... ok
+test desktop_lifecycle_publishes_an_actual_bound_endpoint_only_while_running ... ok
+test desktop_lifecycle_rolls_back_a_failed_bind_without_leaking_an_endpoint ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test desktop_and_rest_search_return_the_same_current_document_candidates ... ok
+test desktop_owned_worker_serves_a_client_then_disables_the_actual_loopback_socket ... ok
+test worker_returns_a_bearer_only_from_the_explicit_enable_result ... ok
+test worker_rotation_revokes_the_previous_bearer_without_changing_the_endpoint ... ok
+test worker_shutdown_on_app_quit_closes_the_socket_and_a_restart_starts_disabled ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.83s
+
+
+running 4 tests
+test fault_cannot_mutate_a_profile_outside_the_owned_temporary_namespace ... ok
+test fault_stages_reject_disabled_mode_missing_root_and_symlink_database ... ok
+test initial_fixture_blocks_only_exact_unused_delete_and_disarms ... ok
+test missing_target_and_duplicate_arm_fail_closed_while_disarm_is_idempotent ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 1 test
+test packaged_binary_preserves_shared_attachment_flow_across_process_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.77s
+
+
+running 38 tests
+test asset_fixture_is_available_only_when_explicitly_enabled ... ok
+test asset_workflow_failures_have_stable_non_sensitive_action_codes ... ok
+test attachment_evidence_cannot_be_replaced_by_aggregate_readback_counts ... ok
+test backup_restore_failures_have_stable_non_sensitive_action_codes ... ok
+test canvas_corruption_fixture_is_fail_closed_and_changes_only_the_discovered_current_pointer ... ok
+test canvas_lifecycle_failures_have_stable_non_sensitive_action_codes ... ok
+test canvas_note_failure_substages_have_stable_non_sensitive_codes ... ok
+test canvas_recovery_failure_has_stable_non_sensitive_action_code ... ok
+test canvas_workflow_failures_have_stable_non_sensitive_action_codes ... ok
+test disabled_mode_is_the_default_and_does_not_expose_a_profile_path ... ok
+test document_attachment_failures_have_stable_non_sensitive_codes ... ok
+test document_workflow_failures_have_stable_non_sensitive_substage_codes ... ok
+test enabled_smoke_mode_exposes_only_the_immutable_process_stage ... ok
+test every_structured_attachment_evidence_stage_has_a_stable_error ... ok
+test every_structured_topology_evidence_stage_has_a_stable_error ... ok
+test graph_attachment_failures_have_stable_non_sensitive_action_codes ... ok
+test graph_workflow_failures_have_stable_non_sensitive_action_codes ... ok
+test initial_report_requires_current_evidence_but_defers_restart_evidence ... ok
+test invalid_report_returns_stable_non_sensitive_error_codes ... ok
+test packaged_local_rest_smoke_requires_fixture_content_readback ... ok
+test packaged_local_rest_smoke_uses_an_in_memory_credential_store_only ... FAILED
+test packaged_rest_enable_failure_reports_only_allowlisted_lifecycle_codes ... ok
+test packaged_scale_completion_rejects_stale_incomplete_or_failed_reports ... ok
+test packaged_scale_completion_requires_the_current_scale_stage_and_identity ... ok
+test packaged_scale_identity_is_disabled_by_default_and_rejects_non_sha256_input ... ok
+test packaged_scale_memory_requires_scale_stage_and_a_positive_native_measurement ... ok
+test packaged_visual_capture_prepares_the_fixture_window_before_snapshot ... ok
+test packaged_visual_capture_reads_only_its_own_webview ... ok
+test packaged_visual_viewport_removes_native_chrome_only_in_fixture_mode ... ok
+test quick_capture_inbox_failures_have_stable_non_sensitive_substage_codes ... ok
+test quick_capture_smoke_can_only_open_in_initial_or_upgrade_verification_modes ... ok
+test report_rejects_route_only_coverage_without_mutation_readbacks ... ok
+test report_requires_document_attachment_workflow_evidence ... ok
+test report_requires_document_version_workflow_evidence ... ok
+test report_requires_keyboard_document_workflow_evidence ... ok
+test restart_failure_stages_have_stable_non_sensitive_codes ... ok
+test restart_report_requires_independent_readback_and_zero_errors ... ok
+test valid_report_requires_all_real_surfaces_and_the_full_sample_count ... ok
+
+failures:
+
+---- packaged_local_rest_smoke_uses_an_in_memory_credential_store_only stdout ----
+
+thread 'packaged_local_rest_smoke_uses_an_in_memory_credential_store_only' (53445992) panicked at apps/desktop/src-tauri/tests/packaged_ui_smoke_contract.rs:125:10:
+production REST worker composition
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    packaged_local_rest_smoke_uses_an_in_memory_credential_store_only
+
+test result: FAILED. 37 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+   Compiling cabinet-core v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-core)
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+   Compiling cabinet-ports v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-ports)
+   Compiling cabinet-domain v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-domain)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3m 44s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_adapters-118dce06ba520389)
+     Running tests/composite_graph_projection_tests.rs (target/debug/deps/composite_graph_projection_tests-5f3a2e39352edcc7)
+     Running tests/deterministic_embedding_provider_tests.rs (target/debug/deps/deterministic_embedding_provider_tests-7b3d012af236b2ae)
+     Running tests/durable_asset_association_catalog_tests.rs (target/debug/deps/durable_asset_association_catalog_tests-8e4666b50266859a)
+     Running tests/durable_asset_import_operation_repository_tests.rs (target/debug/deps/durable_asset_import_operation_repository_tests-f32c944aba0ab8b6)
+     Running tests/durable_asset_metadata_catalog_tests.rs (target/debug/deps/durable_asset_metadata_catalog_tests-f7bda931f80bc479)
+     Running tests/durable_asset_original_deletion_operation_repository_tests.rs (target/debug/deps/durable_asset_original_deletion_operation_repository_tests-2f7aab7bc8463e15)
+     Running tests/durable_asset_search_projection_recovery_repository_tests.rs (target/debug/deps/durable_asset_search_projection_recovery_repository_tests-c43b82fa7b5e4fab)
+     Running tests/durable_asset_search_projection_work_repository_tests.rs (target/debug/deps/durable_asset_search_projection_work_repository_tests-25322fcb30393768)
+     Running tests/durable_backup_package_store_tests.rs (target/debug/deps/durable_backup_package_store_tests-3e2888be9e3c1bfa)
+     Running tests/durable_canvas_graph_projection_tests.rs (target/debug/deps/durable_canvas_graph_projection_tests-46137c68fad063a9)
+     Running tests/durable_canvas_repository_tests.rs (target/debug/deps/durable_canvas_repository_tests-85f207cbbbbd74f9)
+     Running tests/durable_document_link_catalog_tests.rs (target/debug/deps/durable_document_link_catalog_tests-dcadea4ac6bebe44)
+     Running tests/durable_global_graph_listing_tests.rs (target/debug/deps/durable_global_graph_listing_tests-c1b30c371931bf14)
+     Running tests/durable_knowledge_access_audit_tests.rs (target/debug/deps/durable_knowledge_access_audit_tests-e22a1136f1366153)
+     Running tests/durable_knowledge_reference_catalog_tests.rs (target/debug/deps/durable_knowledge_reference_catalog_tests-5d70341801ed4267)
+     Running tests/durable_local_graph_projection_tests.rs (target/debug/deps/durable_local_graph_projection_tests-c456c64b3f4be59d)
+     Running tests/durable_local_knowledge_search_tests.rs (target/debug/deps/durable_local_knowledge_search_tests-ac08559b7b067eb7)
+     Running tests/durable_local_link_index_tests.rs (target/debug/deps/durable_local_link_index_tests-e8d5eb7fb48a0fac)
+     Running tests/durable_local_search_index_tests.rs (target/debug/deps/durable_local_search_index_tests-09b6bf6019a81269)
+     Running tests/durable_projection_repair_repository_tests.rs (target/debug/deps/durable_projection_repair_repository_tests-6e3d5a33dcccaeef)
+     Running tests/durable_projection_work_repository_tests.rs (target/debug/deps/durable_projection_work_repository_tests-0c56934d489e7a88)
+     Running tests/durable_recent_changes_projection_tests.rs (target/debug/deps/durable_recent_changes_projection_tests-45017737a314b9f2)
+     Running tests/durable_search_projection_generation_repository_tests.rs (target/debug/deps/durable_search_projection_generation_repository_tests-ea68cb9de364c57b)
+     Running tests/fake_ai_provider_tests.rs (target/debug/deps/fake_ai_provider_tests-ca87a2738a0574a9)
+     Running tests/fake_connector_gateway_tests.rs (target/debug/deps/fake_connector_gateway_tests-a7d1be9f9e1b413a)
+     Running tests/fake_webhook_transport_tests.rs (target/debug/deps/fake_webhook_transport_tests-52aec1962199e611)
+     Running tests/global_graph_continuation_token_tests.rs (target/debug/deps/global_graph_continuation_token_tests-59ede9b82c1adbf9)
+     Running tests/guarded_document_revision_commit_tests.rs (target/debug/deps/guarded_document_revision_commit_tests-c26a0149145b9ded)
+     Running tests/in_memory_knowledge_access_rate_limit_tests.rs (target/debug/deps/in_memory_knowledge_access_rate_limit_tests-b50da12b33715f90)
+     Running tests/inbox_index_contract_tests.rs (target/debug/deps/inbox_index_contract_tests-edd7371ce540d2b4)
+     Running tests/knowledge_retrieval_mapper_tests.rs (target/debug/deps/knowledge_retrieval_mapper_tests-946c3319e026c617)
+     Running tests/local_asset_availability_resolver_tests.rs (target/debug/deps/local_asset_availability_resolver_tests-4d6f688ea13522e0)
+     Running tests/local_asset_external_opener_tests.rs (target/debug/deps/local_asset_external_opener_tests-a0135a79a871a86a)
+     Running tests/local_asset_import_source_tests.rs (target/debug/deps/local_asset_import_source_tests-6af02f58f2bfeff9)
+     Running tests/local_asset_preview_reader_tests.rs (target/debug/deps/local_asset_preview_reader_tests-2bf0efdf7b993f31)
+     Running tests/local_asset_search_index_tests.rs (target/debug/deps/local_asset_search_index_tests-aaff19110948af49)
+     Running tests/local_asset_staging_writer_tests.rs (target/debug/deps/local_asset_staging_writer_tests-9a44434814912f8f)
+     Running tests/local_asset_store_tests.rs (target/debug/deps/local_asset_store_tests-2c353362ad2f1e2d)
+     Running tests/local_atomic_file_tests.rs (target/debug/deps/local_atomic_file_tests-9d3f2705f94589a1)
+     Running tests/local_audit_log_store_tests.rs (target/debug/deps/local_audit_log_store_tests-0e6e8af6b5515b54)
+     Running tests/local_auth_adapter_tests.rs (target/debug/deps/local_auth_adapter_tests-1f90007d56c96b4d)
+     Running tests/local_backup_restore_store_tests.rs (target/debug/deps/local_backup_restore_store_tests-483fbe7e07b6a4ac)
+     Running tests/local_backup_store_tests.rs (target/debug/deps/local_backup_store_tests-0af05e18e778e73e)
+     Running tests/local_canvas_repository_tests.rs (target/debug/deps/local_canvas_repository_tests-80181aab62830c07)
+     Running tests/local_capture_note_store_tests.rs (target/debug/deps/local_capture_note_store_tests-b2127e32f47219a2)
+     Running tests/local_comment_repository_tests.rs (target/debug/deps/local_comment_repository_tests-51b9ec60f46f4e9d)
+     Running tests/local_committed_version_record_reader_tests.rs (target/debug/deps/local_committed_version_record_reader_tests-a219b97cff87f607)
+     Running tests/local_content_addressed_asset_publisher_tests.rs (target/debug/deps/local_content_addressed_asset_publisher_tests-2824808640f4773c)
+     Running tests/local_create_document_revision_runtime_tests.rs (target/debug/deps/local_create_document_revision_runtime_tests-1ec9f3d409985cdf)
+     Running tests/local_current_asset_reference_reader_tests.rs (target/debug/deps/local_current_asset_reference_reader_tests-1bf8f235f316fe57)
+     Running tests/local_current_document_attachment_projection_tests.rs (target/debug/deps/local_current_document_attachment_projection_tests-1c16bdfb3844973b)
+     Running tests/local_current_document_projection_catalog_tests.rs (target/debug/deps/local_current_document_projection_catalog_tests-eef82dcfe758af4f)
+     Running tests/local_current_document_revision_projection_tests.rs (target/debug/deps/local_current_document_revision_projection_tests-754050d0c676d54c)
+     Running tests/local_current_document_version_pointer_tests.rs (target/debug/deps/local_current_document_version_pointer_tests-38ee333364d3fa11)
+     Running tests/local_current_title_navigator_projection_tests.rs (target/debug/deps/local_current_title_navigator_projection_tests-03c5787d8970fdbb)
+     Running tests/local_current_workspace_catalog_tests.rs (target/debug/deps/local_current_workspace_catalog_tests-058a2fcd1c958a1f)
+     Running tests/local_document_asset_repository_tests.rs (target/debug/deps/local_document_asset_repository_tests-52ed3836eb6ecd07)
+     Running tests/local_document_lock_repository_tests.rs (target/debug/deps/local_document_lock_repository_tests-73304b3e79fb6851)
+     Running tests/local_document_navigator_projection_tests.rs (target/debug/deps/local_document_navigator_projection_tests-d22016ebafbc95ab)
+     Running tests/local_document_operation_journal_tests.rs (target/debug/deps/local_document_operation_journal_tests-5a88fea6341a0f94)
+     Running tests/local_document_repository_tests.rs (target/debug/deps/local_document_repository_tests-9cf54e975df71ac2)
+     Running tests/local_document_revision_commit_flow_tests.rs (target/debug/deps/local_document_revision_commit_flow_tests-067ad585c80cc803)
+     Running tests/local_document_revision_metadata_tests.rs (target/debug/deps/local_document_revision_metadata_tests-62b2e04d6f326b60)
+     Running tests/local_document_revision_recovery_tests.rs (target/debug/deps/local_document_revision_recovery_tests-28f6887626e6ad26)
+     Running tests/local_document_store_migration_tests.rs (target/debug/deps/local_document_store_migration_tests-1a28cc1fd5849e8e)
+     Running tests/local_event_subscription_repository_tests.rs (target/debug/deps/local_event_subscription_repository_tests-5f4b328328968a91)
+     Running tests/local_first_run_store_tests.rs (target/debug/deps/local_first_run_store_tests-0ea95785b0ffa3d3)
+     Running tests/local_graph_projection_store_tests.rs (target/debug/deps/local_graph_projection_store_tests-71836a2eedccc6e3)
+     Running tests/local_group_repository_tests.rs (target/debug/deps/local_group_repository_tests-eef9a50918603ee1)
+     Running tests/local_guarded_canvas_repository_tests.rs (target/debug/deps/local_guarded_canvas_repository_tests-07f87ca38a0c5d10)
+     Running tests/local_html_renderer_tests.rs (target/debug/deps/local_html_renderer_tests-4de62628e5e1c91c)
+     Running tests/local_knowledge_read_adapter_tests.rs (target/debug/deps/local_knowledge_read_adapter_tests-664cef7325283425)
+     Running tests/local_knowledge_related_adapter_tests.rs (target/debug/deps/local_knowledge_related_adapter_tests-4f13bd25c65ccd63)
+     Running tests/local_legacy_document_mutation_authority_tests.rs (target/debug/deps/local_legacy_document_mutation_authority_tests-ecac97e6afa56569)
+     Running tests/local_link_index_tests.rs (target/debug/deps/local_link_index_tests-cb8bb52027b8286b)
+     Running tests/local_markdown_parser_tests.rs (target/debug/deps/local_markdown_parser_tests-3be4e93ebf3a6a7c)
+     Running tests/local_migration_store_tests.rs (target/debug/deps/local_migration_store_tests-ebb01f5cccca5e02)
+     Running tests/local_mutate_document_attachments_runtime_tests.rs (target/debug/deps/local_mutate_document_attachments_runtime_tests-1f64398e05679386)
+     Running tests/local_notification_stub_tests.rs (target/debug/deps/local_notification_stub_tests-94f44e85c53180ba)
+     Running tests/local_permission_policy_repository_tests.rs (target/debug/deps/local_permission_policy_repository_tests-44fa98ff5c11e468)
+     Running tests/local_phase002_migration_fixture_tests.rs (target/debug/deps/local_phase002_migration_fixture_tests-70e6eb0e387ce1e0)
+     Running tests/local_realtime_adapter_tests.rs (target/debug/deps/local_realtime_adapter_tests-4ff32ca8b47dfe92)
+     Running tests/local_restore_document_revision_runtime_tests.rs (target/debug/deps/local_restore_document_revision_runtime_tests-fdc582c2d57d0d4a)
+     Running tests/local_restore_projection_recovery_runtime_tests.rs (target/debug/deps/local_restore_projection_recovery_runtime_tests-2926d6946045ab03)
+     Running tests/local_retrieval_source_tests.rs (target/debug/deps/local_retrieval_source_tests-11137cc43a1fb59d)
+     Running tests/local_review_workflow_repository_tests.rs (target/debug/deps/local_review_workflow_repository_tests-ebdfd08c4269603a)
+     Running tests/local_search_index_tests.rs (target/debug/deps/local_search_index_tests-1774770efb7467fc)
+     Running tests/local_setup_health_checker_tests.rs (target/debug/deps/local_setup_health_checker_tests-4d49c0fccaeb238d)
+     Running tests/local_update_document_revision_runtime_tests.rs (target/debug/deps/local_update_document_revision_runtime_tests-ff2abd73c1f81b3e)
+     Running tests/local_user_repository_tests.rs (target/debug/deps/local_user_repository_tests-b12212a52a34f5b8)
+     Running tests/local_vector_index_tests.rs (target/debug/deps/local_vector_index_tests-510b6d4b7ec69792)
+     Running tests/local_version_preparation_tests.rs (target/debug/deps/local_version_preparation_tests-3f6547c63d1a521d)
+     Running tests/local_version_publication_tests.rs (target/debug/deps/local_version_publication_tests-db01df0ddcd3b38b)
+     Running tests/local_version_store_tests.rs (target/debug/deps/local_version_store_tests-c1d2c6a3ce9476ae)
+     Running tests/local_webhook_event_log_store_tests.rs (target/debug/deps/local_webhook_event_log_store_tests-a850d644f6deec3e)
+     Running tests/local_workspace_graph_snapshot_tests.rs (target/debug/deps/local_workspace_graph_snapshot_tests-7c25cc6d71d30b38)
+     Running tests/local_workspace_home_mutation_tests.rs (target/debug/deps/local_workspace_home_mutation_tests-0af0a00bb0080e7e)
+     Running tests/local_workspace_home_projection_tests.rs (target/debug/deps/local_workspace_home_projection_tests-807fb4355d343a22)
+     Running tests/local_workspace_mutation_claim_tests.rs (target/debug/deps/local_workspace_mutation_claim_tests-0432eb5888d0b273)
+     Running tests/mcp_knowledge_mapper_tests.rs (target/debug/deps/mcp_knowledge_mapper_tests-7309d0246102312c)
+     Running tests/mcp_knowledge_output_mapper_tests.rs (target/debug/deps/mcp_knowledge_output_mapper_tests-ceac87b540db066f)
+     Running tests/object_storage_adapter_contract_tests.rs (target/debug/deps/object_storage_adapter_contract_tests-03d08d5c430d0787)
+     Running tests/os_local_bearer_generator_tests.rs (target/debug/deps/os_local_bearer_generator_tests-42267a21853e69f3)
+     Running tests/phase011_upgrade_migrator_tests.rs (target/debug/deps/phase011_upgrade_migrator_tests-d7d6708cec080648)
+     Running tests/process_local_document_diff_operation_registry_tests.rs (target/debug/deps/process_local_document_diff_operation_registry_tests-99af71cdc5badc9d)
+     Running tests/static_connector_definition_registry_tests.rs (target/debug/deps/static_connector_definition_registry_tests-dadafa9c8ad0e7a2)
+     Running tests/tool_mapper_tests.rs (target/debug/deps/tool_mapper_tests-d3f1b125cf1b2a8b)
+     Running tests/v2_public_resource_uri_tests.rs (target/debug/deps/v2_public_resource_uri_tests-3177f6c5678a1105)
+     Running tests/workspace_asset_mutation_guard_integration_tests.rs (target/debug/deps/workspace_asset_mutation_guard_integration_tests-13a99c696e54130a)
+     Running unittests src/lib.rs (target/debug/deps/cabinet_core-f38e018fa311b176)
+     Running tests/config_tests.rs (target/debug/deps/config_tests-3e37416741c040d3)
+     Running tests/first_run_initializer_tests.rs (target/debug/deps/first_run_initializer_tests-8c5868ff9ba21da5)
+     Running tests/first_run_tests.rs (target/debug/deps/first_run_tests-cdb2f51fb9444b6a)
+     Running tests/local_desktop_config_tests.rs (target/debug/deps/local_desktop_config_tests-f931be9a97d3aed5)
+     Running tests/logging_tests.rs (target/debug/deps/logging_tests-a7724aecb91fbbf3)
+     Running tests/migration_tests.rs (target/debug/deps/migration_tests-6879935613465429)
+     Running tests/performance_tests.rs (target/debug/deps/performance_tests-1a1d755e740402c3)
+     Running tests/public_knowledge_openapi_tests.rs (target/debug/deps/public_knowledge_openapi_tests-11a0f9eb8a3262ac)
+     Running tests/public_knowledge_schema_tests.rs (target/debug/deps/public_knowledge_schema_tests-9d7566128d812ad9)
+     Running tests/public_knowledge_v2_openapi_tests.rs (target/debug/deps/public_knowledge_v2_openapi_tests-92ff687a45b4f52e)
+     Running tests/server_config_tests.rs (target/debug/deps/server_config_tests-58b250bde8b7f25c)
+     Running tests/v2_public_resource_uri_tests.rs (target/debug/deps/v2_public_resource_uri_tests-783713639d9f3c7f)
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)
+     Running unittests src/main.rs (target/debug/deps/cabinet_desktop_shell-52f33c8c990fd0b2)
+     Running tests/asset_drop_transport_contract_tests.rs (target/debug/deps/asset_drop_transport_contract_tests-44b74a0b6a19cf9f)
+     Running tests/asset_import_existing_smoke_diagnostic_tests.rs (target/debug/deps/asset_import_existing_smoke_diagnostic_tests-312bb5c1782a8bee)
+     Running tests/asset_import_operation_runtime_tests.rs (target/debug/deps/asset_import_operation_runtime_tests-a467d322be43d1e8)
+     Running tests/asset_import_selection_runtime_tests.rs (target/debug/deps/asset_import_selection_runtime_tests-621c5816d5ff07c8)
+     Running tests/asset_original_deletion_runtime_tests.rs (target/debug/deps/asset_original_deletion_runtime_tests-4cc8cc77cbd43efa)
+     Running tests/asset_phase012_gate_tests.rs (target/debug/deps/asset_phase012_gate_tests-7a839d1857e88526)
+     Running tests/backup_operation_runtime_tests.rs (target/debug/deps/backup_operation_runtime_tests-e921ac3861a73812)
+     Running tests/backup_package_operation_restart_tests.rs (target/debug/deps/backup_package_operation_restart_tests-1530452eae4fb404)
+     Running tests/backup_recovery_runtime_tests.rs (target/debug/deps/backup_recovery_runtime_tests-8ad7847ac41f4925)
+     Running tests/backup_recovery_transport_contract_tests.rs (target/debug/deps/backup_recovery_transport_contract_tests-29edbf2f6a6920ce)
+     Running tests/canvas_catalog_runtime_tests.rs (target/debug/deps/canvas_catalog_runtime_tests-4adc529391b58955)
+     Running tests/canvas_catalog_transport_contract_tests.rs (target/debug/deps/canvas_catalog_transport_contract_tests-30f6105c919497d3)
+     Running tests/canvas_performance_tests.rs (target/debug/deps/canvas_performance_tests-7ba163126f3f4ca2)
+     Running tests/canvas_runtime_tests.rs (target/debug/deps/canvas_runtime_tests-0c867633629ab23d)
+     Running tests/desktop_graph_preference_runtime_tests.rs (target/debug/deps/desktop_graph_preference_runtime_tests-62482431b6e119d0)
+     Running tests/document_asset_metadata_performance_tests.rs (target/debug/deps/document_asset_metadata_performance_tests-51c19fb3eb3651d9)
+     Running tests/document_assets_runtime_tests.rs (target/debug/deps/document_assets_runtime_tests-f6c292bc5ec1f61b)
+     Running tests/document_attachment_mutation_runtime_tests.rs (target/debug/deps/document_attachment_mutation_runtime_tests-d6ec6c371380ff70)
+     Running tests/document_authoring_runtime_tests.rs (target/debug/deps/document_authoring_runtime_tests-6fdfc3c601ce40a5)
+     Running tests/document_backlinks_runtime_tests.rs (target/debug/deps/document_backlinks_runtime_tests-a05d4106fdaca1fc)
+     Running tests/document_diff_performance_tests.rs (target/debug/deps/document_diff_performance_tests-7ecfac7c29cd89ab)
+     Running tests/document_diff_runtime_tests.rs (target/debug/deps/document_diff_runtime_tests-e5bf3739a51dbd02)
+     Running tests/document_link_performance_tests.rs (target/debug/deps/document_link_performance_tests-241283649597905b)
+     Running tests/document_mutation_runtime_tests.rs (target/debug/deps/document_mutation_runtime_tests-3eb4fd57fcca0c16)
+     Running tests/document_navigator_runtime_tests.rs (target/debug/deps/document_navigator_runtime_tests-4caa8c4887e04040)
+     Running tests/document_query_performance_tests.rs (target/debug/deps/document_query_performance_tests-0df1c2a881878c59)
+     Running tests/document_query_runtime_tests.rs (target/debug/deps/document_query_runtime_tests-ca01a6f2b280e274)
+     Running tests/document_search_runtime_tests.rs (target/debug/deps/document_search_runtime_tests-48118423aa42cdf8)
+     Running tests/document_store_migration_tests.rs (target/debug/deps/document_store_migration_tests-9c55d856286337d9)
+     Running tests/global_graph_runtime_tests.rs (target/debug/deps/global_graph_runtime_tests-de44432a88244b66)
+     Running tests/graph_query_performance_tests.rs (target/debug/deps/graph_query_performance_tests-d4326d67b7757a86)
+     Running tests/inbox_open_runtime_tests.rs (target/debug/deps/inbox_open_runtime_tests-1953d65891585dd9)
+     Running tests/inbox_runtime_tests.rs (target/debug/deps/inbox_runtime_tests-2d53465516cf8104)
+     Running tests/knowledge_graph_runtime_tests.rs (target/debug/deps/knowledge_graph_runtime_tests-722382f82f1e75a6)
+     Running tests/local_graph_incoming_runtime_tests.rs (target/debug/deps/local_graph_incoming_runtime_tests-a6986529609b6780)
+     Running tests/local_rest_lifecycle_runtime_tests.rs (target/debug/deps/local_rest_lifecycle_runtime_tests-e8c83f7f869ceb68)
+     Running tests/local_rest_request_worker_tests.rs (target/debug/deps/local_rest_request_worker_tests-d2ff936fcb47d488)
+     Running tests/packaged_asset_deletion_fault_tests.rs (target/debug/deps/packaged_asset_deletion_fault_tests-c2cb1eaa57c7533b)
+     Running tests/packaged_data_preservation_smoke_tests.rs (target/debug/deps/packaged_data_preservation_smoke_tests-bde6baac591aaa78)
+     Running tests/packaged_ui_smoke_contract.rs (target/debug/deps/packaged_ui_smoke_contract-38e6672eb7a34013)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --test packaged_ui_smoke_contract`

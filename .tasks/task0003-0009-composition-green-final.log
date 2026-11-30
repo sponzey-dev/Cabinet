@@ -1,0 +1,24 @@
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✔ Crepe selection maps an unfinished wikilink to an absolute editor range (1.168041ms)
+✔ Crepe selection rejects code non-caret read-only completed asset and escaped contexts (0.137625ms)
+✔ commit is produced only for the current ready selectable range (0.118458ms)
+✔ popup renders accessible safe candidates and pointer commit without moving editor focus (9.511083ms)
+✔ bounded recommendation windows explain that the title must be narrowed (1.44725ms)
+✔ Crepe runtime commits one keyboard-selected candidate as canonical wikilink Markdown (517.19525ms)
+✔ Crepe runtime keeps Korean composition suggestions visible but prevents premature commit (223.407208ms)
+✔ Milkdown adapter exposes Cabinet syntax presentation from explicit dependencies (2.227375ms)
+✔ Milkdown adapter delegates Cabinet syntax actions to the bridge callbacks (1.273875ms)
+✔ Milkdown adapter rejects Cabinet syntax actions when dependencies are not configured (0.285917ms)
+✔ Milkdown adapter Cabinet syntax composition has no hidden provider configuration logging or I/O (4.894542ms)
+✔ controller waits for composition end and close invalidates an outstanding request (1.042792ms)
+✔ composition prefix queries remain non-committable and ignore stale responses (0.259292ms)
+✔ removing an active prefix during composition clears stale candidates without ending composition (0.095083ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4190.660542

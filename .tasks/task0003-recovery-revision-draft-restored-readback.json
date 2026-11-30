@@ -1,0 +1,59 @@
+{
+  "phase": "revision-draft-restored",
+  "profileGeneration": "new-owned-fixture-after-missing-old-root",
+  "appDigest": "2ed4b727de9b20fbcac01480856c3bd9c44a774e336054777305819427e59739",
+  "sourceFingerprint": "8827a47f2cec6cca8701f134bc553ca6cb08a622dba0ce9882896637cd7e2b80",
+  "currentDocuments": 3,
+  "currentCommittedHistorySearchGraphExact": true,
+  "documents": [
+    {
+      "alias": "source",
+      "bytes": 277,
+      "sha256": "852f3ca834a435eee00ca433b5a220f898104a2337a1083bbd3bc991ffe94c0a",
+      "historyCount": 4,
+      "historyBodySha256": [
+        "479b076cd3a8bd35ea44eae727a30a48f00c85532e73e6a44f9a39409873b9d4",
+        "098d2af57db498e3a9c817b40e9b70069b428fb1e95773b91382749e33f6137a",
+        "098d2af57db498e3a9c817b40e9b70069b428fb1e95773b91382749e33f6137a",
+        "852f3ca834a435eee00ca433b5a220f898104a2337a1083bbd3bc991ffe94c0a"
+      ],
+      "exactSource": true,
+      "exactSourceIgnoringTerminalWhitespace": true,
+      "fullFragmentPreserved": true
+    },
+    {
+      "alias": "target",
+      "bytes": 72,
+      "sha256": "530d0dbcf58ba6d1b7b3a1f26e12c58ea45977d547c479eb49f1763131bcb3df",
+      "historyCount": 2,
+      "historyBodySha256": [
+        "479b076cd3a8bd35ea44eae727a30a48f00c85532e73e6a44f9a39409873b9d4",
+        "530d0dbcf58ba6d1b7b3a1f26e12c58ea45977d547c479eb49f1763131bcb3df"
+      ],
+      "exactTarget": true
+    },
+    {
+      "alias": "chain",
+      "bytes": 66,
+      "sha256": "3971a53d95bd5510c53fb115dd4e113e570d3ad690c49194053dfdf948c68913",
+      "historyCount": 4,
+      "historyBodySha256": [
+        "479b076cd3a8bd35ea44eae727a30a48f00c85532e73e6a44f9a39409873b9d4",
+        "7cf672afb9ed0f499bc576060a22975570c1d28da2901ae1d567bb9079e34d7d",
+        "1bdc413a1745774b42a55179ab05efb653bef868e22cb70773184845868ccb78",
+        "3971a53d95bd5510c53fb115dd4e113e570d3ad690c49194053dfdf948c68913"
+      ],
+      "exactChain": true
+    }
+  ],
+  "sourceBlockAccepted": true,
+  "oldProfileContinuity": "NOT_CLAIMED",
+  "actualHumanIme": "PRIOR_OTHER_ARTIFACT_NOT_RETESTED",
+  "readOnlyObserver": true,
+  "rawContentOrIdentitiesLogged": false,
+  "priorSnapshotsPreserved": true,
+  "originalObjectPreserved": true,
+  "assetMetadataCount": 1,
+  "assetAssociationCount": 1,
+  "revisionStageAccepted": true
+}

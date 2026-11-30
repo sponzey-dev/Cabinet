@@ -1,0 +1,9 @@
+
+running 1 test
+test shared_asset_unlink_preserves_other_document_object_and_canvas_across_restart ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.72s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.33s
+     Running tests/document_attachment_mutation_runtime_tests.rs (target/debug/deps/document_attachment_mutation_runtime_tests-d6ec6c371380ff70)

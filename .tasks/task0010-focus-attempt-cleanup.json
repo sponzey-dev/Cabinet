@@ -1,0 +1,12 @@
+[
+  {
+    "run": "task0010-focused",
+    "terminalStage": "DocumentCreateFocus",
+    "progress": null
+  },
+  {
+    "run": "task0010-launch",
+    "terminalStage": "DocumentAttachmentOpen",
+    "progress": "document-attachment-ready-action-enabled-marker-timeout"
+  }
+]

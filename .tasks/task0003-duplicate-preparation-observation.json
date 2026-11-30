@@ -1,0 +1,12 @@
+{
+  "scope": "owned-chain-duplicate-preparation-observation",
+  "titleStillOriginal": true,
+  "firstLineStillOriginal": true,
+  "knownDuplicateTitleOccurrences": 0,
+  "normalizedDuplicateTitleOccurrences": 0,
+  "exactPreviousBody": false,
+  "onlyTerminalWhitespaceDiffers": true,
+  "bodyLineCount": 6,
+  "duplicateTitleIsSecondLine": false,
+  "rawContentOrIdentityLogged": false
+}

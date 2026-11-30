@@ -1,0 +1,61 @@
+
+running 8 tests
+test dispatches_each_remaining_read_query_route_to_its_own_common_port ... ok
+test dispatches_one_validated_allowlisted_search_through_the_injected_common_port ... ok
+test keeps_common_execution_categories_as_safe_handler_statuses ... ok
+test passes_only_validated_loopback_request_to_the_next_handler_step ... ok
+test rejects_unknown_route_before_any_rest_execution_dependency_is_required ... ok
+test resolves_only_the_closed_personal_local_allowlist ... ok
+test stops_host_argument_and_credential_failures_before_the_common_search_port ... ok
+test turns_request_gate_rejection_into_response_before_dispatch ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test actual_loopback_http_client_gets_closed_route_response_from_the_personal_local_boundary ... ok
+test actual_loopback_http_client_gets_request_gate_rejection_before_common_port_execution ... ok
+test actual_loopback_http_client_reads_all_five_current_knowledge_operations ... ok
+test nonblocking_rest_step_returns_without_waiting_when_no_client_is_connected ... ok
+test nonblocking_rest_step_uses_the_same_safe_handler_when_a_client_is_pending ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+
+running 1 test
+test local_10k_current_rest_read_search_paths_meet_the_300ms_p95_goal ... personal_local_rest_local_10k_p95_ms fixture_fingerprint=personal-local-rest-current-10k-v1 fixture_documents=10000 warm_up=20 samples=200 operation=search p95_ms=13.970 resolution=nanosecond
+personal_local_rest_local_10k_p95_ms fixture_fingerprint=personal-local-rest-current-10k-v1 fixture_documents=10000 warm_up=20 samples=200 operation=read p95_ms=9.731 resolution=nanosecond
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 192.26s
+
+
+running 6 tests
+test maps_all_rest_failure_families_to_content_free_status_and_code ... ok
+test renders_asset_metadata_with_asset_v2_uri_without_binary_or_locator_fields ... ok
+test renders_document_with_v2_uri_without_opaque_handle_or_storage_fields ... ok
+test renders_recent_asset_change_with_asset_uri_and_change_kind ... ok
+test renders_related_items_with_document_uri_and_relation_kind ... ok
+test renders_search_result_with_v2_uri_and_safe_search_fields ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling serde_core v1.0.228
+   Compiling bitflags v2.13.0
+   Compiling serde v1.0.228
+   Compiling serde_json v1.0.150
+   Compiling pulldown-cmark v0.13.4
+   Compiling tokio v1.52.3
+   Compiling security-framework v3.7.0
+   Compiling uuid v1.23.3
+   Compiling hyper v1.10.1
+   Compiling rusqlite v0.40.2
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling hyper-util v0.1.20
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+    Finished `release` profile [optimized] target(s) in 1m 06s
+     Running tests/personal_local_rest_handler_tests.rs (target/release/deps/personal_local_rest_handler_tests-bb33db8c7a700dc2)
+     Running tests/personal_local_rest_http_runtime_tests.rs (target/release/deps/personal_local_rest_http_runtime_tests-113d9045e57e4918)
+     Running tests/personal_local_rest_local_10k_performance_tests.rs (target/release/deps/personal_local_rest_local_10k_performance_tests-c7d83892a28f8998)
+     Running tests/personal_local_rest_response_tests.rs (target/release/deps/personal_local_rest_response_tests-3f46096cb71d147d)

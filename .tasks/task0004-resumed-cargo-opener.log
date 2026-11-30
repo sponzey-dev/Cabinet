@@ -1,0 +1,22 @@
+
+running 3 tests
+test local_opener_materializes_a_read_only_named_copy_before_launch ... ok
+test local_opener_rejects_missing_and_non_file_objects_before_launch ... ok
+test macos_launcher_reports_open_process_failure ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.46
+   Compiling serde_core v1.0.228
+   Compiling syn v2.0.118
+   Compiling serde_json v1.0.150
+   Compiling bitflags v2.13.0
+   Compiling serde v1.0.228
+   Compiling serde_derive v1.0.228
+   Compiling pulldown-cmark v0.13.4
+   Compiling security-framework v3.7.0
+   Compiling uuid v1.23.3
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `release` profile [optimized] target(s) in 54.00s
+     Running tests/local_asset_external_opener_tests.rs (target/aarch64-apple-darwin/release/deps/local_asset_external_opener_tests-269c175a752edacb)

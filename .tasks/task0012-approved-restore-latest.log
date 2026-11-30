@@ -1,0 +1,22 @@
+
+running 14 tests
+test tests::backup_restore_handoff_failure_persists_recovery_required ... ok
+test tests::backup_restore_handoff_refuses_foreign_identity_before_callback ... ok
+test tests::backup_restore_handoff_retains_workspace_and_whole_store_exclusion ... ok
+test tests::backup_restore_handoff_status_publication_failure_requires_recovery ... ok
+test tests::backup_restore_status_waits_for_enqueued_projections ... ok
+test tests::completed_backup_restore_status_survives_later_document_creation ... ok
+test tests::desktop_restore_handoff_crash_recovers_previous_and_reuses_same_version ... ok
+test tests::desktop_restore_terminal_crash_keeps_committed_version_after_restart ... ok
+test tests::interrupted_projection_rebuild_resumes_same_restore_on_recovery ... ok
+test tests::local_desktop_command_request_dto_covers_discovery_asset_backup_and_restore_commands ... ok
+test tests::restore_rebuild_runs_workers_without_publishing_completion ... ok
+test tests::restore_rebuilds_missing_graph_before_completion ... ok
+test tests::restore_rebuilds_missing_search_before_completion ... ok
+test tests::unfinished_backup_restore_does_not_report_completed_after_runtime_restart ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 29 filtered out; finished in 13.37s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.93s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)

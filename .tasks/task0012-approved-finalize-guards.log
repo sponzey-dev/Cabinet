@@ -1,0 +1,10 @@
+
+running 2 tests
+test rebuild_finalization_rejects_changed_authoritative_slots_after_verification ... ok
+test rebuild_finalization_requires_successful_verification_under_exclusive_store ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 41 filtered out; finished in 1.29s
+
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.81s
+     Running tests/local_backup_restore_store_tests.rs (target/debug/deps/local_backup_restore_store_tests-9ab2aad972a6d1e8)

@@ -1,0 +1,22 @@
+
+running 1 test
+test tests::restore_finishes_with_pre_restore_pending_document_work ... FAILED
+
+failures:
+
+---- tests::restore_finishes_with_pre_restore_pending_document_work stdout ----
+
+thread 'tests::restore_finishes_with_pre_restore_pending_document_work' (33142530) panicked at apps/desktop/src-tauri/src/lib.rs:14491:9:
+restore error: Some("RESTORE_PROJECTION_PROCESSING_FAILED")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::restore_finishes_with_pre_restore_pending_document_work
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 1.23s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.74s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --lib`

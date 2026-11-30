@@ -1,0 +1,15 @@
+✔ document creation focus diagnostic distinguishes inactive window and target without content (7.029042ms)
+✔ attachment open failure uses the existing opt-in progress and capture boundaries (3.767083ms)
+✔ document attachment opening reports bounded panel and action states without document data (1.899ms)
+✔ attachment failure reason is bounded and does not print an arbitrary exception (0.98925ms)
+✔ attachment timeout distinguishes a background document from a focused inspector (0.924ms)
+✔ Canvas note revision failure diagnoses bounded surface and action states (0.96975ms)
+✔ graph attachment opening diagnoses only bounded graph and renderer states (0.943584ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 567.474042

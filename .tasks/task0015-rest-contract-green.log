@@ -1,0 +1,46 @@
+
+running 38 tests
+test asset_fixture_is_available_only_when_explicitly_enabled ... ok
+test asset_workflow_failures_have_stable_non_sensitive_action_codes ... ok
+test attachment_evidence_cannot_be_replaced_by_aggregate_readback_counts ... ok
+test backup_restore_failures_have_stable_non_sensitive_action_codes ... ok
+test canvas_corruption_fixture_is_fail_closed_and_changes_only_the_discovered_current_pointer ... ok
+test canvas_lifecycle_failures_have_stable_non_sensitive_action_codes ... ok
+test canvas_note_failure_substages_have_stable_non_sensitive_codes ... ok
+test canvas_recovery_failure_has_stable_non_sensitive_action_code ... ok
+test canvas_workflow_failures_have_stable_non_sensitive_action_codes ... ok
+test disabled_mode_is_the_default_and_does_not_expose_a_profile_path ... ok
+test document_attachment_failures_have_stable_non_sensitive_codes ... ok
+test document_workflow_failures_have_stable_non_sensitive_substage_codes ... ok
+test enabled_smoke_mode_exposes_only_the_immutable_process_stage ... ok
+test every_structured_attachment_evidence_stage_has_a_stable_error ... ok
+test every_structured_topology_evidence_stage_has_a_stable_error ... ok
+test graph_attachment_failures_have_stable_non_sensitive_action_codes ... ok
+test graph_workflow_failures_have_stable_non_sensitive_action_codes ... ok
+test initial_report_requires_current_evidence_but_defers_restart_evidence ... ok
+test invalid_report_returns_stable_non_sensitive_error_codes ... ok
+test packaged_local_rest_smoke_requires_fixture_content_readback ... ok
+test packaged_local_rest_smoke_uses_an_in_memory_credential_store_only ... ok
+test packaged_rest_enable_failure_reports_only_allowlisted_lifecycle_codes ... ok
+test packaged_scale_completion_rejects_stale_incomplete_or_failed_reports ... ok
+test packaged_scale_completion_requires_the_current_scale_stage_and_identity ... ok
+test packaged_scale_identity_is_disabled_by_default_and_rejects_non_sha256_input ... ok
+test packaged_scale_memory_requires_scale_stage_and_a_positive_native_measurement ... ok
+test packaged_visual_capture_prepares_the_fixture_window_before_snapshot ... ok
+test packaged_visual_capture_reads_only_its_own_webview ... ok
+test packaged_visual_viewport_removes_native_chrome_only_in_fixture_mode ... ok
+test quick_capture_inbox_failures_have_stable_non_sensitive_substage_codes ... ok
+test quick_capture_smoke_can_only_open_in_initial_or_upgrade_verification_modes ... ok
+test report_rejects_route_only_coverage_without_mutation_readbacks ... ok
+test report_requires_document_attachment_workflow_evidence ... ok
+test report_requires_document_version_workflow_evidence ... ok
+test report_requires_keyboard_document_workflow_evidence ... ok
+test restart_failure_stages_have_stable_non_sensitive_codes ... ok
+test restart_report_requires_independent_readback_and_zero_errors ... ok
+test valid_report_requires_all_real_surfaces_and_the_full_sample_count ... ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.41s
+     Running tests/packaged_ui_smoke_contract.rs (target/debug/deps/packaged_ui_smoke_contract-38e6672eb7a34013)

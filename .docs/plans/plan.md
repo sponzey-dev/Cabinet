@@ -1,6 +1,6 @@
 # 프로젝트 계획 — 기존 macOS 앱의 실사용 준비
 
-작성일: 2026-11-02 / 실행 상태 연결: 2026-11-04. 상태: **READY-01 완료, READY-02 실행 중**. 목적: 승인된 우선순위를 단계·의존성·검증 가능한 종료 조건으로 소유한다. [DEC-PRIORITY-01/DOC-09](../decisions/product-direction.md), [기능 지도](../product/capabilities.md), [인수 상세](macos-personal-readiness.md)를 따른다.
+작성일: 2026-11-02 / 실행 상태 연결: 2026-11-30. 상태: **READY-01~05 완료**. 같은 Mac 실사용 준비의 검증 범위는 [최종 감사](../../.tasks/task0021-0001.md)에 기록한다. [DEC-PRIORITY-01/DOC-09](../decisions/product-direction.md), [기능 지도](../product/capabilities.md), [인수 상세](macos-personal-readiness.md)를 따른다.
 
 개발 실행 기준: [.tasks/plan.md](../../.tasks/plan.md) — 2026-11-03 작성. 실제 결과는 [검증 기록](../release/evidence.md)·[상세 태스크](../../.tasks/task-list.md)에 연결하며 READY-02 미완료 상태에서 READY-03~05를 시작하지 않는다.
 
@@ -20,7 +20,7 @@
 | READY-02 실제 기록·자료 정리 | READY-01 PASS·사람 입력 가능한 앱 session | CASE-MAC-002/003/004 실행. 입력/추천/focus/source modal·첨부/최근 문서·route 결함만 좁게 보완 | 한글 입력 원문·첫 줄 제목·첨부/공유참조·route 결과가 canonical readback과 일치. 실패 항목은 수정/재검증 전 미완료 |
 | READY-03 변경·삭제·복구 | READY-02 PASS, READY-01 격리 fixture·기존 fault harness | CASE-MAC-005/006/008. diff/restore/current delete/asset delete·오류·같은 요청 재시도. 데이터 정책 준수 | no-write conflict, D1 차단, immutable history, 참조 보존, restart exact 결과. 실패를 성공/새 operation으로 우회하지 않음 |
 | READY-04 종료·재시작·안내 | READY-03 PASS·복구된 정상 fixture | CASE-MAC-007/009와 CASE-MAC-010의 안내 검토. 창 숨김/명시 종료·shortcut lifecycle·backup/reopen·기존 REST 영향·안내 보완 | 동일 문서/참조/상태 재개, 중복 hook/process·허위 성공 없음. 알려진 제한과 사용자 행동이 실제 동작과 일치 |
-| READY-05 동일 기준 최종 인수 | CASE-MAC-001~009와 010 안내 부분 PASS, 수정 source 고정 | 변경별 단위/통합·필요한 전체 회귀, 영향 성능, 같은 artifact package/restart·사람 인수, CASE-MAC-010 최종 증거/자원 감사·기능 지도/안내 갱신 | source/app/DMG identity 체인, 명령 terminal·결과·readback·각 CASE 증거 확보. CASE-MAC-010을 포함한 필수 항목에 FAIL/NOT RUN이 없을 때만 “같은 Mac 실사용 준비 확인” |
+| READY-05 동일 기준 최종 인수 | CASE-MAC-001~009와 010의 READY-04 안내 부분 PASS, 수정 source 고정 | 변경별 단위/통합·필요한 전체 회귀, 영향 성능, 같은 artifact package/restart·사람 인수, CASE-MAC-010의 시작 복구 안내·최종 증거/자원 감사·기능 지도 갱신 | source/app/DMG identity 체인, 명령 terminal·결과·readback·각 CASE 증거 확보. CASE-MAC-010을 포함한 필수 항목에 FAIL/NOT RUN이 없을 때만 “같은 Mac 실사용 준비 확인” |
 
 검증은 단순히 단계 끝에서 한 번 실행하는 절차가 아니다. 결함을 고치면 먼저 재현 실패를 보존하고 TDD로 최소 수정한 뒤 해당 CASE와 영향 계약을 재확인한다. 정리가 필요하면 Tidy First로 동작 변경과 분리한다. 데이터/아키텍처를 바꿔야 할 만큼 범위가 커지면 현재 gate를 멈추고 새 결정을 먼저 정리한다.
 
@@ -38,6 +38,6 @@
 
 고정 납기·예산·관찰 기간은 정하지 않았다. 단계는 날짜가 아닌 의존 순서다. 현재 로컬 리소스 외 구매·서버/계정 설치를 선행 조건으로 만들지 않는다.
 
-다음 착수 범위는 **READY-01의 상세 실행 task화와 기준선/격리 준비**다. 실행 계획과 완료 기록 보관은 [개발 계획](../../.tasks/plan.md)에 반영했다. 실제 task·구현·검증은 이 계획의 Phase 1부터 시작하며 이번 작성에서 앱을 실행·재빌드하지 않았다.
+현재 착수 범위는 **READY-03의 버전 비교·복원·삭제와 중단 복구**다. 선행 인수와 실행 순서는 [상세 태스크](../../.tasks/task-list.md), 각 단계의 합격 기준은 [개발 계획](../../.tasks/plan.md)에 연결한다.
 
 계획의 작성 완료와 READY-01~05의 실행 완료, 그리고 공개 출시 승인은 각각 별개다.

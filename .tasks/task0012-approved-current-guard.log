@@ -1,0 +1,9 @@
+
+running 1 test
+test rebuilding_commit_refuses_changed_authoritative_data ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.64s
+
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.65s
+     Running tests/local_backup_restore_store_tests.rs (target/debug/deps/local_backup_restore_store_tests-9ab2aad972a6d1e8)

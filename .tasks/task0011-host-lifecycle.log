@@ -1,0 +1,14 @@
+
+running 6 tests
+test quick_capture_host::tests::collision_keeps_the_app_running_without_a_shortcut_registration ... ok
+test quick_capture_host::tests::dismissal_refuses_main_and_unknown_windows_without_hiding_them ... ok
+test quick_capture_host::tests::hide_error_or_failed_visibility_readback_never_reports_success ... ok
+test quick_capture_host::tests::main_window_close_keeps_running_shortcut_but_explicit_quit_unregisters_it ... ok
+test quick_capture_host::tests::repeated_shortcut_and_status_requests_focus_one_window ... ok
+test quick_capture_host::tests::successful_dismiss_hides_only_capture_and_next_open_reuses_it ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.78s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)

@@ -1,0 +1,9 @@
+{
+  "appDigest": "fb326c9d8bbb33826fd7fae71027622867051cc71e652442f73bf601c3c17f96",
+  "sourceFingerprint": "b052ba6a474f0feb7fb963c2682ae416722e001862ebc11e605e85a7a6960977",
+  "userAnswer": "첫 줄 변경 후 저장됨",
+  "requestedChange": "Change only the first line of the synthetic chain document to the existing target title, preserving the remaining body",
+  "duplicateGuard": "NOT_ASSESSED",
+  "fixtureRestoration": "REQUIRED_AFTER_CHECK",
+  "wholeCase004": "INCOMPLETE"
+}

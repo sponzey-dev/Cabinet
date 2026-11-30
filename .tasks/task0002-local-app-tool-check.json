@@ -1,0 +1,8 @@
+{
+  "liveProcessRejected": true,
+  "changedInodeRejected": true,
+  "markerSymlinkRejected": true,
+  "outsideCanaryPreserved": true,
+  "ownedCleanupVerified": true,
+  "actualAppLaunched": false
+}

@@ -1,0 +1,12 @@
+
+running 4 tests
+test invalid_capacity_and_corruption_fail_closed_without_overwrite ... ok
+test missing_upsert_creates_bounded_projection_and_restart_restores_it ... ok
+test remove_cleans_document_categories_preserves_tags_and_is_idempotent ... ok
+test upsert_deduplicates_moves_to_front_and_applies_independent_capacity ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.34s
+     Running tests/local_workspace_home_mutation_tests.rs (target/debug/deps/local_workspace_home_mutation_tests-8736da36e557764f)

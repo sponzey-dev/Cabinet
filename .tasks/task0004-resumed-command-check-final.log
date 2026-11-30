@@ -1,0 +1,37 @@
+error[E0277]: async commands that contain references as inputs must return a `Result`
+ --> /tmp/cabinet-open-command-check.f1l3Ex4W/bridge.rs:6:6
+  |
+6 | ) -> DesktopAssetExternalOpenResponse {
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `AsyncCommandMustReturnResult` is not implemented for `DesktopAssetExternalOpenResponse`
+  |
+help: the trait `AsyncCommandMustReturnResult` is implemented for `Result<A, B>`
+ --> /tmp/cabinet-open-command-check.f1l3Ex4W/bridge.rs:6:6
+  |
+6 | ) -> DesktopAssetExternalOpenResponse {
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for the cast from `&DesktopAssetExternalOpenResponse` to `&dyn AsyncCommandMustReturnResult`
+
+error[E0597]: `__tauri_message__` does not live long enough
+   --> /tmp/cabinet-open-command-check.f1l3Ex4W/bridge.rs:2:1
+    |
+  2 | #[tauri::command]
+    | ^^^^^^^^^^^^^^^^-
+    | |               |
+    | |               `__tauri_message__` dropped here while still borrowed
+    | borrowed value does not live long enough
+    | argument requires that `__tauri_message__` is borrowed for `'static`
+...
+ 18 | #[allow(dead_code)] fn handlers() { let _ = tauri::Builder::<tauri::Wry>::default().invoke_handler(tauri::generate_handler![open_desktop_asset_externally]); }
+    |                                                                                                    ------------------------------------------------------- in this macro invocation
+    |
+note: requirement that the value outlives `'static` introduced here
+   --> /Users/dongwooshin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-2.11.3/src/ipc/command.rs:286:38
+    |
+286 |       F: Future<Output = T> + Send + 'static,
+    |                                      ^^^^^^^
+    = note: this error originates in the macro `__cmd__open_desktop_asset_externally` which comes from the expansion of the macro `tauri::generate_handler` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: aborting due to 2 previous errors
+
+Some errors have detailed explanations: E0277, E0597.
+For more information about an error, try `rustc --explain E0277`.

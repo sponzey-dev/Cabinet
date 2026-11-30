@@ -1,0 +1,24 @@
+
+running 1 test
+test tests::failed_projection_rebuild_surfaces_retryable_recovery_state ... FAILED
+
+failures:
+
+---- tests::failed_projection_rebuild_surfaces_retryable_recovery_state stdout ----
+
+thread 'tests::failed_projection_rebuild_surfaces_retryable_recovery_state' (33573878) panicked at apps/desktop/src-tauri/src/lib.rs:14486:9:
+assertion `left == right` failed
+  left: "RebuildingProjections"
+ right: "RecoveryRequired"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::failed_projection_rebuild_surfaces_retryable_recovery_state
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.88s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.68s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --lib`

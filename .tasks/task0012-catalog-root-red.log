@@ -1,0 +1,24 @@
+
+running 1 test
+test catalog_rejects_redirected_workspace_directory ... FAILED
+
+failures:
+
+---- catalog_rejects_redirected_workspace_directory stdout ----
+
+thread 'catalog_rejects_redirected_workspace_directory' (29159425) panicked at crates/cabinet-adapters/tests/durable_backup_package_store_tests.rs:228:5:
+assertion `left == right` failed
+  left: Ok(BackupCatalogPage { records: [], next_cursor: None })
+ right: Err(CorruptedCatalog)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    catalog_rejects_redirected_workspace_directory
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.40s
+     Running tests/durable_backup_package_store_tests.rs (target/debug/deps/durable_backup_package_store_tests-911482a6cc69d103)
+error: test failed, to rerun pass `-p cabinet-adapters --test durable_backup_package_store_tests`

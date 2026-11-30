@@ -1,0 +1,23 @@
+exit_code= 1 progress_stage= missing
+phase015_packaged_ui_smoke_initial=failed
+sample_count=0
+p95_ms=0
+error_count=1
+action_count=0
+durable_readback_count=0
+document_version_workflow_verified=false
+document_attachment_workflow_verified=false
+quick_capture_inbox_workflow_verified=false
+attachment_import_completed=false
+attachment_current_readback_verified=false
+attachment_document_readback_verified=false
+attachment_restart_readback_verified=false
+canvas_text_edit_readback_verified=false
+keyboard_document_workflow_verified=false
+graph_link_fixture_saved=false
+graph_local_edge_verified=false
+graph_global_edge_verified=false
+graph_safe_labels_verified=false
+failure_stage=DocumentCreateFocus
+error_code=PHASE012_PACKAGED_UI_DOCUMENT_CREATE_FOCUS_FAILED
+

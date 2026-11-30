@@ -1,0 +1,11 @@
+{
+  "appDigest": "25ae21808caf2edfc2235c6d6bca358ee6efa59d82c8dd8c9c82124678e1e513",
+  "captureFocusAnswer": "클릭 없이 바로 입력됨",
+  "captureActualFocus": "PASS",
+  "manualEditAnswer": "모두 정상, 저장됨",
+  "actualUndo": "PASS",
+  "actualRedo": "PASS",
+  "actualDocumentCommandS": "PASS",
+  "inputMethod": "macOS 기본 한글 (사용자 확인)",
+  "wholeCase002": "INCOMPLETE_SOURCE_MODAL_AND_REMAINING_CASES"
+}

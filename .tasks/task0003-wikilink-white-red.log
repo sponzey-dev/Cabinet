@@ -1,0 +1,38 @@
+✖ authoring shell renders a saved unresolved Korean wikilink whose native label equals its target identity (6.098167ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 613.541291
+
+✖ failing tests:
+
+test at apps/desktop/tests/desktop_react_authoring_workbench_tests.ts:33:1
+✖ authoring shell renders a saved unresolved Korean wikilink whose native label equals its target identity (6.098167ms)
+  AssertionError [ERR_ASSERTION]: Got unwanted exception.
+  Actual message: "TOPOLOGY_VISIBLE_LABEL_INVALID"
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_react_authoring_workbench_tests.ts:44:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: Error: TOPOLOGY_VISIBLE_LABEL_INVALID
+        at assertSafeTopologyLabel (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/src/topology_visual_orchestrator.ts:540:11)
+        at createTopologyRendererModel (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/src/topology_visual_orchestrator.ts:501:29)
+        at createPreferredTopologyRendererModel (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/src/topology_visual_preference.ts:34:17)
+        at renderAuthoringKnowledgeMap (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/src/react_document_authoring_workbench.ts:820:25)
+        at DesktopDocumentAuthoringWorkbench (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/src/react_document_authoring_workbench.ts:517:13)
+        at Object.react_stack_bottom_frame (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:9808:18)
+        at renderWithHooks (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5062:19)
+        at renderElement (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5497:23)
+        at retryNode (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6417:31)
+        at performWork (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:7435:17),
+    expected: undefined,
+    operator: 'doesNotThrow',
+    diff: 'simple'
+  }

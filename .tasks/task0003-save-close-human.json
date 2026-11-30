@@ -1,0 +1,12 @@
+{
+  "appDigest": "9602edf2cc01e141f68741d9a41a8a6707e84e1ed897132b3d4b556b2851d986",
+  "sourceFingerprint": "9e42d9ce623d3015349edb6d83941daaf4cd2dece65773296140bcde82683b93",
+  "question": "save by Command+Enter, then reopen by Option+Command+N",
+  "userAnswer": "저장 후 사라지고, 다시 열면 빈 입력 창 하나가 나옴",
+  "actualSaveThenHide": "PASS",
+  "actualReopenSingleEmptyWindow": "PASS",
+  "actualCaretFocus": "NOT_SEPARATELY_CONFIRMED",
+  "inputMethod": "NOT_CONFIRMED",
+  "wholeCase002": "INCOMPLETE",
+  "capturePerformanceGate": "UNRESOLVED_SEPARATE_311MS_OVER_300MS"
+}

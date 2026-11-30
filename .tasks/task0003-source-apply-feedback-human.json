@@ -1,0 +1,10 @@
+{
+  "appDigest": "fb326c9d8bbb33826fd7fae71027622867051cc71e652442f73bf601c3c17f96",
+  "userAnswer": "적용.저장했고 첫줄이 바뀜. 그런데 적용 버튼을 처음에 누르면 반응이 없는듯 해서 한번 더 눌렀다. 기존 버튼이 동작하는데 한번 더 누른건지, 아니면 작동이 안되는데 한번 더 눌러서 된건지 확인이 어려움. 버튼 클릭하면, 더이상 클릭못하게 하고 진행 되고 있다는걸 보여줘야 한다.",
+  "explicitApplyAndSaveTitleChanged": "USER_REPORTED_AND_DURABLE_CONFIRMED",
+  "actualFirstClickDeliveryAndCallbackCount": "NOT_ESTABLISHED",
+  "requestedFeedback": "Immediately prevent repeated clicks and show application progress",
+  "duplicateFixture": "PREPARED_TWO_CURRENT_TITLES",
+  "duplicateGuard": "NOT_ASSESSED",
+  "newFeedbackInRunningArtifact": false
+}
