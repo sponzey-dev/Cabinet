@@ -165,7 +165,7 @@ function parseRestoreOperation(
   value: Record<string, unknown>,
   expectedOperationId: string,
 ): DesktopRestoreOperationStatus {
-  const states = ["Staging", "Applying", "Reopening", "RollbackRequired", "RecoveryRequired", "Completed", "RolledBack", "CleanupRequired", "Cancelled", "Failed"] as const;
+  const states = ["Staging", "Applying", "Reopening", "RebuildingProjections", "RollbackRequired", "RecoveryRequired", "Completed", "RolledBack", "CleanupRequired", "Cancelled", "Failed"] as const;
   if (value.operationId !== expectedOperationId
     || !states.includes(value.state as typeof states[number])) throw bridgeFailure();
   return Object.freeze({

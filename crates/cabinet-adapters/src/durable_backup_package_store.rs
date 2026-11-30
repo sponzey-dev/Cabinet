@@ -24,6 +24,7 @@ use crate::durable_asset_original_deletion_operation_repository::DurableAssetOri
 use crate::local_create_document_revision_runtime::{
     LOCAL_DOCUMENT_POINTER_ROOT, LOCAL_DOCUMENT_VERSION_ROOT,
 };
+use crate::local_reference_snapshot_io::{validate_directories, validate_regular_file};
 use crate::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
 use cabinet_usecases::workspace_asset_mutation_guard::{
     AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationGuard,
@@ -34,6 +35,8 @@ const MANIFEST_SCHEMA: u16 = 2;
 pub(crate) const CURRENT_VERSION_POINTERS_PAYLOAD_DIR: &str = ".version-pointers";
 const MANIFEST_FILE: &str = "manifest.tsv";
 const PAYLOAD_DIR: &str = "data";
+pub const DEFAULT_BACKUP_MAX_FILE_COUNT: u64 = 100_000;
+pub const DEFAULT_BACKUP_MAX_TOTAL_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LocalBackupPackagePolicy {
@@ -405,7 +408,19 @@ impl BackupPackageStore for LocalBackupPackageStore {
         if metadata.file_type().is_symlink() || !metadata.is_dir() {
             return Err(BackupPackageStoreError::CorruptedPackage);
         }
-        let text = fs::read_to_string(root.join(MANIFEST_FILE)).map_err(|error| {
+        let manifest_path = root.join(MANIFEST_FILE);
+        validate_regular_file(
+            &manifest_path,
+            cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError::CorruptedSource,
+        )
+        .map_err(|error| {
+            use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError;
+            match error {
+                CurrentAssetReferenceReaderError::StorageUnavailable => BackupPackageStoreError::StorageUnavailable,
+                _ => BackupPackageStoreError::CorruptedPackage,
+            }
+        })?;
+        let text = fs::read_to_string(manifest_path).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
                 BackupPackageStoreError::CorruptedPackage
             } else {
@@ -469,6 +484,13 @@ impl BackupCatalogPort for LocalBackupPackageStore {
         }
         let offset = parse_catalog_cursor(cursor)?;
         let root = self.packages_root(workspace_id);
+        validate_directories(&self.app_data_root, &root).map_err(|error| {
+            use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError;
+            match error {
+                CurrentAssetReferenceReaderError::StorageUnavailable => BackupCatalogError::StorageUnavailable,
+                _ => BackupCatalogError::CorruptedCatalog,
+            }
+        })?;
         let entries = match fs::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

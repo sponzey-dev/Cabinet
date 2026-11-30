@@ -32,6 +32,7 @@ test("packaged scale smoke validates current identity and submits a passing summ
           appFingerprint: APP,
           profileCount: 3,
           findingIds: [],
+          metricRows: validReport().profiles.map((profile) => Object.values(profile).join(",")),
         },
       },
     },

@@ -209,6 +209,7 @@ fn map_usecase_error(error: GetWorkspaceHomeError) -> WorkspaceHomeCommandFailur
 const fn map_backup_status(status: WorkspaceHomeBackupStatus) -> &'static str {
     match status {
         WorkspaceHomeBackupStatus::NeverCreated => "NeverCreated",
+        WorkspaceHomeBackupStatus::Available => "Available",
         WorkspaceHomeBackupStatus::Fresh => "Fresh",
         WorkspaceHomeBackupStatus::Stale => "Stale",
         WorkspaceHomeBackupStatus::Failed => "Failed",

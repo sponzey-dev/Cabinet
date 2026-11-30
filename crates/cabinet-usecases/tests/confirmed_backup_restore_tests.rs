@@ -201,7 +201,7 @@ fn cancel_usecase_delegates_to_staging_operation_and_logs_cancelled() {
 }
 
 #[test]
-fn handoff_is_durable_before_restore_finalization() {
+fn handoff_is_durable_before_projection_rebuild_state() {
     let calls = Rc::new(RefCell::new(Vec::new()));
     let mut packages = FakePorts::new(calls.clone());
     let mut restores = packages.clone();
@@ -226,11 +226,11 @@ fn handoff_is_durable_before_restore_finalization() {
             &mut Logger::default(),
         )
         .expect("handoff completes before finalization");
-    assert_eq!(output.state(), RestoreState::Completed);
+    assert_eq!(output.state(), RestoreState::RebuildingProjections);
     assert_eq!(
         calls.borrow().as_slice(),
         [
-            "inspect", "validate", "prepare", "apply", "reopen", "handoff", "finalize"
+            "inspect", "validate", "prepare", "apply", "reopen", "handoff", "begin_projection_rebuild"
         ]
     );
 }
@@ -463,6 +463,14 @@ impl BackupPackageStore for FakePorts {
     }
 }
 impl BackupRestoreStore for FakePorts {
+    fn begin_projection_rebuild(
+        &mut self,
+        _: &WorkspaceId,
+        _: &BackupJobId,
+    ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError> {
+        self.calls.borrow_mut().push("begin_projection_rebuild");
+        Ok(snapshot(RestoreState::RebuildingProjections))
+    }
     fn request_restore(
         &mut self,
         _: &WorkspaceId,

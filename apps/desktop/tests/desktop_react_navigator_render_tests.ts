@@ -15,6 +15,14 @@ import { createDesktopSearchResultWindow } from "../src/desktop_search_result_wi
 
 const navigatorSource = await readFile(new URL("../src/react_document_navigator.ts", import.meta.url), "utf8");
 
+test("search retains shared sidebar controls", () => {
+  const model = createDocumentNavigatorLoadingModel({ workspaceId: "workspace-1", view: "Tree", generation: 1 });
+  const html = renderToStaticMarkup(createDesktopDocumentNavigatorElement(model, callbacks(), {
+    sidebarAfterDocumentTree: React.createElement("button", { "data-action": "shared-control" }, "공통 제어"),
+  }));
+  assert.match(html, /data-action="shared-control"/);
+});
+
 test("React navigator renders semantic five-view controls filter and ready metadata", () => {
   const loading = createDocumentNavigatorLoadingModel({
     workspaceId: "workspace-1",

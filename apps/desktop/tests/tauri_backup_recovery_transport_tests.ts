@@ -6,6 +6,12 @@ import {
   createTauriBackupRecoveryTransport,
 } from "../src/tauri_backup_recovery_transport.ts";
 
+test("restore status accepts the nonterminal projection rebuild state", async () => {
+  const transport = createTauriBackupRecoveryTransport(async () => restoreOperation("RebuildingProjections"));
+  const status = await transport.getRestoreOperationStatus({ workspaceId: "workspace-1", operationId: "operation-1" });
+  assert.equal(status.state, "RebuildingProjections");
+});
+
 test("backup transport maps all commands and returns immutable typed results", async () => {
   const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
   const transport = createTauriBackupRecoveryTransport(async (command, args) => {

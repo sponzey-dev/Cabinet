@@ -5,6 +5,37 @@ import { Window } from "happy-dom";
 import { packagedCanvasNoteRevisionDiagnostic, packagedGraphAttachmentOpenDiagnostic } from "../src/packaged_ui_smoke.ts";
 import * as smoke from "../src/packaged_ui_smoke.ts";
 
+test("quick capture handoff diagnostic distinguishes focus and navigation without exposing content", () => {
+  const window = new Window(), document = window.document;
+  try {
+    const diagnose = smoke.packagedQuickCaptureHandoffDiagnostic;
+    assert.equal(diagnose(document, new Error("PACKAGED_UI_FOCUS_FAILED")), "capture-handoff-focus-failed");
+    assert.equal(diagnose(document, new Error("PACKAGED_UI_MARKER_TIMEOUT")), "capture-handoff-route-other");
+    document.body.innerHTML = '<div data-shell-route="Document"><div data-cabinet-authoring-state="Loading"></div></div>';
+    assert.equal(diagnose(document, new Error("PACKAGED_UI_MARKER_TIMEOUT")), "capture-handoff-authoring-loading");
+    document.querySelector("[data-cabinet-authoring-state]")!.setAttribute("data-cabinet-authoring-state", "Saved");
+    assert.equal(diagnose(document, new Error("PACKAGED_UI_MARKER_TIMEOUT")), "capture-handoff-content-mismatch");
+    assert.equal(diagnose(document, new Error("private document")), "capture-handoff-error-other");
+  } finally { window.happyDOM.abort(); }
+});
+
+test("document creation focus diagnostic distinguishes inactive window and target without content", () => {
+  const window = new Window(), document = window.document;
+  try {
+    assert.equal(smoke.packagedDocumentCreateFocusDiagnostic(document), "document-create-action-missing");
+    document.body.innerHTML = '<button data-action="new-document">private content</button>';
+    let foreground = false;
+    Object.defineProperty(document, "hasFocus", { value: () => foreground });
+    assert.equal(smoke.packagedDocumentCreateFocusDiagnostic(document), "document-create-document-blurred");
+    foreground = true;
+    assert.equal(smoke.packagedDocumentCreateFocusDiagnostic(document), "document-create-other-control");
+    document.querySelector("button")!.focus();
+    assert.equal(smoke.packagedDocumentCreateFocusDiagnostic(document), "document-create-target-active");
+    document.querySelector("button")!.disabled = true;
+    assert.equal(smoke.packagedDocumentCreateFocusDiagnostic(document), "document-create-action-disabled");
+  } finally { window.happyDOM.abort(); }
+});
+
 test("attachment open failure uses the existing opt-in progress and capture boundaries", async () => {
   const source = await readFile(new URL("../src/packaged_ui_smoke.ts", import.meta.url), "utf8");
   assert.match(source, /if \(failureStage === "documentAttachmentOpen"\) \{\s*await options.invoke\("report_packaged_ui_smoke_progress", \{\s*stage: packagedDocumentAttachmentOpenDiagnostic\(options.document, error\)/);
@@ -49,6 +80,21 @@ test("attachment failure reason is bounded and does not print an arbitrary excep
       assert.ok(result.length <= 64);
       assert.match(result, /^[a-z-]+$/);
     }
+  } finally { window.happyDOM.abort(); }
+});
+
+test("attachment timeout distinguishes a background document from a focused inspector", () => {
+  const window = new Window(), document = window.document;
+  try {
+    document.body.innerHTML = '<section data-document-inspector-tab="attachments"><div data-document-attachment-state="Ready"><button data-action="select-document-asset">private title</button></div></section>';
+    const error = new Error("PACKAGED_UI_MARKER_TIMEOUT");
+    let foreground = false;
+    Object.defineProperty(document, "hasFocus", { value: () => foreground });
+    assert.equal(smoke.packagedDocumentAttachmentOpenDiagnostic(document, error), "document-attachment-timeout-document-blurred");
+    foreground = true;
+    assert.equal(smoke.packagedDocumentAttachmentOpenDiagnostic(document, error), "document-attachment-timeout-other-control");
+    document.querySelector("button")!.focus();
+    assert.equal(smoke.packagedDocumentAttachmentOpenDiagnostic(document, error), "document-attachment-timeout-target-active");
   } finally { window.happyDOM.abort(); }
 });
 

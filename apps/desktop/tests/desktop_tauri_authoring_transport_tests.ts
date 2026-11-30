@@ -79,9 +79,9 @@ test("authoring transport maps create current and revision save to tagged native
   });
 });
 
-test("authoring transport maps guarded delete and runs projection synchronization", async () => {
+test("desktop composite transport routes guarded delete and runs projection synchronization", async () => {
   const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
-  const transport = createTauriDocumentAuthoringTransport(async (command, args) => {
+  const transport = createTauriDesktopTransport(async (command, args) => {
     calls.push({ command, args });
     if (command === "run_desktop_projection_worker") return { ok: true };
     return {

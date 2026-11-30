@@ -171,6 +171,19 @@ test("canonical export preserves unchanged leading hashtag and escaped literal p
   assert.equal(restoreCabinetMarkdownSyntaxWithRegistry("\\#인수\n다른 줄 변경", [], "#인수\n이전 줄"), "\\#인수\n다른 줄 변경");
 });
 
+test("editing another paragraph preserves the callout marker without converting escaped quotes", () => {
+  const note = "> [!NOTE]\n> 원문 폴백 검증";
+  const escaped = "> \\[!NOTE]\n> 원문 폴백 검증";
+  const original = `일반 문단\n\n${note}\n\n${escaped}`;
+  const exported = `일반 문단 편집\n\n${escaped}\n\n${escaped}`;
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry(exported, [], original), `일반 문단 편집\n\n${note}\n\n${escaped}`);
+  const changed = "> \\[!NOTE]\n> 새 문구";
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry(changed, [], note), changed);
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry(`${escaped}\n\n${escaped}`, [], note), `${escaped}\n\n${escaped}`);
+  const fenced = `\x60\x60\x60text\n${escaped}\n\x60\x60\x60`;
+  assert.equal(restoreCabinetMarkdownSyntaxWithRegistry(fenced, [], note), fenced);
+});
+
 test("Milkdown Cabinet syntax contract restores registry-backed images without exposing asset identity", () => {
   const canonical = "# 문서\n\n![[asset:asset-image|첨부 이미지]]";
   const result = presentCabinetMarkdownForEditorWithRegistry(canonical, {

@@ -270,6 +270,18 @@ fn phase011_fixture_upgrades_extends_backs_up_restores_and_reopens() {
         directory_has_file(&runtime_root.path.join("graph-projections")),
         "a completed restore must publish a durable graph projection"
     );
+    let repeat = DesktopRestoreConfirmRequestDto {
+        workspace_id: WORKSPACE.into(),
+        package_id: "upgrade-backup".into(),
+        operation_id: "upgrade-restore-again".into(),
+        confirmed: true,
+    };
+    assert_eq!(backup.start_restore_operation(repeat.clone()).state, "Staging");
+    assert_eq!(backup.run_restore_operation(repeat).state, "Completed");
+    assert!(
+        directory_has_file(&runtime_root.path.join("graph-projections")),
+        "restoring the same package again must republish the removed graph"
+    );
     assert_eq!(fingerprint(&source.path), source_before);
 }
 

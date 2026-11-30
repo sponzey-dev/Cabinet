@@ -27,6 +27,14 @@ use cabinet_usecases::create_document_revision::CreateDocumentRevisionInput;
 #[test]
 fn durable_workspace_home_runtime_returns_camel_case_ready_data() {
     let temp = TempRoot::new("ready");
+    LocalCreateDocumentRevisionRuntime::new(
+        temp.path.clone(),
+        DocumentBodyPolicy::new(1024).expect("body policy"),
+    )
+    .execute(CreateDocumentRevisionInput::new(
+        "operation-1", "workspace-1", "doc-1", "# Source", "local-user", "Create document",
+    ))
+    .expect("create current document for the recent projection");
     LocalWorkspaceHomeProjectionStore::new(temp.path.clone())
         .replace_projection(
             &WorkspaceId::new("workspace-1").expect("workspace"),

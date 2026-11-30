@@ -16,6 +16,7 @@ import {
   dispatchMacSaveShortcut,
   includePackagedViewportAction,
   packagedControlledInputSettleDelayMs,
+  packagedCanvasTextEditDiagnostic,
   isCanvasTextEditActionReady,
   isCanvasVisible,
   isCanvasMutationReady,
@@ -32,6 +33,7 @@ import {
   requiredGraphVisualResetActions,
   runPackagedUiSmoke,
   runPackagedUiSmokeRestart,
+  selectFirstCanvasCatalogEntry,
   transitionPackagedUiSmoke,
   transitionPackagedGraphAttachmentEvidence,
   transitionPackagedGraphEvidence,
@@ -39,6 +41,30 @@ import {
   waitForPackagedViewportToSettle,
   waitForSelector,
 } from "../src/packaged_ui_smoke.ts";
+
+test("packaged restart selects a real saved Canvas after the disabled placeholder", () => {
+  const window = new Window();
+  const previousSelect = Object.getOwnPropertyDescriptor(globalThis, "HTMLSelectElement");
+  const previousEvent = Object.getOwnPropertyDescriptor(globalThis, "Event");
+  Object.defineProperty(globalThis, "HTMLSelectElement", { value: window.HTMLSelectElement, configurable: true });
+  Object.defineProperty(globalThis, "Event", { value: window.Event, configurable: true });
+  try {
+    window.document.body.innerHTML = `<select data-action="select-canvas-catalog">
+      <option value="" disabled selected>캔버스를 선택하세요</option>
+      <option value="canvas-saved">기존 캔버스</option>
+    </select>`;
+    const picker = window.document.querySelector("select")!;
+    const choices: string[] = [];
+    picker.addEventListener("change", () => choices.push(picker.value));
+    selectFirstCanvasCatalogEntry(window.document as unknown as Document);
+    assert.deepEqual(choices, ["canvas-saved"]);
+  } finally {
+    if (previousSelect) Object.defineProperty(globalThis, "HTMLSelectElement", previousSelect);
+    else Reflect.deleteProperty(globalThis, "HTMLSelectElement");
+    if (previousEvent) Object.defineProperty(globalThis, "Event", previousEvent);
+    else Reflect.deleteProperty(globalThis, "Event");
+  }
+});
 import {
   MILKDOWN_REPLACE_DOCUMENT_EVENT,
   requestMilkdownDocumentReplacement,
@@ -65,6 +91,14 @@ test("canvas text edit waits for its scoped action after the new revision is rea
   assert.equal(isCanvasTextEditActionReady("Saving", 2, true), false);
   assert.equal(isCanvasTextEditActionReady("Ready", 2, false), false);
   assert.equal(isCanvasTextEditActionReady("Ready", 2, true), true);
+});
+
+test("canvas text edit diagnostics distinguish missing action and open editor", () => {
+  const doc = new Window().document;
+  doc.body.innerHTML = '<div data-exploration-surface="canvas" data-exploration-state="Ready"><div data-canvas-target-kind="text"></div></div>';
+  assert.equal(packagedCanvasTextEditDiagnostic(doc as unknown as Document), "canvas-edit-ready-card-no-action");
+  doc.body.innerHTML = '<div data-exploration-surface="canvas" data-exploration-state="Ready"><textarea data-action="edit-canvas-text"></textarea><button data-action="confirm-canvas-text-edit" disabled></button></div>';
+  assert.equal(packagedCanvasTextEditDiagnostic(doc as unknown as Document), "canvas-edit-ready-editor-disabled");
 });
 
 test("document smoke waits for both Home readiness and an enabled create action", () => {

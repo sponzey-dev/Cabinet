@@ -90,6 +90,7 @@ function documentTreeOptions(options: WorkspaceShellDocumentTreeOptions): Worksp
     onCreateDocumentGroup: options.onCreateDocumentGroup,
     onDeleteDocumentGroup: options.onDeleteDocumentGroup,
     onMoveDocumentToGroup: options.onMoveDocumentToGroup,
+    sidebarAfterDocumentTree: options.sidebarAfterDocumentTree,
   };
 }
 
@@ -359,6 +360,7 @@ function backupStatus(model: PersonalWorkspaceHomeModel): string {
   const labels: Readonly<Record<string, string>> = Object.freeze({
     Fresh: "최신 백업 있음",
     NeverCreated: "아직 없음",
+    Available: "백업 있음",
     Stale: "새 백업 필요",
     Failed: "확인 필요",
     Creating: "만드는 중",

@@ -616,6 +616,7 @@ pub enum RestoreState {
     Staging,
     Applying,
     Reopening,
+    RebuildingProjections,
     CleanupRequired,
     RollbackRequired,
     RecoveryRequired,
@@ -649,6 +650,8 @@ pub enum RestoreEvent {
     ApplyFailed,
     ReopenCompleted,
     ReopenFailed,
+    ProjectionRebuildStarted,
+    ProjectionRebuildCompleted,
     CleanupCompleted,
     RollbackCompleted,
     RollbackFailed,
@@ -782,6 +785,12 @@ impl RestoreWorkflowStateMachine {
                 Some("restore.failed"),
             ),
             (RestoreState::Reopening, RestoreEvent::ReopenCompleted) => {
+                (RestoreState::Completed, None, Some("restore.completed"))
+            }
+            (RestoreState::Reopening, RestoreEvent::ProjectionRebuildStarted) => {
+                (RestoreState::RebuildingProjections, None, None)
+            }
+            (RestoreState::RebuildingProjections, RestoreEvent::ProjectionRebuildCompleted) => {
                 (RestoreState::Completed, None, Some("restore.completed"))
             }
             (RestoreState::CleanupRequired, RestoreEvent::CleanupCompleted) => {

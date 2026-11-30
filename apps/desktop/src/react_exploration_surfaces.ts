@@ -1075,6 +1075,7 @@ function surfaceShell(
     onCreateDocumentGroup: callbacks.onCreateDocumentGroup,
     onDeleteDocumentGroup: callbacks.onDeleteDocumentGroup,
     onMoveDocumentToGroup: callbacks.onMoveDocumentToGroup,
+    sidebarAfterDocumentTree: callbacks.sidebarAfterDocumentTree,
     savedStatus: "로컬 작업 공간",
     content,
   });

@@ -32,6 +32,21 @@ pub struct LocalDocumentRepository {
 }
 
 impl LocalDocumentRepository {
+    /// Bounded metadata-only current read for root-owned Home shortcuts.
+    pub(crate) fn read_current_metadata(&self, workspace: &WorkspaceId, document: &DocumentId) -> Result<DocumentMetadata, DocumentRepositoryError> {
+        use crate::local_reference_snapshot_io::{read_bounded_text, validate_directories};
+        use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError;
+        let root = self.workspace_root.parent().ok_or(DocumentRepositoryError::CorruptedMetadata)?;
+        let path = self.metadata_path(workspace, document);
+        validate_directories(root, path.parent().ok_or(DocumentRepositoryError::CorruptedMetadata)?)
+            .map_err(|_| DocumentRepositoryError::CorruptedMetadata)?;
+        let text = read_bounded_text(&path, 64 * 1024, CurrentAssetReferenceReaderError::CorruptedSource)
+            .map_err(|_| DocumentRepositoryError::CorruptedMetadata)?;
+        validate_current_metadata_identity(&text, document)?;
+        let stored = decode_metadata(&text)?;
+        if stored.metadata.id() != document { return Err(DocumentRepositoryError::CorruptedMetadata); }
+        Ok(stored.metadata)
+    }
     pub fn new(workspace_root: PathBuf) -> Self {
         Self {
             workspace_root,

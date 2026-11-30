@@ -3,17 +3,23 @@ use std::path::PathBuf;
 use cabinet_domain::canvas::CanvasLifecycleState;
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
+use cabinet_ports::backup_catalog::BackupCatalogPort;
 use cabinet_ports::current_document_projection_catalog::CurrentDocumentProjectionCatalog;
 use cabinet_ports::workspace_home::{
-    WorkspaceHomeHealthStatus, WorkspaceHomeProjection, WorkspaceHomeProjectionError,
+    WorkspaceHomeBackupStatus, WorkspaceHomeHealthStatus, WorkspaceHomeProjection, WorkspaceHomeProjectionError,
     WorkspaceHomeProjectionLimits, WorkspaceHomeProjectionPort, WorkspaceHomeSummaryKind,
     WorkspaceHomeSummaryProjection,
 };
 
 use crate::durable_asset_metadata_catalog::DurableAssetMetadataCatalog;
+use crate::durable_backup_package_store::{
+    DEFAULT_BACKUP_MAX_FILE_COUNT, DEFAULT_BACKUP_MAX_TOTAL_BYTES, LocalBackupPackagePolicy,
+    LocalBackupPackageStore,
+};
 use crate::durable_canvas_repository::DurableCanvasRepository;
 use crate::local_current_document_projection_catalog::LocalCurrentDocumentProjectionCatalog;
 use crate::local_workspace_home_projection::LocalWorkspaceHomeProjectionStore;
+use crate::local_document_repository::LocalDocumentRepository;
 
 const SUMMARY_ITEM_LIMIT: usize = 100_000;
 const ASSET_PAGE_LIMIT: usize = 500;
@@ -32,9 +38,7 @@ impl LocalWorkspaceHomeQueryStore {
         }
     }
 
-    fn load_summary(&self, workspace_id: &WorkspaceId) -> WorkspaceHomeSummaryProjection {
-        let documents = LocalCurrentDocumentProjectionCatalog::new(self.root.clone())
-            .list_current_projection_identities(workspace_id, SUMMARY_ITEM_LIMIT);
+    fn load_summary(&self, workspace_id: &WorkspaceId, documents: Result<usize, ()>) -> WorkspaceHomeSummaryProjection {
         let assets = self.count_assets(workspace_id);
         let canvases = DurableCanvasRepository::new(self.root.clone())
             .list_current_canvas_records(SUMMARY_ITEM_LIMIT)
@@ -47,7 +51,7 @@ impl LocalWorkspaceHomeQueryStore {
             });
 
         let mut summary = WorkspaceHomeSummaryProjection::new(
-            documents.as_ref().map_or(0, Vec::len) as u32,
+            documents.as_ref().copied().unwrap_or(0) as u32,
             assets.as_ref().copied().unwrap_or(0) as u32,
             canvases.as_ref().copied().unwrap_or(0) as u32,
         );
@@ -96,7 +100,40 @@ impl WorkspaceHomeProjectionPort for LocalWorkspaceHomeQueryStore {
         limits: WorkspaceHomeProjectionLimits,
     ) -> Result<WorkspaceHomeProjection, WorkspaceHomeProjectionError> {
         let projection = self.home.load_workspace_home(workspace_id, limits)?;
-        let summary = self.load_summary(workspace_id);
+        let projection = if projection.backup_status() == WorkspaceHomeBackupStatus::NeverCreated {
+            let policy = LocalBackupPackagePolicy::new(
+                DEFAULT_BACKUP_MAX_FILE_COUNT,
+                DEFAULT_BACKUP_MAX_TOTAL_BYTES,
+            )
+                .map_err(|_| WorkspaceHomeProjectionError::StorageUnavailable)?;
+            let catalog = LocalBackupPackageStore::new(self.root.clone(), policy);
+            let status = match catalog.list_backup_packages(workspace_id, None, 1) {
+                Ok(page) if !page.records().is_empty() => WorkspaceHomeBackupStatus::Available,
+                Ok(_) => WorkspaceHomeBackupStatus::NeverCreated,
+                Err(_) => WorkspaceHomeBackupStatus::Failed,
+            };
+            projection.with_backup_status(status)
+        } else {
+            projection
+        };
+        let documents = LocalCurrentDocumentProjectionCatalog::new(self.root.clone())
+            .list_current_projection_identities(workspace_id, SUMMARY_ITEM_LIMIT);
+        let current = documents.as_ref().map(|items| items.iter()
+            .map(|item| item.document_id().as_str().to_string()).collect()).unwrap_or_default();
+        let projection = projection.retain_current_documents(&current);
+        let repository = LocalDocumentRepository::new(self.root.join("authoring-current"));
+        let mut metadata = std::collections::HashMap::new();
+        for item in projection.recent_documents().iter().chain(projection.favorites().iter()) {
+            if metadata.contains_key(item.document_id()) { continue; }
+            let id = cabinet_domain::document::DocumentId::new(item.document_id())
+                .map_err(|_| WorkspaceHomeProjectionError::CorruptedProjection)?;
+            let value = repository.read_current_metadata(workspace_id, &id)
+                .map_err(|_| WorkspaceHomeProjectionError::CorruptedProjection)?;
+            metadata.insert(item.document_id().to_string(), cabinet_ports::workspace_home::WorkspaceHomeDocumentProjection::new(
+                id, value.title().clone(), value.path().clone()));
+        }
+        let projection = projection.refresh_document_metadata(&metadata);
+        let summary = self.load_summary(workspace_id, documents.map(|items| items.len()).map_err(|_| ()));
         let projection = projection.with_summary(summary);
         Ok(if summary.is_complete() {
             projection

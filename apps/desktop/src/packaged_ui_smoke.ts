@@ -218,6 +218,28 @@ export function packagedRestoreConvergenceSurfaces(): readonly ("Home" | "Docume
 }
 
 export const PACKAGED_UI_SMOKE_DOCUMENT_TITLE = "Packaged Workflow";
+export function packagedQuickCaptureHandoffDiagnostic(document: SmokeDocument, error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (message === "PACKAGED_UI_FOCUS_FAILED") return "capture-handoff-focus-failed";
+  if (message === "PACKAGED_UI_ACTION_MISSING") return "capture-handoff-action-missing";
+  if (message !== "PACKAGED_UI_MARKER_TIMEOUT") return "capture-handoff-error-other";
+  if (document.querySelector("[data-shell-route]")?.getAttribute("data-shell-route") !== "Document") {
+    return "capture-handoff-route-other";
+  }
+  const state = document.querySelector("[data-cabinet-authoring-state]")?.getAttribute("data-cabinet-authoring-state");
+  if (state === "Loading") return "capture-handoff-authoring-loading";
+  if (state === "Clean" || state === "Saved") return "capture-handoff-content-mismatch";
+  return "capture-handoff-authoring-other";
+}
+export function packagedDocumentCreateFocusDiagnostic(document: SmokeDocument): string {
+  const target = document.querySelector('[data-action="new-document"]');
+  if (!target) return "document-create-action-missing";
+  if (target.hasAttribute("disabled")) return "document-create-action-disabled";
+  const page = target.ownerDocument;
+  if (!page.hasFocus()) return "document-create-document-blurred";
+  return page.activeElement === target ? "document-create-target-active" : "document-create-other-control";
+}
+
 export function packagedDocumentAttachmentOpenDiagnostic(document: SmokeDocument, error?: unknown): string {
   const panel = document.querySelector("[data-document-attachment-state]");
   let result: string;
@@ -236,6 +258,16 @@ export function packagedDocumentAttachmentOpenDiagnostic(document: SmokeDocument
   }
   if (error === undefined) return result;
   const code = error instanceof Error ? error.message : "";
+  if (code === "PACKAGED_UI_MARKER_TIMEOUT" && result === "document-attachment-ready-action-enabled") {
+    const target = document.querySelector('[data-document-inspector-tab="attachments"] [data-action="select-document-asset"]');
+    if (target) {
+      const page = target.ownerDocument;
+      if (!page.hasFocus()) return "document-attachment-timeout-document-blurred";
+      return page.activeElement === target
+        ? "document-attachment-timeout-target-active"
+        : "document-attachment-timeout-other-control";
+    }
+  }
   const reason = code === "PACKAGED_UI_FOCUS_FAILED" ? "focus-failed"
     : code === "PACKAGED_UI_ACTION_MISSING" ? "action-missing"
     : code === "PACKAGED_UI_MARKER_TIMEOUT" ? "marker-timeout" : "other";
@@ -533,9 +565,24 @@ export async function runPackagedUiSmoke(options: SmokeOptions): Promise<Package
     return transitionPackagedUiSmoke(state, "reported");
   } catch (error) {
     state = transitionPackagedUiSmoke(state, "failed");
+    if (failureStage === "quickCaptureHandoff") {
+      await options.invoke("report_packaged_ui_smoke_progress", {
+        stage: packagedQuickCaptureHandoffDiagnostic(options.document, error),
+      }).catch(() => undefined);
+    }
+    if (failureStage === "documentCreateFocus") {
+      await options.invoke("report_packaged_ui_smoke_progress", {
+        stage: packagedDocumentCreateFocusDiagnostic(options.document),
+      }).catch(() => undefined);
+    }
     if (failureStage === "canvasNoteRevision") {
       await options.invoke("report_packaged_ui_smoke_progress", {
         stage: packagedCanvasNoteRevisionDiagnostic(options.document),
+      }).catch(() => undefined);
+    }
+    if (failureStage === "canvasTextEdit") {
+      await options.invoke("report_packaged_ui_smoke_progress", {
+        stage: packagedCanvasTextEditDiagnostic(options.document),
       }).catch(() => undefined);
     }
     if (failureStage === "graphAttachmentOpen") {
@@ -2583,6 +2630,23 @@ export function packagedCanvasNoteRevisionDiagnostic(document: SmokeDocument): s
   return action.hasAttribute("disabled") ? "canvas-note-ready-action-disabled" : "canvas-note-ready-action-enabled";
 }
 
+export function packagedCanvasTextEditDiagnostic(document: SmokeDocument): string {
+  const root = document.querySelector('[data-exploration-surface="canvas"]');
+  if (!root) return "canvas-edit-surface-missing";
+  const raw = root.getAttribute("data-exploration-state");
+  const state = ["Ready", "Loading", "Mutating", "Conflict", "Failed", "RecoveryRequired", "Empty"].includes(raw ?? "")
+    ? raw!.toLowerCase() : "other";
+  const editor = root.querySelector('[data-action="edit-canvas-text"]');
+  if (editor) {
+    const confirm = root.querySelector('[data-action="confirm-canvas-text-edit"]');
+    return `canvas-edit-${state}-editor-${!confirm ? "no-confirm" : confirm.hasAttribute("disabled") ? "disabled" : "enabled"}`;
+  }
+  const card = root.querySelector('[data-canvas-target-kind="text"]');
+  if (!card) return `canvas-edit-${state}-card-missing`;
+  const action = card.querySelector('[data-action="edit-canvas-text-card"]');
+  return `canvas-edit-${state}-card-${!action ? "no-action" : action.hasAttribute("disabled") ? "disabled" : "enabled"}`;
+}
+
 export function packagedGraphAttachmentOpenDiagnostic(document: SmokeDocument): string {
   const graph = document.querySelector("[data-authoring-local-graph-state]");
   if (!graph) return "graph-attachment-open-missing";
@@ -3149,12 +3213,12 @@ export function replaceTextAreaValue(
   target.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-function selectFirstCanvasCatalogEntry(document: SmokeDocument): void {
+export function selectFirstCanvasCatalogEntry(document: SmokeDocument): void {
   const picker = document.querySelector('[data-action="select-canvas-catalog"]');
   if (!(picker instanceof HTMLSelectElement) || picker.options.length === 0) {
     throw new Error("PACKAGED_UI_CANVAS_CATALOG_ENTRY_MISSING");
   }
-  const value = picker.options[0]?.value.trim() ?? "";
+  const value = Array.from(picker.options).find((option) => !option.disabled && option.value.trim())?.value;
   const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
   if (!value || !setter) throw new Error("PACKAGED_UI_CANVAS_CATALOG_ENTRY_INVALID");
   setter.call(picker, value);

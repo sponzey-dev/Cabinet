@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { createPersonalLocalDesktopCapabilityProfile } from "../../../packages/client-core/src/index.ts";
@@ -35,6 +36,29 @@ const readyKnowledgeGraph: DesktopGraphSurfaceSnapshot = {
     ],
   },
 };
+
+test("home retains shared sidebar controls after document shortcuts", () => {
+  const model = createPersonalWorkspaceHomeModel({
+    profile: createPersonalLocalDesktopCapabilityProfile(),
+    healthState: "Ready",
+  });
+  const rendered = renderToStaticMarkup(createDesktopWorkspaceHomeElement(model, {
+    sidebarAfterDocumentTree: React.createElement("button", { type: "button", "data-action": "open-settings" }, "로컬 REST 연결"),
+  }));
+  assert.match(rendered, /data-action="open-settings"[^>]*>로컬 REST 연결<\/button>/);
+});
+
+test("home shows that a backup exists without asserting freshness", () => {
+  const profile = createPersonalLocalDesktopCapabilityProfile();
+  const model = createPersonalWorkspaceHomeModel({
+    profile,
+    healthState: "Ready",
+    summary: { backupState: "Available" },
+  });
+  const rendered = renderToStaticMarkup(createDesktopWorkspaceHomeElement(model));
+  assert.match(rendered, /백업 있음/);
+  assert.doesNotMatch(rendered, /최신 백업 있음|아직 없음/);
+});
 
 test("React desktop home renders semantic loading and command-backed ready content", () => {
   const profile = createPersonalLocalDesktopCapabilityProfile();

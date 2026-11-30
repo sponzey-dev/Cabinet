@@ -117,6 +117,18 @@ fn backup_manifest_entry_rejects_invalid_checksum_and_ownership() {
 }
 
 #[test]
+fn restore_rebuild_is_not_complete_until_projection_completion() {
+    let rebuilding = transition(RestoreState::Reopening, RestoreEvent::ProjectionRebuildStarted);
+    assert_eq!(rebuilding.next_state(), RestoreState::RebuildingProjections);
+    assert!(!rebuilding.next_state().is_terminal());
+    assert_eq!(rebuilding.product_log_event_name(), None);
+    let completed = transition(rebuilding.next_state(), RestoreEvent::ProjectionRebuildCompleted);
+    assert_eq!(completed.next_state(), RestoreState::Completed);
+    assert_eq!(completed.product_log_event_name(), Some("restore.completed"));
+    assert!(RestoreWorkflowStateMachine::transition(RestoreState::Reopening, RestoreEvent::ProjectionRebuildCompleted).is_err());
+}
+
+#[test]
 fn restore_workflow_enforces_preview_validation_confirmation_apply_and_reopen_order() {
     let previewing = transition(RestoreState::Requested, RestoreEvent::StartPreview);
     assert_eq!(previewing.next_state(), RestoreState::Previewing);

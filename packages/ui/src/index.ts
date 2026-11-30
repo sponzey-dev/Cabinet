@@ -252,7 +252,7 @@ export type PersonalWorkspaceHomeSectionId =
   | "backup-status"
   | "workspace-health";
 
-export type PersonalWorkspaceBackupState = "NeverCreated" | "Fresh" | "Stale" | "Failed";
+export type PersonalWorkspaceBackupState = "NeverCreated" | "Available" | "Fresh" | "Stale" | "Failed";
 
 export interface PersonalWorkspaceHomeSummary {
   readonly recentDocumentCount?: number;

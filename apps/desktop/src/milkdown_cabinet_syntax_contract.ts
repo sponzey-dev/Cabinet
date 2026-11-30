@@ -140,7 +140,7 @@ export function restoreCabinetMarkdownSyntaxWithRegistry(
   originalSource?: string,
 ): string {
   if (registry.length === 0) {
-    return restoreUnchangedParagraphHashEscapes(restoreCabinetMarkdownSyntax(markdown), originalSource);
+    return restoreUnchangedSyntaxEscapes(restoreCabinetMarkdownSyntax(markdown), originalSource);
   }
   const byExactImage = new Map<string, MilkdownCabinetAssetImageRegistryEntry>();
   const bySource = new Map<string, MilkdownCabinetAssetImageRegistryEntry | "ambiguous">();
@@ -157,17 +157,20 @@ export function restoreCabinetMarkdownSyntaxWithRegistry(
     const safeLabel = label.trim() || resolved.label || "첨부 이미지";
     return `![[asset:${resolved.assetId}|${safeLabel}]]`;
   });
-  return restoreUnchangedParagraphHashEscapes(restoreCabinetMarkdownSyntax(restored), originalSource);
+  return restoreUnchangedSyntaxEscapes(restoreCabinetMarkdownSyntax(restored), originalSource);
 }
 
-function restoreUnchangedParagraphHashEscapes(markdown: string, originalSource?: string): string {
-  if (originalSource === undefined || !/^#\S/mu.test(originalSource)) return markdown;
-  const originalParagraphs = collectHashParagraphs(originalSource);
-  const exportedParagraphs = collectHashParagraphs(markdown);
+const unescapedCalloutMarker = /^([ \t]*>[ \t]*)(\[![A-Z][A-Z0-9_-]*\])/gmu;
+const calloutMarker = /^[ \t]*>[ \t]*\\?\[![A-Z][A-Z0-9_-]*\]/mu;
+
+function restoreUnchangedSyntaxEscapes(markdown: string, originalSource?: string): string {
+  if (originalSource === undefined || !/(?:^#\S|^[ \t]*>[ \t]*\[![A-Z][A-Z0-9_-]*\])/mu.test(originalSource)) return markdown;
+  const originalBlocks = collectEscapeSensitiveBlocks(originalSource);
+  const exportedBlocks = collectEscapeSensitiveBlocks(markdown);
   const replacements: Array<{ range: EditorSourceRange; source: string }> = [];
-  for (const [key, originals] of originalParagraphs) {
-    const exported = exportedParagraphs.get(key);
-    // A different occurrence count cannot identify which literal/tag survived.
+  for (const [key, originals] of originalBlocks) {
+    const exported = exportedBlocks.get(key);
+    // A different occurrence count cannot identify which original block survived.
     if (!exported || exported.length !== originals.length) continue;
     for (let index = 0; index < originals.length; index += 1) {
       if (originals[index].source === exported[index].source) continue;
@@ -181,18 +184,24 @@ function restoreUnchangedParagraphHashEscapes(markdown: string, originalSource?:
   return restored;
 }
 
-function collectHashParagraphs(source: string): Map<string, Array<{ range: EditorSourceRange; source: string }>> {
-  const paragraphs = new Map<string, Array<{ range: EditorSourceRange; source: string }>>();
+function collectEscapeSensitiveBlocks(source: string): Map<string, Array<{ range: EditorSourceRange; source: string }>> {
+  const collected = new Map<string, Array<{ range: EditorSourceRange; source: string }>>();
   for (const block of createWysiwygMarkdownPresentationModel({ source }).blocks) {
-    if (block.blockType !== "paragraph") continue;
     const text = source.slice(block.sourceRange.start, block.sourceRange.end);
-    if (!/^\\?#\S/mu.test(text)) continue;
-    const key = text.replace(/^#(?=\S)/gmu, "\\#");
-    const matches = paragraphs.get(key) ?? [];
+    let normalized: string;
+    if (block.blockType === "paragraph" && /^\\?#\S/mu.test(text)) {
+      normalized = text.replace(/^#(?=\S)/gmu, "\\#");
+    } else if (block.blockType === "blockquote" && calloutMarker.test(text)) {
+      normalized = text.replace(unescapedCalloutMarker, "$1\\$2");
+    } else {
+      continue;
+    }
+    const key = `${block.blockType}\0${normalized}`;
+    const matches = collected.get(key) ?? [];
     matches.push({ range: block.sourceRange, source: text });
-    paragraphs.set(key, matches);
+    collected.set(key, matches);
   }
-  return paragraphs;
+  return collected;
 }
 
 function createWikilinkTokens(

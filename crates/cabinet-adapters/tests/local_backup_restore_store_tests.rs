@@ -15,6 +15,124 @@ use cabinet_ports::backup_restore::{BackupRestoreStore, BackupRestoreStoreError}
 use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
 
 #[test]
+fn restore_and_rollback_invalidate_stale_inbox_index() {
+    let fixture = Fixture::new("restore-inbox-cache");
+    fixture.seed_snapshot("backup");
+    let manifest = fixture.build_package();
+    fixture.seed_snapshot("live-newer");
+    let index = fixture.root.join("capture-note/inbox-index").join(format!("{}.json", hex("workspace-1")));
+    fs::create_dir_all(index.parent().unwrap()).unwrap();
+    fs::write(&index, b"stale-before-restore").unwrap();
+    let mut store = fixture.restore_store();
+    store.prepare_restore(&workspace(), &package(), &operation(), &manifest).unwrap();
+    store.apply_restore(&workspace(), &operation()).unwrap();
+    assert!(!index.exists(), "restore must not retain the previous workspace inbox cache");
+    fs::write(&index, b"stale-after-restore").unwrap();
+    store.rollback_restore(&workspace(), &operation()).unwrap();
+    assert!(!index.exists(), "rollback must invalidate a cache built from the restored workspace");
+}
+
+#[test]
+fn interrupted_projection_rebuild_keeps_restored_data_and_never_rolls_back() {
+    let fixture = Fixture::new("rebuilding-roll-forward");
+    fixture.seed_snapshot("backup");
+    let manifest = fixture.build_package();
+    fixture.seed_snapshot("live-newer");
+    let mut store = fixture.restore_store();
+    store.prepare_restore(&workspace(), &package(), &operation(), &manifest).unwrap();
+    store.apply_restore(&workspace(), &operation()).unwrap();
+    let restored = fixture.authoritative_values();
+    assert_eq!(store.begin_projection_rebuild(&workspace(), &operation()).unwrap().state(),
+        RestoreState::RebuildingProjections);
+    drop(store);
+    let mut reopened = fixture.restore_store();
+    let report = reopened.recover_startup(&workspace()).unwrap();
+    assert!(report.rolled_back_operation_ids().is_empty());
+    assert_eq!(report.cleanup_required_operation_ids(), &[operation().as_str()]);
+    assert_eq!(fixture.authoritative_values(), restored);
+    assert_eq!(reopened.get_restore_status(&workspace(), &operation()).unwrap().unwrap().state(),
+        RestoreState::RebuildingProjections);
+}
+
+#[test]
+fn rebuilding_commit_refuses_changed_authoritative_data() {
+    let fixture = Fixture::new("rebuilding-changed-current");
+    fixture.seed_snapshot("backup");
+    let manifest = fixture.build_package();
+    fixture.seed_snapshot("live-newer");
+    let mut store = fixture.restore_store();
+    store.prepare_restore(&workspace(), &package(), &operation(), &manifest).unwrap();
+    store.apply_restore(&workspace(), &operation()).unwrap();
+    fixture.seed_snapshot("intervening");
+    let current = fixture.authoritative_values();
+    assert_eq!(store.begin_projection_rebuild(&workspace(), &operation()), Err(BackupRestoreStoreError::Conflict));
+    assert_eq!(fixture.authoritative_values(), current);
+    assert_eq!(store.get_restore_status(&workspace(), &operation()).unwrap().unwrap().state(), RestoreState::Reopening);
+}
+
+#[test]
+fn rebuild_finalization_requires_successful_verification_under_exclusive_store() {
+    let fixture = Fixture::new("rebuilding-verifier");
+    fixture.seed_snapshot("backup");
+    let manifest = fixture.build_package();
+    fixture.seed_snapshot("live-newer");
+    let mut store = fixture.restore_store();
+    store.prepare_restore(&workspace(), &package(), &operation(), &manifest).unwrap();
+    store.apply_restore(&workspace(), &operation()).unwrap();
+    store.begin_projection_rebuild(&workspace(), &operation()).unwrap();
+    let current = fixture.authoritative_values();
+    let contender = LocalWorkspaceMutationClaim::new(fixture.root.clone());
+    let failed = store.finish_projection_rebuild(&workspace(), &operation(), |_, _| {
+        assert!(matches!(contender.acquire(&workspace()), Err(_)));
+        Err(BackupRestoreStoreError::StorageUnavailable)
+    });
+    assert_eq!(failed, Err(BackupRestoreStoreError::StorageUnavailable));
+    assert_eq!(fixture.authoritative_values(), current);
+    assert_eq!(store.get_restore_status(&workspace(), &operation()).unwrap().unwrap().state(), RestoreState::RebuildingProjections);
+    assert_eq!(store.finish_projection_rebuild(&workspace(), &operation(), |_, _| Ok(())).unwrap().state(), RestoreState::Completed);
+}
+
+#[test]
+fn rebuild_finalization_rejects_changed_authoritative_slots_after_verification() {
+    let fixture = Fixture::new("rebuilding-finalize-tamper");
+    fixture.seed_snapshot("backup");
+    let manifest = fixture.build_package();
+    fixture.seed_snapshot("live-newer");
+    let mut store = fixture.restore_store();
+    store.prepare_restore(&workspace(), &package(), &operation(), &manifest).unwrap();
+    store.apply_restore(&workspace(), &operation()).unwrap();
+    store.begin_projection_rebuild(&workspace(), &operation()).unwrap();
+    let result = store.finish_projection_rebuild(&workspace(), &operation(), |_, _| {
+        fixture.seed_snapshot("external-change");
+        Ok(())
+    });
+    assert_eq!(result, Err(BackupRestoreStoreError::Conflict));
+    assert_eq!(store.get_restore_status(&workspace(), &operation()).unwrap().unwrap().state(), RestoreState::RebuildingProjections);
+}
+
+#[test]
+fn completed_restore_finishes_interrupted_owned_cleanup_without_rollback() {
+    let fixture = Fixture::new("completed-cleanup-recovery");
+    fixture.seed_snapshot("backup");
+    let manifest = fixture.build_package();
+    fixture.seed_snapshot("live-newer");
+    let mut store = fixture.restore_store();
+    store.prepare_restore(&workspace(), &package(), &operation(), &manifest).unwrap();
+    store.apply_restore(&workspace(), &operation()).unwrap();
+    store.begin_projection_rebuild(&workspace(), &operation()).unwrap();
+    store.finish_projection_rebuild(&workspace(), &operation(), |_, _| Ok(())).unwrap();
+    let current = fixture.authoritative_values();
+    let rollback = fixture.operation_root().join("rollback");
+    fs::create_dir_all(&rollback).unwrap();
+    fs::write(rollback.join("pending-cleanup"), b"synthetic").unwrap();
+    let report = store.recover_startup(&workspace()).unwrap();
+    assert!(report.rolled_back_operation_ids().is_empty());
+    assert!(report.cleanup_required_operation_ids().is_empty());
+    assert!(!rollback.exists());
+    assert_eq!(fixture.authoritative_values(), current);
+}
+
+#[test]
 fn direct_apply_refuses_busy_workspace_without_changing_data_or_status() {
     use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
     use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
@@ -480,6 +598,27 @@ fn restore_checkpoint_rollback_preserves_data_written_after_interrupted_restore(
             .unwrap(),
         Some(applied)
     );
+}
+
+#[test]
+fn startup_recovery_preserves_rebuilt_projection_after_interrupted_restore() {
+    let fixture = Fixture::new("checkpoint-rebuilt-projection");
+    fixture.seed_snapshot("backup");
+    let manifest = fixture.build_package();
+    fixture.seed_snapshot("before-restore");
+    let mut store = fixture.restore_store();
+    store.prepare_restore(&workspace(), &package(), &operation(), &manifest).unwrap();
+    store.apply_restore(&workspace(), &operation()).unwrap();
+    let authoritative_before = fixture.authoritative_values();
+    let graph = fixture.graph_projection();
+    fs::create_dir_all(graph.parent().unwrap()).unwrap();
+    fs::write(&graph, b"rebuilt graph").unwrap();
+
+    let report = fixture.restore_store().recover_startup(&workspace()).unwrap();
+    assert!(report.rolled_back_operation_ids().is_empty());
+    assert_eq!(report.cleanup_required_operation_ids(), &[operation().as_str()]);
+    assert_eq!(fixture.authoritative_values(), authoritative_before);
+    assert_eq!(fs::read(graph).unwrap(), b"rebuilt graph");
 }
 
 #[test]

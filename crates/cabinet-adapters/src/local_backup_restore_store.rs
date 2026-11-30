@@ -21,7 +21,7 @@ use cabinet_ports::backup_restore::{
     BackupRestoreStoreError,
 };
 
-use crate::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+use crate::durable_asset_original_deletion_operation_repository::{DurableAssetOriginalDeletionOperationRepository, NoActiveAssetDeletionSnapshot};
 use crate::durable_backup_package_store::{
     CURRENT_VERSION_POINTERS_PAYLOAD_DIR, LocalBackupPackagePolicy, LocalBackupPackageStore,
     class_name, fingerprint_restore_slot, fingerprint_staged_current_documents,
@@ -32,7 +32,7 @@ use crate::local_atomic_file::write_text_atomically;
 use crate::local_create_document_revision_runtime::{
     LOCAL_DOCUMENT_POINTER_ROOT, LOCAL_DOCUMENT_VERSION_ROOT,
 };
-use crate::local_workspace_mutation_claim::{LocalMutationGeneration, LocalWorkspaceMutationClaim};
+use crate::local_workspace_mutation_claim::{BorrowedStoreWorkspaceMutationClaim, LocalMutationGeneration, LocalWorkspaceMutationClaim};
 use cabinet_usecases::workspace_asset_mutation_guard::{
     AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationGuard,
     WorkspaceAssetMutationGuardError, WorkspaceAssetMutationScope,
@@ -49,6 +49,69 @@ pub struct LocalBackupRestoreStore {
 }
 
 impl LocalBackupRestoreStore {
+    // Called only while the restore/recovery workspace admission is held.
+    fn invalidate_restored_inbox_index(&self, workspace: &WorkspaceId) -> Result<(), BackupRestoreStoreError> {
+        use cabinet_ports::capture_inbox_metadata::CaptureInboxMetadataRepositoryError;
+        crate::local_capture_note_store::LocalCaptureNoteStore::new(self.app_data_root.clone())
+            .invalidate_inbox_index(workspace).map_err(|error| match error {
+                CaptureInboxMetadataRepositoryError::StorageUnavailable => BackupRestoreStoreError::StorageUnavailable,
+                CaptureInboxMetadataRepositoryError::CorruptedRecord => BackupRestoreStoreError::CorruptedOperation,
+            })
+    }
+    /// Execute and verify projection work under whole-store exclusion, then
+    /// validate every authoritative target and rollback preimage before commit.
+    /// The verifier must certify current Search, Links and Graph readback; the
+    /// borrowed authority and reservation snapshot cannot outlive this call.
+    pub fn finish_projection_rebuild(
+        &mut self,
+        workspace: &WorkspaceId,
+        operation: &BackupJobId,
+        verify: impl FnOnce(&BorrowedStoreWorkspaceMutationClaim<'_>, &NoActiveAssetDeletionSnapshot)
+            -> Result<(), BackupRestoreStoreError>,
+    ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError> {
+        let claims = LocalWorkspaceMutationClaim::new(self.app_data_root.clone());
+        let store = claims.acquire_store_exclusive().map_err(|_| BackupRestoreStoreError::Conflict)?;
+        let reservations = DurableAssetOriginalDeletionOperationRepository::new(self.app_data_root.clone())
+            .acquire_no_active_store_snapshot(&store, 10_000)
+            .map_err(|_| BackupRestoreStoreError::Conflict)?;
+        let borrowed = claims.borrow_store_authority(&store).map_err(|_| BackupRestoreStoreError::Conflict)?;
+        let initial = self.load_required(workspace, operation)?;
+        if !matches!(initial.state(), RestoreState::RebuildingProjections | RestoreState::CleanupRequired) {
+            return Err(BackupRestoreStoreError::Conflict);
+        }
+        let root = self.operation_root(workspace, operation);
+        self.preflight_operation(workspace, operation)?;
+        self.preflight_targets(workspace)?;
+        validate_authoritative_after(&root, &self.target_slots(workspace))?;
+        verify(&borrowed, &reservations)?;
+        let _guard = AcquireWorkspaceAssetMutationGuardUsecase::new()
+            .execute(workspace, WorkspaceAssetMutationScope::WorkspaceSnapshot, &borrowed, &reservations)
+            .map_err(map_restore_admission)?;
+        let snapshot = self.load_required(workspace, operation)?;
+        if snapshot != initial {
+            return Err(BackupRestoreStoreError::Conflict);
+        }
+        self.preflight_operation(workspace, operation)?;
+        self.preflight_targets(workspace)?;
+        if snapshot.state() == RestoreState::CleanupRequired {
+            // Legacy cleanup-required records can originate after the previous
+            // implementation removed rollback, so only exact restored current
+            // data plus verified rebuild can authorize forward cleanup.
+            validate_authoritative_after(&root, &self.target_slots(workspace))?;
+        } else {
+            validate_restore_slots(&root, &self.target_slots(workspace), false, true)?;
+        }
+        // Publish completion only after verification and authoritative readback.
+        // Keeping rollback until after publication makes an interrupted cleanup
+        // incapable of undoing the committed workspace.
+        let completed = snapshot.with_state(RestoreState::Completed);
+        self.write_status(&root, &completed)?;
+        if remove_path(&root.join("rollback")).and_then(|_| remove_path(&root.join("staged"))).is_err() {
+            return self.mark_cleanup_required_admitted(workspace, operation);
+        }
+        Ok(completed)
+    }
+
     /// Retains exact issuing workspace authority without acquiring a nested lease.
     pub fn with_restore_admission<'a, 'claim>(
         &'a mut self,
@@ -543,7 +606,8 @@ impl LocalBackupRestoreStore {
                 let staged = root.join("staged/data").join(&slot.staged_key);
                 create_parent(&slot.target)?;
                 if fs::rename(&staged, &slot.target).is_err() {
-                    let state = if restore_slots(&root, &slots, generation).is_ok() {
+                    let state = if restore_slots(&root, &slots, generation)
+                        .and_then(|_| self.invalidate_restored_inbox_index(workspace_id)).is_ok() {
                         RestoreState::RolledBack
                     } else {
                         RestoreState::RecoveryRequired
@@ -564,7 +628,8 @@ impl LocalBackupRestoreStore {
             }
             write_slot_marker(&root, slot, rollback_expected, SlotMarkerPhase::Applied)?;
         }
-        validate_restore_slots(&root, &slots, false)?;
+        self.invalidate_restored_inbox_index(workspace_id)?;
+        validate_restore_slots(&root, &slots, false, false)?;
         let applied = snapshot.with_state(RestoreState::Reopening);
         self.write_status(&root, &applied)?;
         Ok(applied)
@@ -583,10 +648,11 @@ impl LocalBackupRestoreStore {
         let root = self.operation_root(workspace_id, operation_id);
         self.preflight_operation(workspace_id, operation_id)?;
         self.preflight_targets(workspace_id)?;
-        validate_restore_slots(&root, &self.target_slots(workspace_id), true)?;
+        validate_restore_slots(&root, &self.target_slots(workspace_id), true, false)?;
         authorize_recovery_generation(&root, &self.target_slots(workspace_id), generation)?;
         self.write_status(&root, &snapshot.with_state(RestoreState::RollbackRequired))?;
         restore_slots(&root, &self.target_slots(workspace_id), generation)?;
+        self.invalidate_restored_inbox_index(workspace_id)?;
         let rolled_back = snapshot.with_state(RestoreState::RolledBack);
         self.write_status(&root, &rolled_back)?;
         Ok(rolled_back)
@@ -604,12 +670,30 @@ impl LocalBackupRestoreStore {
         let root = self.operation_root(workspace_id, operation_id);
         self.preflight_operation(workspace_id, operation_id)?;
         self.preflight_targets(workspace_id)?;
-        validate_restore_slots(&root, &self.target_slots(workspace_id), false)?;
+        validate_restore_slots(&root, &self.target_slots(workspace_id), false, false)?;
         remove_path(&root.join("rollback"))?;
         remove_path(&root.join("staged"))?;
         let completed = snapshot.with_state(RestoreState::Completed);
         self.write_status(&root, &completed)?;
         Ok(completed)
+    }
+
+    fn begin_projection_rebuild_admitted(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        operation_id: &BackupJobId,
+    ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError> {
+        let snapshot = self.load_required(workspace_id, operation_id)?;
+        if snapshot.state() != RestoreState::Reopening {
+            return Err(BackupRestoreStoreError::Conflict);
+        }
+        let root = self.operation_root(workspace_id, operation_id);
+        self.preflight_operation(workspace_id, operation_id)?;
+        self.preflight_targets(workspace_id)?;
+        validate_restore_slots(&root, &self.target_slots(workspace_id), false, false)?;
+        let rebuilding = snapshot.with_state(RestoreState::RebuildingProjections);
+        self.write_status(&root, &rebuilding)?;
+        Ok(rebuilding)
     }
 
     fn cancel_restore_admitted(
@@ -758,6 +842,35 @@ impl LocalBackupRestoreStore {
                     continue;
                 }
             };
+            if snapshot.state() == RestoreState::Completed {
+                let root = self.operation_root(workspace_id, &operation);
+                if self.preflight_operation(workspace_id, &operation).is_err() {
+                    cleanup_required.push(operation_value);
+                    continue;
+                }
+                let rollback = root.join("rollback");
+                let staged = root.join("staged");
+                let had_cleanup = rollback.exists() || staged.exists();
+                if remove_path(&rollback).and_then(|_| remove_path(&staged))
+                    .and_then(|_| sync_directory(&root)).is_err()
+                {
+                    cleanup_required.push(operation_value);
+                    continue;
+                }
+                if had_cleanup { cleaned += 1; }
+                continue;
+            }
+            // This is a roll-forward commit point. Never run the legacy rollback
+            // over a workspace whose derived data may already have been rebuilt.
+            // Until the rebuild is resumed and verified, expose an incomplete result.
+            if snapshot.state() == RestoreState::RebuildingProjections {
+                cleanup_required.push(operation_value);
+                continue;
+            }
+            if snapshot.state() == RestoreState::CleanupRequired {
+                cleanup_required.push(operation_value);
+                continue;
+            }
             if matches!(
                 snapshot.state(),
                 RestoreState::Applying
@@ -771,6 +884,10 @@ impl LocalBackupRestoreStore {
                     continue;
                 }
                 if restore_slots(&root, &self.target_slots(workspace_id), generation).is_err() {
+                    cleanup_required.push(operation_value);
+                    continue;
+                }
+                if self.invalidate_restored_inbox_index(workspace_id).is_err() {
                     cleanup_required.push(operation_value);
                     continue;
                 }
@@ -873,6 +990,15 @@ impl BackupRestoreStore for LocalBackupRestoreStore {
             store.finalize_restore_admitted(workspace_id, operation_id)
         })
     }
+    fn begin_projection_rebuild(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        operation_id: &BackupJobId,
+    ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError> {
+        self.with_owned_admission(workspace_id, |store, _| {
+            store.begin_projection_rebuild_admitted(workspace_id, operation_id)
+        })
+    }
     fn cancel_restore(
         &mut self,
         workspace_id: &WorkspaceId,
@@ -967,6 +1093,14 @@ impl BackupRestoreStore for AdmittedLocalBackupRestoreStore<'_, '_> {
         self.check_workspace(workspace_id)?;
         self.store
             .finalize_restore_admitted(workspace_id, operation_id)
+    }
+    fn begin_projection_rebuild(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        operation_id: &BackupJobId,
+    ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError> {
+        self.check_workspace(workspace_id)?;
+        self.store.begin_projection_rebuild_admitted(workspace_id, operation_id)
     }
     fn cancel_restore(
         &mut self,
@@ -1141,7 +1275,7 @@ fn restore_slots(
     slots: &[TargetSlot],
     generation: LocalMutationGeneration,
 ) -> Result<(), BackupRestoreStoreError> {
-    let markers = validate_restore_slots(root, slots, true)?;
+    let markers = validate_restore_slots(root, slots, true, false)?;
     authorize_recovery_generation(root, slots, generation)?;
     // Claim this retry durably before any target move. A later admission invalidates
     // ambiguous absence even when the bytes happen to match an old fingerprint.
@@ -1205,7 +1339,7 @@ fn restore_slots(
     }
     // At this point all current targets match the preimage and markers are absent.
     // Interrupted private cleanup can therefore be retried without deleting current data.
-    validate_restore_slots(root, slots, true)?;
+    validate_restore_slots(root, slots, true, false)?;
     remove_path(&root.join("discarded"))?;
     sync_directory(root)?;
     Ok(())
@@ -1315,10 +1449,20 @@ fn valid_fingerprint(value: &str) -> bool {
             })
 }
 
+fn validate_authoritative_after(root: &Path, slots: &[TargetSlot]) -> Result<(), BackupRestoreStoreError> {
+    for (slot, checkpoint) in slots.iter().zip(load_target_checkpoints(root, slots)?) {
+        if slot.replacement && fingerprint_restore_slot(&slot.target).map_err(map_package_error)? != checkpoint.after {
+            return Err(BackupRestoreStoreError::Conflict);
+        }
+    }
+    Ok(())
+}
+
 fn validate_restore_slots(
     root: &Path,
     slots: &[TargetSlot],
     allow_undo: bool,
+    allow_rebuilt_projections: bool,
 ) -> Result<Vec<Option<SlotMarker>>, BackupRestoreStoreError> {
     let checkpoints = load_target_checkpoints(root, slots)?;
     let mut markers = Vec::with_capacity(slots.len());
@@ -1359,6 +1503,7 @@ fn validate_restore_slots(
             }
             let pending = preimage == checkpoint.before
                 && (current == checkpoint.after
+                    || (allow_rebuilt_projections && !slot.replacement)
                     || (matches!(
                         marker._phase,
                         SlotMarkerPhase::Intent | SlotMarkerPhase::RollingBack
@@ -1702,6 +1847,7 @@ fn state_name(state: RestoreState) -> &'static str {
         RestoreState::Staging => "staging",
         RestoreState::Applying => "applying",
         RestoreState::Reopening => "reopening",
+        RestoreState::RebuildingProjections => "rebuilding_projections",
         RestoreState::RollbackRequired => "rollback_required",
         RestoreState::RecoveryRequired => "recovery_required",
         RestoreState::RolledBack => "rolled_back",
@@ -1717,6 +1863,7 @@ fn parse_state(value: &str) -> Result<RestoreState, BackupRestoreStoreError> {
         "staging" => Ok(RestoreState::Staging),
         "applying" => Ok(RestoreState::Applying),
         "reopening" => Ok(RestoreState::Reopening),
+        "rebuilding_projections" => Ok(RestoreState::RebuildingProjections),
         "rollback_required" => Ok(RestoreState::RollbackRequired),
         "recovery_required" => Ok(RestoreState::RecoveryRequired),
         "rolled_back" => Ok(RestoreState::RolledBack),

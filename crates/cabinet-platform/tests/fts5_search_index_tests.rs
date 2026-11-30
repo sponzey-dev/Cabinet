@@ -34,6 +34,25 @@ use cabinet_ports::search_index::{
 use cabinet_usecases::asset_search_projection_worker::AssetSearchProjectionWorkerPolicy;
 
 #[test]
+fn document_projection_readback_requires_exact_content_and_tags() {
+    let workspace = WorkspaceId::new("workspace").unwrap();
+    let mut index = Fts5SearchIndex::in_memory().unwrap();
+    let make = |body: &str, tag: &str| SearchDocumentRecord::new(
+        DocumentId::new("document").unwrap(), DocumentTitle::new("제목").unwrap(),
+        DocumentPath::new("document.md").unwrap(),
+        DocumentBody::new(body, DocumentBodyPolicy::new(1024).unwrap()).unwrap(),
+    ).with_tags(vec![SearchProjectionTag::new(tag).unwrap()]).unwrap();
+    let expected = make("한글 본문", "태그");
+    assert!(!index.matches_document_projection(&workspace, &expected).unwrap());
+    index.upsert_document(&workspace, expected.clone()).unwrap();
+    assert!(index.matches_document_projection(&workspace, &expected).unwrap());
+    assert!(!index.matches_document_projection(&workspace, &make("다른 본문", "태그")).unwrap());
+    assert!(!index.matches_document_projection(&workspace, &make("한글 본문", "다른태그")).unwrap());
+    index.delete_document(&workspace, expected.document_id()).unwrap();
+    assert!(!index.matches_document_projection(&workspace, &expected).unwrap());
+}
+
+#[test]
 fn warm_reader_does_not_backfill_missing_projection_keys() {
     let root = std::env::temp_dir().join(format!("cabinet-fts5-read-only-backfill-{}", std::process::id()));
     let _ = std::fs::remove_file(&root);

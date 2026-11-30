@@ -35,6 +35,14 @@ pub trait BackupRestoreStore {
         operation_id: &BackupJobId,
     ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError>;
 
+    /// Persist the commit to roll forward only after validating all applied slots.
+    /// Derived work must already be durably enqueued under the same workspace lease.
+    fn begin_projection_rebuild(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        operation_id: &BackupJobId,
+    ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError>;
+
     fn cancel_restore(
         &mut self,
         workspace_id: &WorkspaceId,

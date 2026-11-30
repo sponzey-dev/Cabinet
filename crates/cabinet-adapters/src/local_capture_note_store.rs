@@ -206,7 +206,7 @@ impl LocalCaptureNoteStore {
             .map_err(map_metadata_read_error)
     }
 
-    fn invalidate_inbox_index(
+    pub(crate) fn invalidate_inbox_index(
         &self,
         workspace: &WorkspaceId,
     ) -> Result<(), CaptureInboxMetadataRepositoryError> {

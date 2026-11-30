@@ -24,6 +24,15 @@ pub(crate) struct SelectedSearchProjectionWriter {
 }
 
 impl SelectedSearchProjectionWriter {
+    pub(crate) fn list_projected_assets(&self, workspace: &WorkspaceId, limit: usize) -> Result<Vec<AssetId>, AssetSearchError> {
+        self.reader.list_projected_assets(workspace, limit)
+    }
+    pub(crate) fn list_projected_documents(&self, workspace: &WorkspaceId, limit: usize) -> Result<Vec<DocumentId>, SearchIndexError> {
+        self.reader.list_projected_documents(workspace, limit)
+    }
+    pub(crate) fn matches_document_projection(&self, workspace: &WorkspaceId, record: &SearchDocumentRecord) -> Result<bool, SearchIndexError> {
+        self.reader.matches_document_projection(workspace, record)
+    }
     /// Receives an admitted initialized reader after any required whole-store backfill.
     /// Construction does no I/O; each effect requires the caller's live scoped authority.
     pub(crate) fn new(path: PathBuf, reader: Fts5SearchIndex) -> Self {

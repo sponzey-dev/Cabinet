@@ -58,6 +58,7 @@ export function createDesktopDocumentEmptyStateElement(
     onSearchOpen: callbacks.onSearchOpen,
     onSearch: callbacks.onSearch,
     documentShortcuts: options.documentShortcuts,
+    sidebarAfterDocumentTree: options.sidebarAfterDocumentTree,
     content: e(
       "main",
       { className: "document-empty-main" },

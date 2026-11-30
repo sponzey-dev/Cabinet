@@ -138,7 +138,7 @@ use cabinet_ports::asset_import_operation_repository::{
 };
 use cabinet_ports::asset_import_source::AssetImportSource;
 use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
-use cabinet_ports::backup_restore::{BackupRestoreStore, WorkspaceRestoreHandoff, WorkspaceRestoreHandoffError};
+use cabinet_ports::backup_restore::{WorkspaceRestoreHandoff, WorkspaceRestoreHandoffError};
 use cabinet_ports::canvas_graph_projection::CanvasGraphRelationProjectionError;
 use cabinet_ports::capture_note_draft::{CaptureNoteDraft, CaptureNoteDraftPort};
 use cabinet_ports::current_document_projection_catalog::CurrentDocumentProjectionCatalog;
@@ -598,6 +598,8 @@ pub struct PackagedTopologyScaleCompletionRequest {
     pub app_fingerprint: String,
     pub profile_count: u32,
     pub finding_ids: Vec<String>,
+    #[serde(default)]
+    pub metric_rows: Vec<String>,
 }
 
 pub fn validate_packaged_topology_scale_completion(
@@ -633,6 +635,18 @@ pub fn validate_packaged_topology_scale_completion(
     }
     if request.marker != "topology_scale_budget=passed" || !request.finding_ids.is_empty() {
         return Err("PACKAGED_TOPOLOGY_SCALE_BUDGET_FAILED");
+    }
+    if request.metric_rows.len() != 3 || !["1000", "5000", "10000"].iter().all(|expected| {
+        request.metric_rows.iter().filter(|row| {
+            if row.len() > 512 { return false; }
+            let fields: Vec<_> = row.split(',').collect();
+            fields.len() == 28 && fields[0] == *expected && fields.iter().all(|value| {
+                !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'.' | b'e' | b'E' | b'+' | b'-'))
+                    && value.parse::<f64>().is_ok_and(|number| number.is_finite() && number >= 0.0)
+            })
+        }).count() == 1
+    }) {
+        return Err("PACKAGED_TOPOLOGY_SCALE_METRICS_INVALID");
     }
     Ok(())
 }
@@ -2999,6 +3013,78 @@ struct DesktopProjectionState {
 }
 
 impl DesktopProjectionRuntime {
+    /// Under restore's whole-store exclusion, retire queue work for versions no
+    /// longer current and remove search rows for documents absent from the
+    /// restored current catalog. These effects are idempotent on retry.
+    fn prepare_restored_workspace(&self, workspace_id: &str, claims: &impl LocalWorkspaceMutationOrigin,
+        reservations: &impl AssetOriginalDeletionOperationRepository) -> Result<(), &'static str> {
+        use cabinet_domain::projection_work::{ProjectionWorkEvent, ProjectionWorkState};
+        use cabinet_ports::search_index::SearchIndex;
+        use cabinet_ports::asset_search_index::{AssetSearchProjectionWriter, AssetSearchProjectionRecordReader};
+        use cabinet_domain::asset::AssetLifecycleState;
+        let workspace = WorkspaceId::new(workspace_id).map_err(|_| "RESTORE_INVALID_INPUT")?;
+        let _guard = AcquireWorkspaceAssetMutationGuardUsecase::new()
+            .execute(&workspace, WorkspaceAssetMutationScope::WorkspaceSnapshot, claims, reservations)
+            .map_err(|_| "RESTORE_PROJECTION_ADMISSION_FAILED")?;
+        let mut state = self.state.lock().map_err(|_| "RESTORE_PROJECTION_RUNTIME_INVALID")?;
+        let identities = state.current_documents.list_current_projection_identities(&workspace, 100_000)
+            .map_err(|_| "RESTORE_PROJECTION_RECONCILE_FAILED")?;
+        let current = identities.into_iter().map(|i| (i.document_id().as_str().to_string(), i.version_id().as_str().to_string()))
+            .collect::<std::collections::HashMap<_, _>>();
+        let works = state.work.list_resumable(300_001).map_err(|_| "RESTORE_PROJECTION_REPOSITORY_UNAVAILABLE")?;
+        if works.len() > 300_000 { return Err("RESTORE_PROJECTION_PROCESSING_INCOMPLETE"); }
+        let indexed = state.search.list_projected_documents(&workspace, 100_000)
+            .map_err(|_| "RESTORE_SEARCH_READBACK_FAILED")?;
+        let assets = state.asset_metadata.list_records_complete(&workspace, 100_000)
+            .map_err(|_| "RESTORE_ASSET_SEARCH_READBACK_FAILED")?;
+        let indexed_assets = state.search.list_projected_assets(&workspace, 100_000)
+            .map_err(|_| "RESTORE_ASSET_SEARCH_READBACK_FAILED")?;
+        let current_assets = assets.iter().map(|record| record.metadata().id().as_str().to_string())
+            .collect::<std::collections::HashSet<_>>();
+        for document in indexed {
+            if !current.contains_key(document.as_str()) {
+                state.search.delete_document(&workspace, &document).map_err(|_| "RESTORE_SEARCH_CLEANUP_FAILED")?;
+            }
+        }
+        for asset in indexed_assets {
+            if !current_assets.contains(asset.as_str()) {
+                state.search.delete_asset_projection(&workspace, &asset).map_err(|_| "RESTORE_ASSET_SEARCH_CLEANUP_FAILED")?;
+            }
+        }
+        for record in assets {
+            let asset = record.metadata().id().clone();
+            let expected = if matches!(record.lifecycle(), AssetLifecycleState::Archived | AssetLifecycleState::Missing) {
+                None
+            } else { Some(record.metadata().clone()) };
+            let actual = state.search.read_asset_projection(&workspace, &asset)
+                .map_err(|_| "RESTORE_ASSET_SEARCH_READBACK_FAILED")?;
+            if actual != expected {
+                state.search.upsert_asset_projection(&workspace, record).map_err(|_| "RESTORE_ASSET_SEARCH_REBUILD_FAILED")?;
+                if state.search.read_asset_projection(&workspace, &asset)
+                    .map_err(|_| "RESTORE_ASSET_SEARCH_READBACK_FAILED")? != expected {
+                    return Err("RESTORE_ASSET_SEARCH_READBACK_FAILED");
+                }
+            }
+        }
+        for work in works {
+            let id = work.identity();
+            if id.workspace_id() != &workspace { continue; }
+            let is_current = current.get(id.document_id().as_str()).is_some_and(|v| v == id.version_id().as_str());
+            if is_current && id.change_kind() != ProjectionChangeKind::Deleted { continue; }
+            let indexing = match work.state() {
+                ProjectionWorkState::Indexing => work,
+                ProjectionWorkState::Pending | ProjectionWorkState::RetryScheduled => {
+                    let next = work.transition(ProjectionWorkEvent::Start).map_err(|_| "RESTORE_PROJECTION_QUEUE_INVALID")?;
+                    state.work.replace(next.clone(), work.state()).map_err(|_| "RESTORE_PROJECTION_REPOSITORY_UNAVAILABLE")?;
+                    next
+                }
+                _ => return Err("RESTORE_PROJECTION_QUEUE_INVALID"),
+            };
+            let failed = indexing.transition(ProjectionWorkEvent::Failed).map_err(|_| "RESTORE_PROJECTION_QUEUE_INVALID")?;
+            state.work.replace(failed, ProjectionWorkState::Indexing).map_err(|_| "RESTORE_PROJECTION_REPOSITORY_UNAVAILABLE")?;
+        }
+        Ok(())
+    }
     pub fn open_or_recover(
         app_data_root: PathBuf,
         max_body_bytes: usize,
@@ -12849,6 +12935,7 @@ pub struct DesktopBackupRecoveryRuntime {
     projection_batch_limit: usize,
     projection_max_attempts: u32,
     product_events: Arc<Mutex<Vec<DesktopBackupProductEvent>>>,
+    rebuild_errors: Arc<Mutex<std::collections::HashMap<(String, String), &'static str>>>,
 }
 
 impl DesktopBackupRecoveryRuntime {
@@ -12888,6 +12975,7 @@ impl DesktopBackupRecoveryRuntime {
             projection_batch_limit,
             projection_max_attempts,
             product_events: Arc::new(Mutex::new(Vec::new())),
+            rebuild_errors: Arc::new(Mutex::new(std::collections::HashMap::new())),
         })
     }
 
@@ -13113,7 +13201,7 @@ impl DesktopBackupRecoveryRuntime {
         &self,
         request: DesktopRestoreConfirmRequestDto,
     ) -> DesktopBackupRecoveryResponse {
-        self.confirm_with_handoff(request.clone(), || self.enqueue_restore_projections(&request.workspace_id))
+        self.run_restore_operation(request)
     }
 
     fn confirm_with_handoff(
@@ -13255,27 +13343,43 @@ impl DesktopBackupRecoveryRuntime {
         handoff: impl FnOnce() -> Result<(), &'static str>,
     ) -> DesktopBackupRecoveryResponse {
         let mut response = self.confirm_with_handoff(request.clone(), handoff);
-        if response.ok && response.state == "Completed" {
+        if response.ok && response.state == "RebuildingProjections" {
             self.logger().push(DesktopBackupProductEvent::Operation {
                 event_name: "restore.projection_rebuild.requested".into(),
                 state: "Pending".into(),
                 error_code: None,
             });
-            if let Err(error_code) = self.process_restored_projections(&request.workspace_id) {
-                self.mark_projection_rebuild_failed(
-                    &request.workspace_id, &request.operation_id, error_code, &mut response,
-                );
-            } else {
+            let outcome = self.finish_restored_projections(&request.workspace_id, &request.operation_id);
+            if outcome == Ok(RestoreState::Completed) {
+                if let Ok(mut errors) = self.rebuild_errors.lock() {
+                    errors.remove(&(request.workspace_id.clone(), request.operation_id.clone()));
+                }
                 self.logger().push(DesktopBackupProductEvent::Operation {
                     event_name: "restore.projection_rebuild.completed".into(),
                     state: "Completed".into(),
                     error_code: None,
                 });
+                response.state = "Completed".into();
+            } else {
+                // Durable status remains rebuilding or cleanup-required and is
+                // never reported as a successful completed operation.
+                let code = outcome.err().unwrap_or("RESTORE_PROJECTION_CLEANUP_REQUIRED");
+                if let Ok(mut errors) = self.rebuild_errors.lock() {
+                    errors.insert((request.workspace_id.clone(), request.operation_id.clone()), code);
+                }
+                response.ok = false;
+                response.state = match outcome {
+                    Ok(state) => restore_state_name(state).into(),
+                    Err(_) => "RecoveryRequired".into(),
+                };
+                response.error_code = Some(code.into());
+                response.retryable = true;
             }
         }
         response
     }
 
+    #[cfg(test)]
     fn process_restored_projections(&self, workspace_id: &str) -> Result<(), &'static str> {
         let projection = DesktopProjectionRuntime::new(
             self.root.clone(),
@@ -13284,6 +13388,36 @@ impl DesktopBackupRecoveryRuntime {
             self.projection_max_attempts,
         )
         .map_err(|_| "RESTORE_PROJECTION_RUNTIME_INVALID")?;
+        let claims = LocalWorkspaceMutationClaim::new(self.root.clone());
+        let reservations = DurableAssetOriginalDeletionOperationRepository::new(self.root.clone());
+        self.process_restored_projections_with_admission(&projection, workspace_id, &claims, &reservations, None)
+    }
+
+    fn finish_restored_projections(&self, workspace_id: &str, operation_id: &str) -> Result<RestoreState, &'static str> {
+        let workspace = WorkspaceId::new(workspace_id).map_err(|_| "RESTORE_INVALID_INPUT")?;
+        let operation = BackupJobId::new(operation_id).map_err(|_| "RESTORE_INVALID_INPUT")?;
+        // Construct before acquiring the whole-store lease: initialization may
+        // need its own admission for revision migration.
+        let projection = DesktopProjectionRuntime::new(self.root.clone(), self.projection_body_max_bytes,
+            self.projection_batch_limit, self.projection_max_attempts)
+            .map_err(|_| "RESTORE_PROJECTION_RUNTIME_INVALID")?;
+        let mut error_code = None;
+        let result = LocalBackupRestoreStore::new(self.root.clone(), self.policy)
+            .finish_projection_rebuild(&workspace, &operation, |claims, reservations| {
+                self.enqueue_restore_projections(workspace_id)
+                    .and_then(|_| projection.prepare_restored_workspace(workspace_id, claims, reservations))
+                    .and_then(|_| self.process_restored_projections_with_admission(&projection, workspace_id,
+                        claims, reservations, Some(reservations))).map_err(|error| {
+                        error_code = Some(error);
+                        cabinet_ports::backup_restore::BackupRestoreStoreError::StorageUnavailable
+                    })
+            });
+        result.map(|snapshot| snapshot.state()).map_err(|_| error_code.unwrap_or("RESTORE_PROJECTION_FINALIZE_FAILED"))
+    }
+
+    fn process_restored_projections_with_admission(&self, projection: &DesktopProjectionRuntime, workspace_id: &str,
+        claims: &impl LocalWorkspaceMutationOrigin, reservations: &impl AssetOriginalDeletionOperationRepository,
+        snapshot: Option<&NoActiveAssetDeletionSnapshot>) -> Result<(), &'static str> {
         for _ in 0..=self.projection_max_attempts {
             let pending_count = DurableProjectionWorkRepository::new(self.root.clone())
                 .list_resumable(300_000)
@@ -13295,7 +13429,7 @@ impl DesktopBackupRecoveryRuntime {
                 .saturating_add(1);
             let mut drained = false;
             for _ in 0..max_runs {
-                let processed = projection.run_once();
+                let processed = projection.run_once_with_admission(claims, reservations, snapshot);
                 if !processed.ok {
                     return Err("RESTORE_PROJECTION_PROCESSING_FAILED");
                 }
@@ -13310,36 +13444,51 @@ impl DesktopBackupRecoveryRuntime {
             if !drained {
                 return Err("RESTORE_PROJECTION_PROCESSING_INCOMPLETE");
             }
-            let reconciled = projection.reconcile_current(workspace_id, 100_000);
+            let reconciled = projection.reconcile_current_with_admission(workspace_id, 100_000, claims, reservations, snapshot);
             if !reconciled.ok {
                 return Err("RESTORE_PROJECTION_RECONCILE_FAILED");
             }
             if reconciled.ready_document_count == reconciled.document_count {
-                return Ok(());
+                // Ready queue records alone are not durable Graph readback: a
+                // projection may have been removed after its work completed.
+                use cabinet_ports::graph_projection::GraphProjectionStore;
+                let workspace = WorkspaceId::new(workspace_id).map_err(|_| "RESTORE_INVALID_INPUT")?;
+                let state = projection.state.lock().map_err(|_| "RESTORE_PROJECTION_RUNTIME_INVALID")?;
+                let identities = state.current_documents.list_current_projection_identities(&workspace, 100_000)
+                    .map_err(|_| "RESTORE_PROJECTION_RECONCILE_FAILED")?;
+                let mut stale = Vec::new();
+                for identity in identities {
+                    let graph = state.graphs.get_projection(&workspace, identity.document_id())
+                        .map_err(|_| "RESTORE_GRAPH_READBACK_FAILED")?;
+                    let graph_matches = graph.as_ref().is_some_and(|graph| graph.freshness_revision() == identity.version_id().as_str());
+                    let current = state.documents.get_current_by_id(&workspace, identity.document_id())
+                        .map_err(|_| "RESTORE_SEARCH_READBACK_FAILED")?
+                        .ok_or("RESTORE_SEARCH_READBACK_FAILED")?;
+                    let parsed = state.parser.parse(current.body()).map_err(|_| "RESTORE_SEARCH_READBACK_FAILED")?;
+                    let tags = parsed.tags().iter().map(|tag| cabinet_ports::search_index::SearchProjectionTag::new(tag.as_str()))
+                        .collect::<Result<Vec<_>, _>>().map_err(|_| "RESTORE_SEARCH_READBACK_FAILED")?;
+                    let record = cabinet_ports::search_index::SearchDocumentRecord::new(
+                        current.document_id().clone(), current.metadata().title().clone(), current.path().clone(), current.body().clone(),
+                    ).with_tags(tags).map_err(|_| "RESTORE_SEARCH_READBACK_FAILED")?;
+                    let search_matches = state.search.matches_document_projection(&workspace, &record)
+                        .map_err(|_| "RESTORE_SEARCH_READBACK_FAILED")?;
+                    if !graph_matches || !search_matches {
+                        stale.push(identity.document_id().clone());
+                    }
+                }
+                drop(state);
+                if stale.is_empty() { return Ok(()); }
+                for document in stale {
+                    let queued = projection.request_reindex_with_admission(workspace_id, document.as_str(), claims, reservations, snapshot);
+                    if !queued.ok { return Err("RESTORE_PROJECTION_REINDEX_FAILED"); }
+                }
+                continue;
             }
             if reconciled.enqueued_count == 0 && reconciled.reset_count == 0 {
                 return Err("RESTORE_PROJECTION_PROCESSING_FAILED");
             }
         }
         Err("RESTORE_PROJECTION_PROCESSING_INCOMPLETE")
-    }
-
-    fn mark_projection_rebuild_failed(
-        &self,
-        workspace_id: &str,
-        operation_id: &str,
-        error_code: &'static str,
-        response: &mut DesktopBackupRecoveryResponse,
-    ) {
-        let workspace = WorkspaceId::new(workspace_id);
-        let operation = BackupJobId::new(operation_id);
-        let mut restores = LocalBackupRestoreStore::new(self.root.clone(), self.policy);
-        let persisted = match (workspace, operation) {
-            (Ok(workspace), Ok(operation)) => restores.mark_cleanup_required(&workspace, &operation)
-                .is_ok_and(|snapshot| snapshot.state() == RestoreState::CleanupRequired),
-            _ => false,
-        };
-        self.projection_rebuild_failure_response(persisted, RestoreState::CleanupRequired, error_code, response);
     }
 
     fn projection_rebuild_failure_response(
@@ -13378,7 +13527,24 @@ impl DesktopBackupRecoveryRuntime {
             ),
             &restores,
         ) {
-            Ok(output) => restore_operation_response(output),
+            Ok(output) => {
+                let mut response = restore_operation_response(output);
+                if response.state == "RebuildingProjections" {
+                    match self.rebuild_errors.lock() {
+                        Ok(errors) => if let Some(code) = errors.get(&(request.workspace_id.clone(), request.operation_id.clone())) {
+                            response.state = "RecoveryRequired".into();
+                            response.error_code = Some((*code).into());
+                            response.retryable = true;
+                        },
+                        Err(_) => {
+                            response.state = "RecoveryRequired".into();
+                            response.error_code = Some("RESTORE_PROJECTION_STATUS_UNAVAILABLE".into());
+                            response.retryable = true;
+                        }
+                    }
+                }
+                response
+            },
             Err(error) => DesktopBackupRecoveryResponse::failure(
                 "Failed",
                 error.code(),
@@ -13434,11 +13600,25 @@ impl DesktopBackupRecoveryRuntime {
             &mut logger,
         ) {
             Ok(output) => {
+                let mut remaining = Vec::new();
+                for operation_id in output.cleanup_required_operation_ids() {
+                    let store = LocalBackupRestoreStore::new(self.root.clone(), self.policy);
+                    let state = GetBackupRestoreOperationUsecase::new().execute(
+                        GetBackupRestoreOperationInput::new("local-user", &request.workspace_id, operation_id), &store);
+                    if !state.is_ok_and(|value| matches!(value.state(), RestoreState::RebuildingProjections | RestoreState::CleanupRequired))
+                        || self.finish_restored_projections(&request.workspace_id, operation_id)
+                            != Ok(RestoreState::Completed)
+                    {
+                        remaining.push(operation_id.clone());
+                    } else if let Ok(mut errors) = self.rebuild_errors.lock() {
+                        errors.remove(&(request.workspace_id.clone(), operation_id.clone()));
+                    }
+                }
                 let mut response = DesktopBackupRecoveryResponse::success("Completed", None);
                 response.recovery = Some(DesktopStartupRecoveryDto {
                     cleaned_staging_count: output.cleaned_staging_count(),
                     rolled_back_operation_ids: output.rolled_back_operation_ids().to_vec(),
-                    cleanup_required_operation_ids: output.cleanup_required_operation_ids().to_vec(),
+                    cleanup_required_operation_ids: remaining,
                 });
                 response
             }
@@ -13606,6 +13786,7 @@ const fn restore_state_name(state: RestoreState) -> &'static str {
         RestoreState::Staging => "Staging",
         RestoreState::Applying => "Applying",
         RestoreState::Reopening => "Reopening",
+        RestoreState::RebuildingProjections => "RebuildingProjections",
         RestoreState::CleanupRequired => "CleanupRequired",
         RestoreState::RollbackRequired => "RollbackRequired",
         RestoreState::RecoveryRequired => "RecoveryRequired",
@@ -14282,6 +14463,379 @@ mod tests {
         ).expect("workspace available after handoff and worker drain");
         drop(lease);
         drop(contender.acquire_store_exclusive().expect("store available after handoff"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_rebuild_runs_workers_without_publishing_completion() {
+        let (root, runtime, request) = seed_backup_handoff_fixture("worker-before-finalize");
+        let result = runtime.confirm_with_handoff(request.clone(), || runtime.enqueue_restore_projections(&request.workspace_id));
+        assert!(result.ok, "projection processing: {:?}", result.error_code);
+        assert_eq!(result.state, "RebuildingProjections");
+        runtime.process_restored_projections(&request.workspace_id).unwrap();
+        assert_eq!(runtime.restore_operation_status(DesktopRestoreCancelRequestDto {
+            workspace_id: request.workspace_id.clone(), operation_id: request.operation_id,
+        }).state, "RebuildingProjections");
+        let projection = DesktopProjectionRuntime::new(root.clone(), 1024 * 1024, 100, 3).unwrap();
+        let freshness = projection.reconcile_current(&request.workspace_id, 100_000);
+        assert!(freshness.ok);
+        assert_eq!(freshness.ready_document_count, freshness.document_count);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn backup_restore_status_waits_for_enqueued_projections() {
+        let (root, runtime, request) = seed_backup_handoff_fixture("status-projections");
+        let applied = runtime.confirm_with_handoff(request.clone(), || runtime.enqueue_restore_projections(&request.workspace_id));
+        assert!(applied.ok, "restore application: {:?}", applied.error_code);
+        let status_request = DesktopRestoreCancelRequestDto {
+            workspace_id: request.workspace_id.clone(),
+            operation_id: request.operation_id.clone(),
+        };
+        assert_eq!(runtime.restore_operation_status(status_request.clone()).state, "RebuildingProjections");
+        let reopened = DesktopBackupRecoveryRuntime::new(root.clone(), 100, 1024 * 1024).unwrap();
+        assert_eq!(
+            reopened.restore_operation_status(status_request.clone()).state, "RebuildingProjections",
+            "restarting the runtime must not report unfinished projection work as completed"
+        );
+        assert_eq!(runtime.finish_restored_projections(&request.workspace_id, &request.operation_id).unwrap(), RestoreState::Completed);
+        assert_eq!(runtime.restore_operation_status(status_request.clone()).state, "Completed");
+        let authoring = DesktopDocumentMutationRuntime::new(root.clone(), 1024 * 1024).unwrap();
+        assert!(authoring.execute(DesktopDocumentMutationRequestDto::Create {
+            operation_id: "later-create".into(), workspace_id: "workspace-1".into(),
+            document_id: "later-document".into(), body: "later".into(),
+            author: "local-user".into(), summary: "created".into(),
+        }).ok);
+        assert_eq!(
+            runtime.restore_operation_status(status_request).state, "Completed",
+            "later document changes must not reopen a completed restore"
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn cleanup_retry_preserves_newer_document_and_refuses_old_snapshot() {
+        use cabinet_ports::backup_restore::BackupRestoreStore;
+        let (root, runtime, request) = seed_backup_handoff_fixture("cleanup-newer-document");
+        assert_eq!(runtime.run_restore_operation(request.clone()).state, "Completed");
+        let authoring = DesktopDocumentMutationRuntime::new(root.clone(), 1024 * 1024).unwrap();
+        assert!(authoring.execute(DesktopDocumentMutationRequestDto::Create {
+            operation_id: "after-restore".into(), workspace_id: request.workspace_id.clone(), document_id: "newer-document".into(),
+            body: "newer content".into(), author: "local-user".into(), summary: "created".into(),
+        }).ok);
+        let workspace = WorkspaceId::new(&request.workspace_id).unwrap();
+        let operation = BackupJobId::new(&request.operation_id).unwrap();
+        LocalBackupRestoreStore::new(root.clone(), runtime.policy).mark_cleanup_required(&workspace, &operation).unwrap();
+        let recovery = runtime.recover_startup(DesktopBackupRecoveryRequestDto { workspace_id: request.workspace_id });
+        assert_eq!(recovery.recovery.unwrap().cleanup_required_operation_ids, vec!["operation-1"]);
+        assert!(root.join("authoring-current/workspace-1/documents/by-id/newer-document/body.md").exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn completed_restore_cleanup_required_can_retry_after_verification() {
+        use cabinet_ports::backup_restore::BackupRestoreStore;
+        let (root, runtime, request) = seed_backup_handoff_fixture("cleanup-retry");
+        assert_eq!(runtime.run_restore_operation(request.clone()).state, "Completed");
+        let workspace = WorkspaceId::new(&request.workspace_id).unwrap();
+        let operation = BackupJobId::new(&request.operation_id).unwrap();
+        LocalBackupRestoreStore::new(root.clone(), runtime.policy).mark_cleanup_required(&workspace, &operation).unwrap();
+        let recovery = runtime.recover_startup(DesktopBackupRecoveryRequestDto { workspace_id: request.workspace_id.clone() });
+        assert!(recovery.ok);
+        assert!(recovery.recovery.unwrap().cleanup_required_operation_ids.is_empty());
+        assert_eq!(runtime.restore_operation_status(DesktopRestoreCancelRequestDto {
+            workspace_id: request.workspace_id, operation_id: request.operation_id,
+        }).state, "Completed");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rebuild_failure_status_clears_when_same_operation_recovers() {
+        let (root, runtime, request) = seed_backup_handoff_fixture("rebuild-retry-visible");
+        assert!(runtime.confirm_with_handoff(request.clone(), || runtime.enqueue_restore_projections(&request.workspace_id)).ok);
+        runtime.rebuild_errors.lock().unwrap().insert((request.workspace_id.clone(), request.operation_id.clone()), "RESTORE_PROJECTION_PROCESSING_FAILED");
+        let status_request = DesktopRestoreCancelRequestDto { workspace_id: request.workspace_id.clone(), operation_id: request.operation_id.clone() };
+        assert_eq!(runtime.restore_operation_status(status_request.clone()).state, "RecoveryRequired");
+        let recovered = runtime.recover_startup(DesktopBackupRecoveryRequestDto { workspace_id: request.workspace_id });
+        assert!(recovered.ok);
+        assert!(recovered.recovery.unwrap().cleanup_required_operation_ids.is_empty());
+        assert_eq!(runtime.restore_operation_status(status_request).state, "Completed");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn failed_projection_rebuild_surfaces_retryable_recovery_state() {
+        let (root, runtime, request) = seed_backup_handoff_fixture("rebuild-failure-visible");
+        let result = runtime.run_restore_operation_with_handoff(request.clone(), || {
+            runtime.enqueue_restore_projections(&request.workspace_id)?;
+            std::fs::write(root.join("search-projection.sqlite"), b"synthetic corruption").unwrap();
+            Ok(())
+        });
+        assert!(!result.ok);
+        let status = runtime.restore_operation_status(DesktopRestoreCancelRequestDto {
+            workspace_id: request.workspace_id, operation_id: request.operation_id,
+        });
+        assert_eq!(status.state, "RecoveryRequired");
+        assert!(status.retryable);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_rebuilds_missing_search_before_completion() {
+        let (root, runtime, request) = seed_backup_handoff_fixture("missing-search-readback");
+        assert!(runtime.confirm_with_handoff(request.clone(), || runtime.enqueue_restore_projections(&request.workspace_id)).ok);
+        runtime.process_restored_projections(&request.workspace_id).unwrap();
+        let catalog = LocalCurrentDocumentProjectionCatalog::new(root.clone());
+        let workspace = WorkspaceId::new(&request.workspace_id).unwrap();
+        let identities = catalog.list_current_projection_identities(&workspace, 100_000).unwrap();
+        assert!(!identities.is_empty());
+        let mut search = Fts5SearchIndex::open(&root.join("search-projection.sqlite")).unwrap();
+        use cabinet_ports::search_index::SearchIndex;
+        search.delete_document(&workspace, identities[0].document_id()).unwrap();
+        drop(search);
+        assert_eq!(runtime.finish_restored_projections(&request.workspace_id, &request.operation_id).unwrap(), RestoreState::Completed);
+        assert_eq!(runtime.restore_operation_status(DesktopRestoreCancelRequestDto {
+            workspace_id: request.workspace_id, operation_id: request.operation_id,
+        }).state, "Completed");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_rebuilds_missing_graph_before_completion() {
+        let (root, runtime, request) = seed_backup_handoff_fixture("missing-graph-readback");
+        assert!(runtime.confirm_with_handoff(request.clone(), || runtime.enqueue_restore_projections(&request.workspace_id)).ok);
+        runtime.process_restored_projections(&request.workspace_id).unwrap();
+        let graph_root = root.join("graph-projections");
+        std::fs::remove_dir_all(graph_root).unwrap();
+        assert_eq!(runtime.finish_restored_projections(&request.workspace_id, &request.operation_id).unwrap(), RestoreState::Completed);
+        assert_eq!(runtime.restore_operation_status(DesktopRestoreCancelRequestDto {
+            workspace_id: request.workspace_id, operation_id: request.operation_id,
+        }).state, "Completed");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn interrupted_projection_rebuild_resumes_same_restore_on_recovery() {
+        let (root, runtime, request) = seed_backup_handoff_fixture("resume-projections");
+        let pending = runtime.confirm_with_handoff(request.clone(), || runtime.enqueue_restore_projections(&request.workspace_id));
+        assert_eq!(pending.state, "RebuildingProjections");
+        drop(runtime);
+        let reopened = DesktopBackupRecoveryRuntime::new(root.clone(), 100, 1024 * 1024).unwrap();
+        let recovery = reopened.recover_startup(DesktopBackupRecoveryRequestDto { workspace_id: request.workspace_id.clone() });
+        assert!(recovery.ok);
+        assert!(recovery.recovery.unwrap().cleanup_required_operation_ids.is_empty());
+        assert_eq!(reopened.restore_operation_status(DesktopRestoreCancelRequestDto {
+            workspace_id: request.workspace_id, operation_id: request.operation_id,
+        }).state, "Completed");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn unfinished_backup_restore_does_not_report_completed_after_runtime_restart() {
+        let (root, runtime, request) = seed_backup_handoff_fixture("restart-projections");
+        assert!(runtime.confirm_with_handoff(request.clone(), || runtime.enqueue_restore_projections(&request.workspace_id)).ok);
+        drop(runtime);
+        let reopened = DesktopBackupRecoveryRuntime::new(root.clone(), 100, 1024 * 1024).unwrap();
+        let status = reopened.restore_operation_status(DesktopRestoreCancelRequestDto {
+            workspace_id: request.workspace_id, operation_id: request.operation_id,
+        });
+        assert_eq!(status.state, "RebuildingProjections");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn completed_backup_restore_status_survives_later_document_creation() {
+        let (root, runtime, request) = seed_backup_handoff_fixture("historical-status");
+        assert_eq!(runtime.run_restore_operation(request.clone()).state, "Completed");
+        let authoring = DesktopDocumentMutationRuntime::new(root.clone(), 1024 * 1024).unwrap();
+        assert!(authoring.execute(DesktopDocumentMutationRequestDto::Create {
+            operation_id: "later-create".into(), workspace_id: "workspace-1".into(),
+            document_id: "later-document".into(), body: "later".into(),
+            author: "local-user".into(), summary: "created".into(),
+        }).ok);
+        let status = runtime.restore_operation_status(DesktopRestoreCancelRequestDto {
+            workspace_id: request.workspace_id, operation_id: request.operation_id,
+        });
+        assert_eq!(status.state, "Completed");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_reconciles_asset_search_to_current_metadata() {
+        use cabinet_domain::asset::{AssetCatalogRecord, AssetExtractionStatus, AssetFileName, AssetId, AssetMediaType, AssetMetadata, AssetPreviewCapability};
+        use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
+        use cabinet_ports::asset_search_index::{AssetSearchProjectionWriter, AssetSearchProjectionRecordReader};
+        let (root, _runtime, _request) = seed_backup_handoff_fixture("asset-search-fields");
+        let workspace = WorkspaceId::new("workspace-1").unwrap();
+        let asset = AssetId::from_sha256_hex(&"b".repeat(64)).unwrap();
+        let make = |name: &str| AssetCatalogRecord::new(AssetMetadata::new(asset.clone(), AssetFileName::new(name).unwrap(),
+            AssetMediaType::new("application/pdf").unwrap(), 12).unwrap(), 1,
+            AssetPreviewCapability::Pdf, AssetExtractionStatus::NotRequested).unwrap();
+        let expected = make("restored-name.pdf");
+        DurableAssetMetadataCatalog::new(root.clone()).put(&workspace, expected.clone()).unwrap();
+        let mut index = Fts5SearchIndex::open(&root.join("search-projection.sqlite")).unwrap();
+        index.upsert_asset_projection(&workspace, make("outdated-name.pdf")).unwrap();
+        drop(index);
+        let projection = DesktopProjectionRuntime::new(root.clone(), 1024 * 1024, 100, 3).unwrap();
+        let claims = LocalWorkspaceMutationClaim::new(root.clone());
+        let reservations = DurableAssetOriginalDeletionOperationRepository::new(root.clone());
+        projection.prepare_restored_workspace("workspace-1", &claims, &reservations).unwrap();
+        let reopened = Fts5SearchIndex::open(&root.join("search-projection.sqlite")).unwrap();
+        assert_eq!(reopened.read_asset_projection(&workspace, &asset).unwrap(), Some(expected.metadata().clone()));
+        drop(reopened);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_removes_asset_search_rows_absent_from_backup() {
+        use cabinet_domain::asset::{AssetCatalogRecord, AssetExtractionStatus, AssetFileName, AssetId, AssetMediaType, AssetMetadata, AssetPreviewCapability};
+        use cabinet_ports::asset_search_index::AssetSearchProjectionWriter;
+        let (root, runtime, request) = seed_backup_handoff_fixture("obsolete-asset-search");
+        let workspace = WorkspaceId::new("workspace-1").unwrap();
+        let asset = AssetId::from_sha256_hex(&"a".repeat(64)).unwrap();
+        let record = AssetCatalogRecord::new(AssetMetadata::new(asset, AssetFileName::new("obsolete-manual.pdf").unwrap(),
+            AssetMediaType::new("application/pdf").unwrap(), 12).unwrap(), 1,
+            AssetPreviewCapability::Pdf, AssetExtractionStatus::NotRequested).unwrap();
+        let mut index = Fts5SearchIndex::open(&root.join("search-projection.sqlite")).unwrap();
+        index.upsert_asset_projection(&workspace, record).unwrap();
+        drop(index);
+        let outcome = runtime.run_restore_operation(request);
+        assert!(outcome.ok, "restore error: {:?}", outcome.error_code);
+        let search = DesktopAssetSearchRuntime::new(root.clone()).unwrap().execute(DesktopAssetSearchRequestDto {
+            workspace_id: "workspace-1".into(), text: "obsolete".into(), limit: 20,
+        });
+        assert!(search.ok);
+        assert!(search.data.unwrap().results.is_empty());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn workspace_home_uses_restored_title_for_surviving_recent_document() {
+        let (root, runtime, restore) = seed_backup_handoff_fixture("home-restored-title");
+        let workspace = WorkspaceId::new("workspace-1").unwrap();
+        let document = DocumentId::new("doc-1").unwrap();
+        let pointer = LocalCurrentDocumentVersionPointer::new(root.join(LOCAL_DOCUMENT_POINTER_ROOT));
+        let version = pointer.load_current_version(&workspace, &document).unwrap().unwrap();
+        let authoring = DesktopDocumentMutationRuntime::new(root.clone(), 1024 * 1024).unwrap();
+        assert!(authoring.execute(DesktopDocumentMutationRequestDto::Update {
+            operation_id: "change-title".into(), workspace_id: "workspace-1".into(), document_id: "doc-1".into(),
+            expected_current_version_id: version.as_str().into(), body: "newer title".into(),
+            author: "local-user".into(), summary: "updated".into(),
+        }).ok);
+        let result = runtime.run_restore_operation(restore);
+        assert!(result.ok, "restore error: {:?}", result.error_code);
+        let home = DesktopWorkspaceHomeRuntime::new(root.clone()).execute(DesktopLocalCommandRequestDto {
+            command_name: "local_workspace_home".into(), payload: DesktopLocalCommandPayloadDto::WorkspaceHome {
+                workspace_id: "workspace-1".into(), recent_documents: 12, favorites: 8, tags: 10, recent_changes: 14, unfinished_items: 6,
+            },
+        });
+        let data = home.data.unwrap();
+        let recent = data.recent_documents.iter().find(|d| d.document_id == "doc-1").unwrap();
+        assert_eq!(recent.title, "body");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_finishes_with_pre_restore_pending_document_work() {
+        let (root, runtime, restore) = seed_backup_handoff_fixture("restore-obsolete-work");
+        let authoring = DesktopDocumentMutationRuntime::new(root.clone(), 1024 * 1024).unwrap();
+        assert!(authoring.execute(DesktopDocumentMutationRequestDto::Create {
+            operation_id: "pending-create".into(), workspace_id: "workspace-1".into(),
+            document_id: "not-in-backup".into(), body: "new document".into(),
+            author: "local-user".into(), summary: "created".into(),
+        }).ok);
+        let result = runtime.run_restore_operation(restore);
+        assert!(result.ok, "restore error: {:?}", result.error_code);
+        assert_eq!(result.state, "Completed");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn workspace_home_excludes_recent_documents_removed_by_backup_restore() {
+        let (root, runtime, restore) = seed_backup_handoff_fixture("home-restore-recent");
+        let authoring = DesktopDocumentMutationRuntime::new(root.clone(), 1024 * 1024).unwrap();
+        assert!(authoring.execute(DesktopDocumentMutationRequestDto::Create {
+            operation_id: "post-backup-create".into(), workspace_id: "workspace-1".into(),
+            document_id: "post-backup-document".into(), body: "post backup".into(),
+            author: "local-user".into(), summary: "created".into(),
+        }).ok);
+        let query = || DesktopLocalCommandRequestDto { command_name: "local_workspace_home".into(),
+            payload: DesktopLocalCommandPayloadDto::WorkspaceHome { workspace_id: "workspace-1".into(),
+                recent_documents: 12, favorites: 8, tags: 10, recent_changes: 14, unfinished_items: 6 } };
+        let home = DesktopWorkspaceHomeRuntime::new(root.clone());
+        assert!(home.execute(query()).data.unwrap().recent_documents.iter().any(|d| d.document_id == "post-backup-document"));
+        let worker = DesktopProjectionRuntime::new(root.clone(), 1024 * 1024, 100, 3).unwrap();
+        for _ in 0..10 {
+            let result = worker.run_once();
+            assert!(result.ok);
+            if result.ready_count == 0 && result.retry_scheduled_count == 0 { break; }
+        }
+        assert_eq!(runtime.run_restore_operation(restore).state, "Completed");
+        let reopened = DesktopWorkspaceHomeRuntime::new(root.clone()).execute(query());
+        assert!(!reopened.data.unwrap().recent_documents.iter().any(|d| d.document_id == "post-backup-document"));
+        let search = DesktopDocumentSearchRuntime::new(root.clone(), DocumentBodyPolicy::new(1024 * 1024).unwrap()).unwrap()
+            .execute(DesktopDocumentSearchRequestDto { workspace_id: "workspace-1".into(), text: "backup".into(), limit: 20 });
+        assert!(search.ok);
+        assert!(!search.data.unwrap().results.iter().any(|d| d.document_id == "post-backup-document"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn workspace_home_recognizes_a_created_backup() {
+        let (root, _runtime, _request) = seed_backup_handoff_fixture("home-backup-status");
+        let request = || DesktopLocalCommandRequestDto {
+                command_name: "local_workspace_home".into(),
+                payload: DesktopLocalCommandPayloadDto::WorkspaceHome {
+                    workspace_id: "workspace-1".into(), recent_documents: 12,
+                    favorites: 8, tags: 10, recent_changes: 14, unfinished_items: 6,
+                },
+            };
+        let home = DesktopWorkspaceHomeRuntime::new(root.clone()).execute(request());
+        assert!(home.ok, "home error: {:?}", home.error_code);
+        assert_eq!(home.data.unwrap().backup_status, "Available");
+        let reopened = DesktopWorkspaceHomeRuntime::new(root.clone()).execute(request());
+        assert_eq!(reopened.data.unwrap().backup_status, "Available");
+        let packages = root.join("backup-packages").join("776f726b73706163652d31");
+        std::fs::write(packages.join("invalid-entry"), b"not a package").unwrap();
+        let damaged = DesktopWorkspaceHomeRuntime::new(root.clone()).execute(request());
+        assert_eq!(damaged.data.unwrap().backup_status, "Failed");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[ignore = "release-only home lookup measurement"]
+    fn workspace_home_with_backup_lookup_meets_latency_target() {
+        use std::time::Instant;
+        let (root, runtime, _request) = seed_backup_handoff_fixture("home-backup-latency");
+        for index in 1..100 {
+            let created = runtime.create(DesktopBackupPackageRequestDto {
+                workspace_id: "workspace-1".into(),
+                package_id: format!("latency-backup-{index}"),
+            });
+            assert!(created.ok, "backup fixture creation: {:?}", created.error_code);
+        }
+        let home = DesktopWorkspaceHomeRuntime::new(root.clone());
+        let request = || DesktopLocalCommandRequestDto {
+            command_name: "local_workspace_home".into(),
+            payload: DesktopLocalCommandPayloadDto::WorkspaceHome {
+                workspace_id: "workspace-1".into(), recent_documents: 12,
+                favorites: 8, tags: 10, recent_changes: 14, unfinished_items: 6,
+            },
+        };
+        let mut samples = Vec::with_capacity(200);
+        for index in 0..220 {
+            let start = Instant::now();
+            let response = home.execute(request());
+            let elapsed = start.elapsed();
+            assert_eq!(response.data.unwrap().backup_status, "Available");
+            if index >= 20 {
+                samples.push(elapsed);
+            }
+        }
+        samples.sort_unstable();
+        let p95 = samples[189];
+        println!("home_with_backup_count=100 warmup=20 samples=200 p95_ms={:.3}", p95.as_secs_f64() * 1000.0);
+        assert!(p95 <= std::time::Duration::from_millis(300));
         let _ = std::fs::remove_dir_all(root);
     }
 

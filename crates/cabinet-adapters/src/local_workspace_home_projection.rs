@@ -723,6 +723,7 @@ fn decode_document_id(value: &str) -> Result<DocumentId, WorkspaceHomeProjection
 fn encode_backup_status(status: WorkspaceHomeBackupStatus) -> &'static str {
     match status {
         WorkspaceHomeBackupStatus::NeverCreated => "NeverCreated",
+        WorkspaceHomeBackupStatus::Available => "Available",
         WorkspaceHomeBackupStatus::Fresh => "Fresh",
         WorkspaceHomeBackupStatus::Stale => "Stale",
         WorkspaceHomeBackupStatus::Failed => "Failed",
@@ -734,6 +735,7 @@ fn decode_backup_status(
 ) -> Result<WorkspaceHomeBackupStatus, WorkspaceHomeProjectionError> {
     match value {
         "NeverCreated" => Ok(WorkspaceHomeBackupStatus::NeverCreated),
+        "Available" => Ok(WorkspaceHomeBackupStatus::Available),
         "Fresh" => Ok(WorkspaceHomeBackupStatus::Fresh),
         "Stale" => Ok(WorkspaceHomeBackupStatus::Stale),
         "Failed" => Ok(WorkspaceHomeBackupStatus::Failed),

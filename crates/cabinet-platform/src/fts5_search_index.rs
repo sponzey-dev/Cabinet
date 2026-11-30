@@ -100,6 +100,62 @@ impl CursorRegistry {
 }
 
 impl Fts5SearchIndex {
+    pub fn list_projected_assets(&self, workspace: &WorkspaceId, limit: usize) -> Result<Vec<AssetId>, AssetSearchError> {
+        if limit == 0 { return Err(AssetSearchError::InvalidLimit); }
+        let bound = i64::try_from(limit.checked_add(1).ok_or(AssetSearchError::InvalidLimit)?)
+            .map_err(|_| AssetSearchError::InvalidLimit)?;
+        let mut statement = self.connection.prepare(
+            "SELECT f.asset, k.asset FROM asset_search_fts f LEFT JOIN asset_projection_keys k ON k.rowid = f.rowid AND k.workspace = f.workspace WHERE f.workspace = ?1 ORDER BY f.asset LIMIT ?2"
+        ).map_err(|_| AssetSearchError::StorageUnavailable)?;
+        let mut rows = statement.query(rusqlite::params![workspace.as_str(), bound]).map_err(|_| AssetSearchError::StorageUnavailable)?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next().map_err(|_| AssetSearchError::StorageUnavailable)? {
+            let raw: String = row.get(0).map_err(|_| AssetSearchError::CorruptedIndex)?;
+            let key: Option<String> = row.get(1).map_err(|_| AssetSearchError::CorruptedIndex)?;
+            if key.as_deref() != Some(raw.as_str()) || result.len() == limit { return Err(AssetSearchError::CorruptedIndex); }
+            let id = AssetId::from_sha256_hex(&raw).map_err(|_| AssetSearchError::CorruptedIndex)?;
+            if result.last() == Some(&id) { return Err(AssetSearchError::CorruptedIndex); }
+            result.push(id);
+        }
+        Ok(result)
+    }
+    /// Bounded, fail-closed enumeration of workspace document projections.
+    pub fn list_projected_documents(&self, workspace: &WorkspaceId, limit: usize) -> Result<Vec<DocumentId>, SearchIndexError> {
+        if limit == 0 { return Err(SearchIndexError::InvalidLimit); }
+        let mut statement = self.connection.prepare(
+            "SELECT f.document, k.document FROM search_fts f LEFT JOIN document_projection_keys k ON k.rowid = f.rowid AND k.workspace = f.workspace WHERE f.workspace = ?1 ORDER BY f.document LIMIT ?2"
+        ).map_err(|_| SearchIndexError::StorageUnavailable)?;
+        let bound = i64::try_from(limit.checked_add(1).ok_or(SearchIndexError::InvalidLimit)?)
+            .map_err(|_| SearchIndexError::InvalidLimit)?;
+        let mut rows = statement.query(rusqlite::params![workspace.as_str(), bound])
+            .map_err(|_| SearchIndexError::StorageUnavailable)?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next().map_err(|_| SearchIndexError::StorageUnavailable)? {
+            let raw: String = row.get(0).map_err(|_| SearchIndexError::CorruptedIndex)?;
+            let key: Option<String> = row.get(1).map_err(|_| SearchIndexError::CorruptedIndex)?;
+            if key.as_deref() != Some(raw.as_str()) || result.len() == limit {
+                return Err(SearchIndexError::CorruptedIndex);
+            }
+            let id = DocumentId::new(&raw).map_err(|_| SearchIndexError::CorruptedIndex)?;
+            if result.last() == Some(&id) { return Err(SearchIndexError::CorruptedIndex); }
+            result.push(id);
+        }
+        Ok(result)
+    }
+    /// Exact readback for a canonical document after projection publication.
+    pub fn matches_document_projection(
+        &self,
+        workspace: &WorkspaceId,
+        record: &SearchDocumentRecord,
+    ) -> Result<bool, SearchIndexError> {
+        let tags = record.tags().iter().map(|tag| tag.as_str()).collect::<Vec<_>>().join(" ");
+        let (total, matching): (i64, i64) = self.connection.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(CASE WHEN f.title = ?3 AND f.path = ?4 AND f.body = ?5 AND f.tags = ?6 THEN 1 ELSE 0 END), 0) FROM document_projection_keys k JOIN search_fts f ON f.rowid = k.rowid WHERE k.workspace = ?1 AND k.document = ?2 AND f.workspace = ?1 AND f.document = ?2",
+            rusqlite::params![workspace.as_str(), record.document_id().as_str(), record.title().as_str(), record.path().as_str(), record.body().as_str(), tags],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).map_err(|_| SearchIndexError::StorageUnavailable)?;
+        Ok(total == 1 && matching == 1)
+    }
     /// Opens a previously admitted initialized index for scoped projection effects.
     /// No schema/backfill and no file creation: the caller must retain exact store/
     /// workspace authority through effects/readback and have completed key readiness.

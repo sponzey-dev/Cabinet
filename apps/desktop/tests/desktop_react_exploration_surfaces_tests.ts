@@ -69,6 +69,27 @@ const model = createPersonalWorkspaceHomeModelFromResult(
   },
 );
 
+test("graph retains shared sidebar controls", () => {
+  const html = renderToStaticMarkup(createDesktopKnowledgeGraphElement(model, {
+    state: "Loading", workspaceId: "workspace-1", generation: 1,
+    query: { scope: "global", depth: 1, direction: "both", includeUnresolved: true, includeAssets: false, nodeLimit: 120, edgeLimit: 240 },
+  }, { ...callbacks, sidebarAfterDocumentTree: React.createElement("button", { "data-action": "shared-control" }, "공통 제어") }));
+  assert.match(html, /data-action="shared-control"/);
+});
+
+test("canvas and assets retain shared sidebar controls", () => {
+  const shared = React.createElement("button", { "data-action": "shared-control" }, "공통 제어");
+  const canvas = renderToStaticMarkup(createDesktopCanvasElement(model, {
+    state: "Idle", workspaceId: "workspace-1", generation: 1, selectedNodeIds: [],
+  }, { ...callbacks, sidebarAfterDocumentTree: shared }));
+  const assets = renderToStaticMarkup(createDesktopAttachmentsElement(model, createDesktopAssetSnapshot("workspace-1"), {
+    ...callbacks, sidebarAfterDocumentTree: shared,
+    onAssetSelect() {}, onAssetRetry() {}, onAssetImport() {}, onAssetWorkspace() {},
+    onAssetLink() {}, onAssetUnlink() {}, onAssetCancel() {}, onAssetPreview() {}, onAssetPreviewClose() {},
+  }));
+  for (const html of [canvas, assets]) assert.match(html, /data-action="shared-control"/);
+});
+
 const callbacks = {
   onHome() {},
   onSearch() {},

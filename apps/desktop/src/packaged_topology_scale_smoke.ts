@@ -50,6 +50,15 @@ export async function runPackagedTopologyScaleSmoke(
         appFingerprint: identity.appFingerprint,
         profileCount: report?.profiles.length ?? 0,
         findingIds: [...findingIds],
+        ...(passed && report ? { metricRows: report.profiles.map((p) => [
+          p.nodeCount, p.edgeCount, p.sampleCount, p.mappingP50Ms, p.mappingP95Ms, p.mappingMaxMs,
+          p.browserReadyMs, p.editorInputDelayMs, p.rendererCanvasCount, p.browserErrorCount,
+          p.unhandledRejectionCount, p.routeCycleCount, p.resizeSampleCount, p.blankStageCount,
+          p.positionDriftCountAfterResize, p.cameraDriftCountAfterResize, p.pendingTimerCountAfterDispose,
+          p.activeLayoutCountAfterDispose, p.activeRendererCountAfterDispose, p.queryP95Ms,
+          p.initialLayoutP95Ms, p.hoverP95Ms, p.panP95Ms, p.settingsP95Ms, p.resizeMaxTaskMs,
+          p.heapSampleCount, p.peakHeapDeltaBytes, p.retainedHeapDeltaBytesAfterDispose,
+        ].join(",")) } : {}),
       },
     });
   } catch {

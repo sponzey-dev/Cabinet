@@ -876,7 +876,7 @@ export interface WorkspaceHomeResult {
   readonly tags: readonly WorkspaceHomeTagItem[];
   readonly recentChanges: readonly WorkspaceHomeChangeItem[];
   readonly unfinishedItems: readonly WorkspaceHomeUnfinishedItem[];
-  readonly backupStatus: "NeverCreated" | "Fresh" | "Stale" | "Failed";
+  readonly backupStatus: "NeverCreated" | "Available" | "Fresh" | "Stale" | "Failed";
   readonly healthStatus: "Healthy" | "Degraded" | "ReadOnlyRecovery";
   readonly documentCount: number;
   readonly assetCount: number;

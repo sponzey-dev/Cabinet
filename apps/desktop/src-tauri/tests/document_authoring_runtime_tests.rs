@@ -969,6 +969,30 @@ fn desktop_runtimes_reject_corrupt_revision_number_at_startup() {
 }
 
 #[test]
+fn desktop_projection_rejects_a_missing_historical_body_without_rewriting_history() {
+    let temp = TempRoot::new("startup-missing-historical-body");
+    let runtime = build_runtime(&temp);
+    assert!(runtime.execute(create_request()).ok);
+    assert!(runtime.execute(update_request("v1", "v2")).ok);
+    drop(runtime);
+    let entry = authoring_entry_path(&temp, "doc-1", "v1");
+    let body = entry.with_file_name("body.md");
+    let history = entry.parent().unwrap().parent().unwrap().parent().unwrap().join("history.txt");
+    remove_revision_number(&entry);
+    let entry_before = fs::read(&entry).unwrap();
+    let history_before = fs::read(&history).unwrap();
+    fs::remove_file(&body).unwrap();
+
+    assert_eq!(
+        DesktopProjectionRuntime::open_or_recover(temp.path.clone(), 1024, 20, 3).err(),
+        Some("PROJECTION_REVISION_MIGRATION_FAILED")
+    );
+    assert_eq!(fs::read(history).unwrap(), history_before);
+    assert_eq!(fs::read(entry).unwrap(), entry_before);
+    assert!(!body.exists());
+}
+
+#[test]
 fn durable_authoring_runtime_returns_camel_case_safe_conflict_response() {
     let temp = TempRoot::new("conflict");
     let runtime = build_runtime(&temp);

@@ -215,6 +215,43 @@ fn catalog_rejects_noncanonical_cursor_and_corrupt_package_entry() {
 
 #[cfg(unix)]
 #[test]
+fn catalog_rejects_redirected_workspace_directory() {
+    use std::os::unix::fs::symlink;
+
+    let fixture = Fixture::new("catalog-redirected-workspace");
+    let outside = fixture.root.join("outside-catalog");
+    fs::create_dir_all(&outside).unwrap();
+    let workspace_root = fixture.package_root().parent().unwrap().to_path_buf();
+    fs::create_dir_all(workspace_root.parent().unwrap()).unwrap();
+    symlink(&outside, &workspace_root).unwrap();
+
+    assert_eq!(
+        fixture.store().list_backup_packages(&workspace(), None, 1),
+        Err(BackupCatalogError::CorruptedCatalog),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn catalog_rejects_redirected_manifest() {
+    use std::os::unix::fs::symlink;
+
+    let fixture = Fixture::new("catalog-redirected-manifest");
+    fixture.seed_complete_workspace();
+    fixture.store().build_package(&workspace(), &package()).unwrap();
+    let manifest = fixture.package_root().join("manifest.tsv");
+    let outside = fixture.root.join("outside-manifest");
+    fs::rename(&manifest, &outside).unwrap();
+    symlink(&outside, &manifest).unwrap();
+
+    assert_eq!(
+        fixture.store().list_backup_packages(&workspace(), None, 1),
+        Err(BackupCatalogError::CorruptedCatalog),
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn catalog_rejects_symlink_package_without_following_it() {
     use std::os::unix::fs::symlink;
 

@@ -121,9 +121,19 @@ fn packaged_local_rest_smoke_uses_an_in_memory_credential_store_only() {
     assert!(!smoke.contains("MacosKeychainBearerCredentialStore"));
 
     let production_start = source
-        .find("app.manage(DesktopPersonalLocalRestWorker::spawn(")
+        .find("let local_rest_worker = if use_ephemeral_rest_credentials(local_acceptance) {")
         .expect("production REST worker composition");
-    assert!(source[production_start..].contains("MacosKeychainBearerCredentialStore::new()"));
+    let composition_end = source[production_start..]
+        .find("app.manage(local_rest_worker);")
+        .map(|offset| production_start + offset)
+        .expect("REST worker is managed by the app");
+    let composition = &source[production_start..composition_end];
+    let (acceptance, production) = composition.split_once("} else {")
+        .expect("acceptance and production credential branches");
+    assert!(acceptance.contains("PackagedLocalRestSmokeCredentialStore::default()"));
+    assert!(!acceptance.contains("MacosKeychainBearerCredentialStore::new()"));
+    assert!(production.contains("MacosKeychainBearerCredentialStore::new()"));
+    assert!(!production.contains("PackagedLocalRestSmokeCredentialStore::default()"));
 }
 
 #[test]
@@ -791,7 +801,17 @@ fn valid_packaged_scale_completion_request() -> PackagedTopologyScaleCompletionR
         app_fingerprint: "b".repeat(64),
         profile_count: 3,
         finding_ids: Vec::new(),
+        metric_rows: [1000, 5000, 10000].iter().map(|n| format!("{n},{}", vec!["0"; 27].join(","))).collect(),
     }
+}
+
+#[test]
+fn packaged_scale_metrics_reject_unbounded_or_sensitive_rows() {
+    let mode = PackagedUiSmokeMode::enabled(PackagedUiSmokeStage::ScaleEvidence);
+    let identity = PackagedTopologyScaleIdentity::enabled("a".repeat(64), "b".repeat(64)).unwrap();
+    let mut request = valid_packaged_scale_completion_request();
+    request.metric_rows[0] = "/private/sensitive".into();
+    assert_eq!(validate_packaged_topology_scale_completion(mode, &identity, &request), Err("PACKAGED_TOPOLOGY_SCALE_METRICS_INVALID"));
 }
 
 #[test]

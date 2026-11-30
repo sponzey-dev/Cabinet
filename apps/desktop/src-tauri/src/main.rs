@@ -1,7 +1,12 @@
 use cabinet_adapters::local_asset_external_opener::{
     ExternalPathLauncher, LocalAssetExternalOpener,
 };
-use cabinet_adapters::local_document_store_migration::LocalDocumentStoreMigration;
+use cabinet_adapters::durable_backup_package_store::{
+    DEFAULT_BACKUP_MAX_FILE_COUNT, DEFAULT_BACKUP_MAX_TOTAL_BYTES,
+};
+use cabinet_adapters::local_document_store_migration::{
+    LocalDocumentStoreMigration, LocalDocumentStoreMigrationError,
+};
 use cabinet_desktop_shell::document_backlinks_runtime::{
     DesktopDocumentBacklinksRequest, DesktopDocumentBacklinksResponse,
     DesktopDocumentBacklinksRuntime,
@@ -165,6 +170,16 @@ fn request_quick_capture_window(app: &tauri::AppHandle) {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = quick_capture_host::restore_main_window(
+            || window.show().map_err(|_| ()),
+            || window.set_focus().map_err(|_| ()),
+        );
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DesktopAssetDragStateEvent {
@@ -254,8 +269,6 @@ const DEFAULT_PROJECTION_MAX_ATTEMPTS: u32 = 3;
 const DEFAULT_PROJECTION_RECONCILE_DOCUMENT_LIMIT: usize = 100_000;
 const DEFAULT_ASSET_IMPORT_CHUNK_BYTES: usize = 256 * 1024;
 const DEFAULT_ASSET_PREVIEW_MAX_BYTES: usize = 2 * 1024 * 1024;
-const DEFAULT_BACKUP_MAX_FILE_COUNT: u64 = 100_000;
-const DEFAULT_BACKUP_MAX_TOTAL_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const DEFAULT_CANVAS_CATALOG_LIMIT: usize = 100;
 const PACKAGED_UPGRADE_DOCUMENT_ID: &str = "packaged-upgrade-document";
 const PACKAGED_UPGRADE_DOCUMENT_TITLE: &str = "이전 버전 문서";
@@ -609,6 +622,10 @@ const PACKAGED_LOCAL_REST_SMOKE_MARKER: &str = "packaged-local-rest-needle";
 #[derive(Default)]
 struct PackagedLocalRestSmokeCredentialStore {
     current: Option<LocalBearerSecret>,
+}
+
+fn use_ephemeral_rest_credentials(local_acceptance: bool) -> bool {
+    local_acceptance
 }
 
 impl LocalBearerCredentialStore for PackagedLocalRestSmokeCredentialStore {
@@ -1270,11 +1287,19 @@ async fn delete_desktop_asset_original(
 }
 
 #[tauri::command]
-fn open_desktop_asset_externally(
+async fn open_desktop_asset_externally(
     request: DesktopAssetDetailRequestDto,
     runtime: tauri::State<'_, DesktopDocumentAssetsRuntime>,
-) -> DesktopAssetExternalOpenResponse {
-    runtime.open_external(request)
+) -> Result<DesktopAssetExternalOpenResponse, &'static str> {
+    let owned = runtime.inner().clone();
+    Ok(tauri::async_runtime::spawn_blocking(move || owned.open_external(request))
+        .await
+        .unwrap_or_else(|_| DesktopAssetExternalOpenResponse {
+            ok: false,
+            opened: false,
+            error_code: Some("COMMAND_BRIDGE_FAILED".to_owned()),
+            retryable: true,
+        }))
 }
 
 #[tauri::command]
@@ -1607,6 +1632,10 @@ fn complete_packaged_topology_scale_smoke(
     println!("app_fingerprint={}", report.app_fingerprint);
     println!("profile_count={}", report.profile_count);
     println!("finding_count={}", report.finding_ids.len());
+    if passed {
+        println!("topology_metric_columns=node_count,edge_count,sample_count,mapping_p50_ms,mapping_p95_ms,mapping_max_ms,browser_ready_ms,editor_input_delay_ms,renderer_canvas_count,browser_error_count,unhandled_rejection_count,route_cycle_count,resize_sample_count,blank_stage_count,position_drift_count,camera_drift_count,pending_timer_count,active_layout_count,active_renderer_count,query_p95_ms,initial_layout_p95_ms,hover_p95_ms,pan_p95_ms,settings_p95_ms,resize_max_task_ms,heap_sample_count,peak_heap_delta_bytes,retained_heap_delta_bytes");
+        for row in &report.metric_rows { println!("topology_metric_row={row}"); }
+    }
     if !report.finding_ids.is_empty() {
         println!("finding_ids={}", report.finding_ids.join(","));
     }
@@ -2265,6 +2294,36 @@ fn run_tauri_app(
     run_tauri_app_with_data_root(data_root, packaged_ui_smoke_stage, packaged_topology_scale_identity);
 }
 
+struct DocumentHistoryStartupBlocked;
+
+fn show_document_history_startup_notice(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri_plugin_dialog::{MessageDialogButtons, MessageDialogKind};
+
+    // A parent gives macOS an app-owned sheet instead of a system notification.
+    // This empty WebView never loads the workspace or its frontend commands.
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        "startup-recovery",
+        tauri::WebviewUrl::External("about:blank".parse().expect("valid empty WebView URL")),
+    )
+    .title("캐비닛을 열 수 없음")
+    .inner_size(520.0, 260.0)
+    .center()
+    .resizable(false)
+    .minimizable(false)
+    .closable(false)
+    .build()?;
+    let exit_handle = app.clone();
+    app.dialog()
+        .message("문서 이력을 확인할 수 없어 캐비닛을 열지 못했습니다. 앱을 종료한 뒤 기존 저장소를 별도로 보관하고, 정상적으로 열렸던 백업이 있는지 확인해 주세요.")
+        .title("캐비닛을 열 수 없음")
+        .kind(MessageDialogKind::Error)
+        .buttons(MessageDialogButtons::OkCustom("앱 종료".to_owned()))
+        .parent(&window)
+        .show(move |_| exit_handle.exit(1));
+    Ok(())
+}
+
 fn run_tauri_app_with_data_root(
     data_root: DesktopDataRoot,
     packaged_ui_smoke_stage: Option<PackagedUiSmokeStage>,
@@ -2274,6 +2333,14 @@ fn run_tauri_app_with_data_root(
     let packaged_ui_smoke_root = data_root.smoke_root().map(Path::to_path_buf);
     let mut context = tauri::generate_context!();
     apply_local_acceptance_window_policy(context.config_mut(), local_acceptance);
+    // Only admit the workspace WebView once storage startup succeeds.
+    let mut startup_windows = Vec::new();
+    for window in &mut context.config_mut().app.windows {
+        if window.create {
+            startup_windows.push(window.clone());
+            window.create = false;
+        }
+    }
     let smoke_mode = packaged_ui_smoke_stage
         .map_or_else(PackagedUiSmokeMode::disabled, PackagedUiSmokeMode::enabled);
     tauri::Builder::default()
@@ -2281,65 +2348,6 @@ fn run_tauri_app_with_data_root(
         .setup(move |app| {
             if local_acceptance {
                 app.manage(NativeLocalAcceptanceSession);
-            }
-            #[cfg(target_os = "macos")]
-            let quick_capture_capability = {
-                let plugin_registered = app
-                    .handle()
-                    .plugin(
-                        tauri_plugin_global_shortcut::Builder::new()
-                            .with_handler(|app, _, event| {
-                                if event.state == ShortcutState::Pressed {
-                                    request_quick_capture_window(app);
-                                }
-                            })
-                            .build(),
-                    )
-                    .is_ok();
-                let shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyN);
-                if plugin_registered && app.global_shortcut().register(shortcut).is_ok() {
-                    NativeQuickCaptureCapability::running()
-                } else {
-                    NativeQuickCaptureCapability::unavailable()
-                }
-            };
-            #[cfg(not(target_os = "macos"))]
-            let quick_capture_capability = NativeQuickCaptureCapability::unavailable();
-            let _ = quick_capture_capability.shortcut_state;
-            app.manage(quick_capture_capability);
-            #[cfg(target_os = "macos")]
-            if let Some(icon) = app.default_window_icon() {
-                let open = tauri::menu::MenuItem::with_id(
-                    app,
-                    "quick-capture-open",
-                    "빠른 입력",
-                    true,
-                    None::<&str>,
-                )
-                .ok();
-                let quit = tauri::menu::MenuItem::with_id(
-                    app,
-                    "quick-capture-quit",
-                    "종료",
-                    true,
-                    None::<&str>,
-                )
-                .ok();
-                if let (Some(open), Some(quit)) = (open, quit) {
-                    if let Ok(menu) = tauri::menu::Menu::with_items(app, &[&open, &quit]) {
-                        let _ = tauri::tray::TrayIconBuilder::with_id("quick-capture-status")
-                            .icon(icon.clone())
-                            .menu(&menu)
-                            .on_menu_event(|app, event: tauri::menu::MenuEvent| {
-                                match event.id().as_ref() {
-                                    "quick-capture-open" => request_quick_capture_window(app),
-                                    "quick-capture-quit" => app.exit(0),
-                                    _ => {}
-                                }
-                            })
-                            .build(app);
-                    }
-                }
             }
             let app_data_dir = match data_root.explicit_root() {
                 Some(root) => root.to_path_buf(),
@@ -2356,9 +2364,14 @@ fn run_tauri_app_with_data_root(
             app.manage(original_deletion_runtime);
             let migration_policy = DocumentBodyPolicy::new(DEFAULT_DOCUMENT_BODY_MAX_BYTES)
                 .map_err(|_| std::io::Error::other("DOCUMENT_STORE_MIGRATION_INVALID_POLICY"))?;
-            LocalDocumentStoreMigration::new(app_data_dir.clone(), migration_policy)
-                .execute()
-                .map_err(|error| std::io::Error::other(error.code()))?;
+            match LocalDocumentStoreMigration::new(app_data_dir.clone(), migration_policy).execute() {
+                Ok(_) => {}
+                Err(LocalDocumentStoreMigrationError::CorruptedLegacy) => {
+                    app.manage(DocumentHistoryStartupBlocked);
+                    return Ok(());
+                }
+                Err(error) => return Err(std::io::Error::other(error.code()).into()),
+            }
             let asset_fixture = if packaged_ui_smoke_root.is_some() {
                 let fixture_path = app_data_dir
                     .join("smoke-fixtures")
@@ -2424,13 +2437,19 @@ fn run_tauri_app_with_data_root(
                 )
                 .map_err(std::io::Error::other)?,
             );
-            let projection = DesktopProjectionRuntime::open_or_recover(
+            let projection = match DesktopProjectionRuntime::open_or_recover(
                 app_data_dir.clone(),
                 DEFAULT_DOCUMENT_BODY_MAX_BYTES,
                 DEFAULT_PROJECTION_BATCH_LIMIT,
                 DEFAULT_PROJECTION_MAX_ATTEMPTS,
-            )
-            .map_err(std::io::Error::other)?;
+            ) {
+                Ok(runtime) => runtime,
+                Err("PROJECTION_REVISION_MIGRATION_FAILED") => {
+                    app.manage(DocumentHistoryStartupBlocked);
+                    return Ok(());
+                }
+                Err(error) => return Err(std::io::Error::other(error).into()),
+            };
             let reconciled = projection
                 .reconcile_current("workspace-1", DEFAULT_PROJECTION_RECONCILE_DOCUMENT_LIMIT);
             if !reconciled.ok {
@@ -2530,16 +2549,30 @@ fn run_tauri_app_with_data_root(
                     .map_err(|_| std::io::Error::other("invalid local REST rate policy"))?,
                 SystemLocalRestRateLimitClock,
             );
-            app.manage(DesktopPersonalLocalRestWorker::spawn(
-                local_rest_context,
-                current_knowledge_ports.clone(),
-                PersonalLocalRestLifecycleEffects::new(
-                    OsLocalBearerGenerator::new(),
-                    MacosKeychainBearerCredentialStore::new(),
-                ),
-                local_rest_rate_limit,
-                DurableKnowledgeAccessAudit::new(app_data_dir.clone()),
-            ));
+            let local_rest_worker = if use_ephemeral_rest_credentials(local_acceptance) {
+                DesktopPersonalLocalRestWorker::spawn(
+                    local_rest_context,
+                    current_knowledge_ports.clone(),
+                    PersonalLocalRestLifecycleEffects::new(
+                        OsLocalBearerGenerator::new(),
+                        PackagedLocalRestSmokeCredentialStore::default(),
+                    ),
+                    local_rest_rate_limit,
+                    DurableKnowledgeAccessAudit::new(app_data_dir.clone()),
+                )
+            } else {
+                DesktopPersonalLocalRestWorker::spawn(
+                    local_rest_context,
+                    current_knowledge_ports.clone(),
+                    PersonalLocalRestLifecycleEffects::new(
+                        OsLocalBearerGenerator::new(),
+                        MacosKeychainBearerCredentialStore::new(),
+                    ),
+                    local_rest_rate_limit,
+                    DurableKnowledgeAccessAudit::new(app_data_dir.clone()),
+                )
+            };
+            app.manage(local_rest_worker);
             app.manage(
                 DesktopV2KnowledgeSearchRuntime::with_ports(
                     current_knowledge_ports.clone(),
@@ -2564,11 +2597,17 @@ fn run_tauri_app_with_data_root(
                 DesktopAssetSearchRuntime::new(app_data_dir.clone())
                     .map_err(std::io::Error::other)?,
             );
-            let authoring = DesktopDocumentAuthoringRuntime::new(
+            let authoring = match DesktopDocumentAuthoringRuntime::new(
                 app_data_dir.clone(),
                 DEFAULT_DOCUMENT_BODY_MAX_BYTES,
-            )
-            .map_err(std::io::Error::other)?;
+            ) {
+                Ok(runtime) => runtime,
+                Err("DOCUMENT_AUTHORING_REVISION_MIGRATION_FAILED") => {
+                    app.manage(DocumentHistoryStartupBlocked);
+                    return Ok(());
+                }
+                Err(error) => return Err(std::io::Error::other(error).into()),
+            };
             app.manage(authoring);
             app.manage(
                 DesktopQuickCaptureRuntime::new(app_data_dir.clone(), CAPTURE_NOTE_MAX_BODY_BYTES)
@@ -2604,16 +2643,86 @@ fn run_tauri_app_with_data_root(
                 )
                 .map_err(std::io::Error::other)?,
             );
-            if should_focus_packaged_smoke_window(smoke_mode) {
-                let window = app
-                    .get_webview_window("main")
-                    .ok_or_else(|| std::io::Error::other("PACKAGED_UI_SMOKE_WINDOW_MISSING"))?;
-                window
-                    .show()
-                    .map_err(|_| std::io::Error::other("PACKAGED_UI_SMOKE_WINDOW_SHOW_FAILED"))?;
-                window
-                    .set_focus()
-                    .map_err(|_| std::io::Error::other("PACKAGED_UI_SMOKE_WINDOW_FOCUS_FAILED"))?;
+            #[cfg(target_os = "macos")]
+            let quick_capture_capability = {
+                let plugin_registered = app
+                    .handle()
+                    .plugin(
+                        tauri_plugin_global_shortcut::Builder::new()
+                            .with_handler(|app, _, event| {
+                                if event.state == ShortcutState::Pressed {
+                                    request_quick_capture_window(app);
+                                }
+                            })
+                            .build(),
+                    )
+                    .is_ok();
+                let shortcut = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyN);
+                if plugin_registered && app.global_shortcut().register(shortcut).is_ok() {
+                    NativeQuickCaptureCapability::running()
+                } else {
+                    NativeQuickCaptureCapability::unavailable()
+                }
+            };
+            #[cfg(not(target_os = "macos"))]
+            let quick_capture_capability = NativeQuickCaptureCapability::unavailable();
+            let _ = quick_capture_capability.shortcut_state;
+            app.manage(quick_capture_capability);
+            #[cfg(target_os = "macos")]
+            if let Some(icon) = app.default_window_icon() {
+                let show_main = tauri::menu::MenuItem::with_id(
+                    app,
+                    "cabinet-show-main",
+                    "캐비닛 열기",
+                    true,
+                    None::<&str>,
+                )
+                .ok();
+                let open = tauri::menu::MenuItem::with_id(
+                    app,
+                    "quick-capture-open",
+                    "빠른 입력",
+                    true,
+                    None::<&str>,
+                )
+                .ok();
+                let quit = tauri::menu::MenuItem::with_id(
+                    app,
+                    "quick-capture-quit",
+                    "종료",
+                    true,
+                    None::<&str>,
+                )
+                .ok();
+                if let (Some(show_main), Some(open), Some(quit)) = (show_main, open, quit) {
+                    if let Ok(menu) = tauri::menu::Menu::with_items(app, &[&show_main, &open, &quit]) {
+                        let _ = tauri::tray::TrayIconBuilder::with_id("quick-capture-status")
+                            .icon(icon.clone())
+                            .menu(&menu)
+                            .on_menu_event(|app, event: tauri::menu::MenuEvent| {
+                                match event.id().as_ref() {
+                                    "cabinet-show-main" => show_main_window(app),
+                                    "quick-capture-open" => request_quick_capture_window(app),
+                                    "quick-capture-quit" => app.exit(0),
+                                    _ => {}
+                                }
+                            })
+                            .build(app);
+                    }
+                }
+            }
+            let focus_main = should_focus_packaged_smoke_window(smoke_mode);
+            let mut focused_main = false;
+            for config in &startup_windows {
+                let window = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?.build()?;
+                if focus_main && config.label == "main" {
+                    window.show().map_err(|_| std::io::Error::other("PACKAGED_UI_SMOKE_WINDOW_SHOW_FAILED"))?;
+                    window.set_focus().map_err(|_| std::io::Error::other("PACKAGED_UI_SMOKE_WINDOW_FOCUS_FAILED"))?;
+                    focused_main = true;
+                }
+            }
+            if focus_main && !focused_main {
+                return Err(std::io::Error::other("PACKAGED_UI_SMOKE_WINDOW_MISSING").into());
             }
             Ok(())
         })
@@ -2751,10 +2860,28 @@ fn run_tauri_app_with_data_root(
         ])
         .build(context)
         .expect("error while building Sponzey Cabinet desktop app")
-        .run(|app, event| {
+        .run(move |app, event| {
+            if app.try_state::<DocumentHistoryStartupBlocked>().is_some() {
+                if matches!(event, tauri::RunEvent::Ready) {
+                    eprintln!("cabinet.startup.failed error_code=DOCUMENT_HISTORY_UNAVAILABLE");
+                    if smoke_mode.is_enabled() {
+                        app.exit(1);
+                    } else if show_document_history_startup_notice(app).is_err() {
+                        eprintln!("cabinet.startup.failed error_code=DOCUMENT_HISTORY_NOTICE_UNAVAILABLE");
+                        app.exit(1);
+                    }
+                }
+                return;
+            }
             #[cfg(target_os = "macos")]
-            if matches!(event, tauri::RunEvent::ExitRequested { .. }) {
-                let _ = app.global_shortcut().unregister_all();
+            match event {
+                tauri::RunEvent::Reopen { .. } => {
+                    show_main_window(app);
+                }
+                tauri::RunEvent::ExitRequested { .. } => {
+                    let _ = app.global_shortcut().unregister_all();
+                }
+                _ => {}
             }
         });
 }
@@ -2825,6 +2952,11 @@ fn upgraded_profile_readback_verified(runtime: &DesktopDocumentQueryRuntime) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn local_acceptance_uses_ephemeral_rest_credentials_only() {
+        assert!(super::use_ephemeral_rest_credentials(true));
+        assert!(!super::use_ephemeral_rest_credentials(false));
+    }
     #[test]
     fn canvas_command_diagnostic_is_opt_in_and_contains_no_private_fields() {
         use super::*;

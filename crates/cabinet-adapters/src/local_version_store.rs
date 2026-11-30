@@ -234,11 +234,16 @@ impl LocalVersionStore {
                 seen_version_ids.push(raw_version_id.to_string());
                 let version_id = VersionId::new(raw_version_id)
                     .map_err(|_| VersionStoreError::CorruptedHistory)?;
-                let entry_path = document_dir
+                let snapshot_dir = document_dir
                     .join(VERSION_SNAPSHOTS_DIR)
-                    .join(encode_path_segment(version_id.as_str()))
-                    .join(VERSION_ENTRY_FILE);
+                    .join(encode_path_segment(version_id.as_str()));
+                let entry_path = snapshot_dir.join(VERSION_ENTRY_FILE);
                 let entry = read_entry(&entry_path)?;
+                let body_metadata = fs::symlink_metadata(snapshot_dir.join(VERSION_BODY_FILE))
+                    .map_err(|_| VersionStoreError::CorruptedHistory)?;
+                if !body_metadata.is_file() {
+                    return Err(VersionStoreError::CorruptedHistory);
+                }
                 let document_dir_name = document_dir
                     .file_name()
                     .and_then(|value| value.to_str())

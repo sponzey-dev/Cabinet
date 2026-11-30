@@ -299,7 +299,6 @@ fn seed_workspace(root: &Path, workspace: &str) {
     fs::write(pointer_directory.join("record.data"), "pointer-data").unwrap();
     for relative in [
         "canvases",
-        "assets/metadata",
         "assets/objects",
         "assets/associations",
     ] {
@@ -307,6 +306,14 @@ fn seed_workspace(root: &Path, workspace: &str) {
         fs::create_dir_all(&directory).unwrap();
         fs::write(directory.join("record.data"), format!("{relative}-data")).unwrap();
     }
+    use cabinet_adapters::durable_asset_metadata_catalog::DurableAssetMetadataCatalog;
+    use cabinet_domain::asset::{AssetCatalogRecord, AssetExtractionStatus, AssetFileName, AssetId, AssetMediaType, AssetMetadata, AssetPreviewCapability};
+    use cabinet_domain::workspace::WorkspaceId;
+    use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
+    let asset = AssetCatalogRecord::new(AssetMetadata::new(AssetId::from_sha256_hex(&"a".repeat(64)).unwrap(),
+        AssetFileName::new("synthetic.pdf").unwrap(), AssetMediaType::new("application/pdf").unwrap(), 19).unwrap(),
+        1, AssetPreviewCapability::Pdf, AssetExtractionStatus::NotRequested).unwrap();
+    DurableAssetMetadataCatalog::new(root.to_path_buf()).put(&WorkspaceId::new(workspace).unwrap(), asset).unwrap();
 }
 
 fn hex(value: &str) -> String {

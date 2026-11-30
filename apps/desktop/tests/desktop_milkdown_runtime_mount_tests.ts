@@ -11,14 +11,15 @@ import {
 } from "./support/milkdown_roundtrip_support.ts";
 
 for (const runtime of ["default-crepe", "milkdown-core"] as const) {
-  test(`${runtime} export and formatting preserve unchanged leading tags and explicit escaped literals`, async () => {
+  test(`${runtime} export and formatting preserve unchanged tags, escaped literals and callouts`, async () => {
     const { root, restore } = createMilkdownTestDomRoot();
     const { createDefaultDocumentEditorSurfaceAdapter } = await import("../src/document_editor_surface_factory.ts");
     const createAdapter = runtime === "default-crepe"
       ? createDefaultDocumentEditorSurfaceAdapter
       : createMilkdownDocumentSurfaceAdapter;
     const changes: string[] = [];
-    const source = "문서\n\n#인수/하위 #인수\n\n\\#리터럴\n\n끝";
+    const callout = "> [!NOTE]\n> 원문 폴백 검증";
+    const source = `문서\n\n#인수/하위 #인수\n\n\\#리터럴\n\n${callout}\n\n끝`;
     const adapter = createAdapter({
       body: source, revision: 1, readOnly: false,
       onMarkdownChange(body) { changes.push(body); },
@@ -32,10 +33,12 @@ for (const runtime of ["default-crepe", "milkdown-core"] as const) {
       const exported = adapter.exportMarkdown();
       assert.match(exported, /\n#인수\/하위 #인수\n/u);
       assert.match(exported, /\n\\#리터럴\n/u);
+      assert.ok(exported.includes(callout));
       assert.ok(changes.length > 0);
       for (const body of changes) {
         assert.match(body, /\n#인수\/하위 #인수\n/u);
         assert.match(body, /\n\\#리터럴\n/u);
+        assert.ok(body.includes(callout));
       }
     } finally {
       await adapter.destroy();

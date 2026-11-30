@@ -6,7 +6,7 @@ use cabinet_adapters::durable_local_graph_projection::DurableLocalGraphProjectio
 use cabinet_desktop_shell::{
     DesktopAssetDetailRequestDto, DesktopAssetImportRequestDto, DesktopAssetImportSelectionRuntime,
     DesktopBackupOperationRequestDto, DesktopBackupPackageRequestDto, DesktopBackupRecoveryRuntime,
-    DesktopCanvasRequestDto, DesktopCanvasRuntime, DesktopDocumentAssetsRuntime,
+    DesktopCanvasNodeDto, DesktopCanvasRequestDto, DesktopCanvasRuntime, DesktopDocumentAssetsRuntime,
     DesktopDocumentAttachmentMutationRequestDto, DesktopDocumentAttachmentMutationRuntime,
     DesktopDocumentAuthoringRequestDto, DesktopDocumentAuthoringRuntime,
     DesktopDocumentMutationRequestDto, DesktopDocumentMutationRuntime,
@@ -332,6 +332,7 @@ fn verify_deleted_state(app_data: &Path) -> SmokeResult {
     if !canvas.ok || !nodes.iter().any(|node| node.target_id == *asset_id) {
         return Err("SHARED_ASSET_CANVAS_REFERENCE_MISSING");
     }
+    verify_canvas_geometry(&nodes, false)?;
 
     let workspace = WorkspaceId::new(WORKSPACE).map_err(|_| "WORKSPACE_ID_INVALID")?;
     let first = DocumentId::new(DOCUMENT_ONE).map_err(|_| "DOCUMENT_ID_INVALID")?;
@@ -465,12 +466,25 @@ fn verify_preserved_state(app_data: &Path) -> SmokeResult {
     {
         return Err("CANVAS_TARGET_MISMATCH");
     }
+    verify_canvas_geometry(&nodes, true)?;
 
     let workspace = WorkspaceId::new(WORKSPACE).map_err(|_| "WORKSPACE_ID_INVALID")?;
     for document_id in [DOCUMENT_ONE, DOCUMENT_TWO] {
         if attachment_edge_count(app_data, document_id, &workspace) != 1 {
             return Err("GRAPH_ATTACHMENT_EDGE_MISMATCH");
         }
+    }
+    Ok(())
+}
+
+fn verify_canvas_geometry(nodes: &[DesktopCanvasNodeDto], require_first: bool) -> SmokeResult {
+    let has = |id: &str, x: i32, y: i32| nodes.iter().any(|node| {
+        node.node_id == id && node.x == x && node.y == y && node.width == 300 && node.height == 180
+    });
+    if !has("packaged-second-document", 340, 0)
+        || !has("packaged-shared-asset", 170, 220)
+        || (require_first && !has("packaged-first-document", 0, 0)) {
+        return Err("CANVAS_GEOMETRY_MISMATCH");
     }
     Ok(())
 }

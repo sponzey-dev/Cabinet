@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   cancelDesktopBackupOperation,
+  cancelDesktopRestore,
   confirmDesktopRestore,
   createDesktopBackupRecoverySnapshot,
   dismissDesktopRestoreConfirmation,
@@ -10,6 +11,7 @@ import {
   pollDesktopBackupOperation,
   pollDesktopRestoreOperation,
   previewDesktopRestore,
+  recoverDesktopBackupStartup,
   startDesktopBackupOperation,
   startDesktopRestoreOperation,
   selectDesktopBackupCatalogPackage,
@@ -84,6 +86,41 @@ test("confirmed restore starts durable staging and polls only to native terminal
   const completed = await pollDesktopRestoreOperation(fakeClient(), started);
   assert.equal(completed.state, "Completed");
   assert.equal(completed.restoreOperationState, "Completed");
+});
+
+test("restore remains in progress while projections rebuild", async () => {
+  const client = fakeClient();
+  client.getRestoreOperationStatus = async (input) => ({ operationId: input.operationId, state: "RebuildingProjections" });
+  const preview = await previewDesktopRestore(client, createDesktopBackupRecoverySnapshot("workspace-1"), "package-1");
+  const started = await startDesktopRestoreOperation(client, preview, "restore-operation-1");
+  const rebuilding = await pollDesktopRestoreOperation(client, started);
+  assert.equal(rebuilding.state, "Applying");
+  assert.equal(rebuilding.restoreOperationState, "RebuildingProjections");
+});
+
+test("successful recovery refreshes the same restore operation status", async () => {
+  const client = fakeClient();
+  const preview = await previewDesktopRestore(client, createDesktopBackupRecoverySnapshot("workspace-1"), "package-1");
+  const started = await startDesktopRestoreOperation(client, preview, "restore-operation-1");
+  const failed = { ...started, state: "RecoveryRequired" as const };
+  const recovered = await recoverDesktopBackupStartup(client, failed);
+  assert.equal(recovered.state, "Completed");
+  assert.equal(recovered.operationId, "restore-operation-1");
+});
+
+test("restore cancellation is unavailable after staging or during cleanup", async () => {
+  const client = fakeClient();
+  let calls = 0;
+  client.cancelRestore = async () => { calls += 1; return { state: "Cancelled" }; };
+  const preview = await previewDesktopRestore(client, createDesktopBackupRecoverySnapshot("workspace-1"), "package-1");
+  const started = await startDesktopRestoreOperation(client, preview, "restore-operation-1");
+  const rebuilding = { ...started, restoreOperationState: "RebuildingProjections" as const };
+  const cleanup = { ...started, state: "CleanupRequired" as const };
+  assert.equal(await cancelDesktopRestore(client, rebuilding), rebuilding);
+  assert.equal(await cancelDesktopRestore(client, cleanup), cleanup);
+  assert.equal(calls, 0);
+  assert.equal((await cancelDesktopRestore(client, started)).state, "Cancelled");
+  assert.equal(calls, 1);
 });
 
 test("restore confirmation cannot call client before validated preview", async () => {

@@ -22,6 +22,14 @@ pub enum QuickCaptureWindowAction {
     FocusExisting,
 }
 
+pub fn restore_main_window(
+    show: impl FnOnce() -> Result<(), ()>,
+    focus: impl FnOnce() -> Result<(), ()>,
+) -> Result<(), ()> {
+    show()?;
+    focus()
+}
+
 #[derive(Default)]
 pub struct SingleQuickCaptureWindow {
     exists: bool,
@@ -171,6 +179,13 @@ mod tests {
         fn unregister_quick_capture(&mut self) {
             self.unregisters += 1;
         }
+    }
+
+    #[test]
+    fn reopening_the_app_restores_the_main_window() {
+        let visible = Cell::new(false);
+        assert!(restore_main_window(|| { visible.set(true); Ok(()) }, || Ok(())).is_ok());
+        assert!(visible.get());
     }
 
     #[test]

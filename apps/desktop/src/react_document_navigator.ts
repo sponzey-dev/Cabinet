@@ -111,6 +111,7 @@ export function createDesktopDocumentNavigatorElement(
     onCreateDocumentGroup: options.onCreateDocumentGroup,
     onDeleteDocumentGroup: options.onDeleteDocumentGroup,
     onMoveDocumentToGroup: options.onMoveDocumentToGroup,
+    sidebarAfterDocumentTree: options.sidebarAfterDocumentTree,
     mainClassName: "desktop-main search-main",
     content: e(
         "section",

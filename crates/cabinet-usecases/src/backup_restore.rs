@@ -390,6 +390,17 @@ impl ConfirmBackupRestoreUsecase {
                     error_code: Some("RESTORE_PROJECTION_HANDOFF_FAILED"),
                 });
             }
+            // Durable projection handoff does not mean projection readback has
+            // completed. Commit the applied workspace to roll-forward recovery
+            // while the same workspace admission is still held.
+            let rebuilding = restores
+                .begin_projection_rebuild(&workspace, &operation)
+                .map_err(map_restore_error)?;
+            return Ok(ConfirmBackupRestoreOutput {
+                operation_id: operation.as_str().into(),
+                state: rebuilding.state(),
+                error_code: None,
+            });
         }
         let completed = restores
             .finalize_restore(&workspace, &operation)
