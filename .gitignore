@@ -7,8 +7,6 @@ Desktop.ini
 ehthumbs.db
 Icon?
 !apps/desktop/src-tauri/icons/
-!apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.png
-!apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.icns
 ._*
 *.swp
 *.swo
@@ -166,8 +164,7 @@ src-tauri/icons/*.png
 **/src-tauri/icons/*.png
 !src-tauri/icons/.gitkeep
 !**/src-tauri/icons/.gitkeep
-!apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.png
-!apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.icns
+!apps/desktop/src-tauri/icons/cabinet_app_icon.icns
 
 # Tauri bundles and installers
 src-tauri/target/*/bundle/

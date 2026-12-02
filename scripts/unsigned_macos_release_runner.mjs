@@ -10,14 +10,14 @@ const MINIMUM_SYSTEM_VERSION = "26.0";
 const APP_NAME = "Sponzey Cabinet.app";
 const EXECUTABLE_RELATIVE_PATH = "Contents/MacOS/cabinet-desktop-shell";
 const THIRD_PARTY_NOTICES_RELATIVE_PATH = "Contents/Resources/THIRD_PARTY_NOTICES.txt";
-const ICON_RELATIVE_PATH = "Contents/Resources/sponzey-cabinet-icon-v1.icns";
-const ICON_FILE_NAME = "sponzey-cabinet-icon-v1.icns";
-const APPROVED_ICON_RELATIVE_PATH = "apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.icns";
+const ICON_FILE_NAME = "cabinet_app_icon.icns";
+const ICON_RELATIVE_PATH = `Contents/Resources/${ICON_FILE_NAME}`;
+const APPROVED_ICON_RELATIVE_PATH = `apps/desktop/src-tauri/icons/${ICON_FILE_NAME}`;
 const BUNDLE_IDENTIFIER = "com.sponzey.cabinet";
 const FORBIDDEN_LIBRARY_DIRECTORY_PATHS = new Set(["Contents/Frameworks", "Contents/Libraries"]);
 const FORBIDDEN_LIBRARY_SUFFIXES = [".dylib", ".so"];
 const SOURCE_ROOTS = Object.freeze(["apps/desktop", "crates", "packages", "scripts"]);
-const SOURCE_FILES = Object.freeze(["Cargo.toml", "Cargo.lock", "package.json", "package-lock.json"]);
+const SOURCE_FILES = Object.freeze(["Cargo.toml", "Cargo.lock", "package.json", "package-lock.json", "resources/cabinet_app_icon.svg"]);
 const GENERATED_DIRECTORY_NAMES = new Set([".git", "dist", "node_modules", "target"]);
 
 export class ReleaseBuildError extends Error {

@@ -27,7 +27,7 @@
   "bundle": {
     "active": true,
     "targets": ["app", "dmg"],
-    "icon": ["icons/sponzey-cabinet-icon-v1.icns"],
+    "icon": ["icons/cabinet_app_icon.icns"],
     "resources": {
       "../resources/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
     },

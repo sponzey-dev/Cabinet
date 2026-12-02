@@ -13,7 +13,7 @@ fn release_bundle_config_declares_the_supported_macos_26_arm64_baseline() {
     assert_eq!(config["identifier"], "com.sponzey.cabinet");
     assert_eq!(config["version"], "1.0.0");
     assert_eq!(bundle["targets"], json!(["app", "dmg"]));
-    assert_eq!(bundle["icon"], json!(["icons/sponzey-cabinet-icon-v1.icns"]));
+    assert_eq!(bundle["icon"], json!(["icons/cabinet_app_icon.icns"]));
     assert_eq!(
         bundle["resources"]["../resources/THIRD_PARTY_NOTICES.txt"],
         "THIRD_PARTY_NOTICES.txt"

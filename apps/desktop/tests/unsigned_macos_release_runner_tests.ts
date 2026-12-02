@@ -95,7 +95,7 @@ test("fresh release runner issues a path-free receipt only after new app and DMG
     assert.match(receipt.appDigest, /^[a-f0-9]{64}$/);
     assert.match(receipt.dmgDigest, /^[a-f0-9]{64}$/);
     assert.match(receipt.sourceFingerprint, /^[a-f0-9]{64}$/);
-    assert.equal(receipt.sourceFileCount, 10);
+    assert.equal(receipt.sourceFileCount, 11);
     assert.equal(JSON.stringify(receipt).includes(root), false);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -524,7 +524,7 @@ for (const invalid of ["malformed", "different"] as const) {
     try {
       await assert.rejects(() => runFreshUnsignedMacosRelease({ root, execute: async () => {
         await writeArtifact(appBundle, dmg);
-        const bundledIcon = join(appBundle, "Contents/Resources/sponzey-cabinet-icon-v1.icns");
+        const bundledIcon = join(appBundle, "Contents/Resources/cabinet_app_icon.icns");
         if (invalid === "malformed") await writeFile(bundledIcon, "not an icns file");
         else {
           const otherIcon = fixtureIcon();
@@ -656,7 +656,10 @@ test("release input fingerprint excludes generated output and changes only with 
 
     assert.deepEqual(initial, generatedChanged);
     assert.notEqual(initial.digest, sourceChanged.digest);
-    assert.equal(initial.fileCount, 10);
+    await writeFile(join(root, "resources/cabinet_app_icon.svg"), "<svg><!-- updated icon source --></svg>");
+    const iconSourceChanged = await collectReleaseInputFingerprint(root);
+    assert.notEqual(sourceChanged.digest, iconSourceChanged.digest);
+    assert.equal(initial.fileCount, 11);
     assert.equal(JSON.stringify(initial).includes(root), false);
   } finally {
     await rm(root, { recursive: true, force: true });
@@ -860,17 +863,17 @@ async function writeArtifact(
     const root = resolve(appBundle, "../../../../../..");
     let icon;
     try {
-      icon = await readFile(join(root, "apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.icns"));
+      icon = await readFile(join(root, "apps/desktop/src-tauri/icons/cabinet_app_icon.icns"));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       icon = fixtureIcon();
     }
-    await writeFile(join(appBundle, "Contents/Resources/sponzey-cabinet-icon-v1.icns"), icon);
+    await writeFile(join(appBundle, "Contents/Resources/cabinet_app_icon.icns"), icon);
   }
   await writeFile(dmg, "fresh dmg");
 }
 
-function bundleInfo({ version = "1.0.0", iconFile = "sponzey-cabinet-icon-v1.icns" }: { version?: string; iconFile?: string } = {}): string {
+function bundleInfo({ version = "1.0.0", iconFile = "cabinet_app_icon.icns" }: { version?: string; iconFile?: string } = {}): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>com.sponzey.cabinet</string>
@@ -889,8 +892,9 @@ async function writeReleaseInputs(root: string): Promise<void> {
     ["Cargo.lock", "version = 3"],
     ["package.json", "{}"],
     ["package-lock.json", "{}"],
+    ["resources/cabinet_app_icon.svg", "<svg/>"],
     ["apps/desktop/src/desktop_entry.ts", "export {};"],
-    ["apps/desktop/src-tauri/icons/sponzey-cabinet-icon-v1.icns", fixtureIcon()],
+    ["apps/desktop/src-tauri/icons/cabinet_app_icon.icns", fixtureIcon()],
     ["apps/desktop/resources/THIRD_PARTY_NOTICES.txt", "Sponzey Cabinet Third-Party Notices\nfixture notices\n"],
     ["crates/cabinet-domain/src/lib.rs", "pub struct Domain;"],
     ["packages/client-core/index.ts", "export {};"],
