@@ -1,0 +1,35 @@
+{
+  "stage": "save-close-startup",
+  "observedAtUtc": "2026-11-03T05:15:13.392Z",
+  "appDigest": "9602edf2cc01e141f68741d9a41a8a6707e84e1ed897132b3d4b556b2851d986",
+  "processTerminal": false,
+  "currentDocuments": 7,
+  "exactRequestedBody": true,
+  "bodyBytes": 40,
+  "bodyDigest": "9578c08480f995fe23f80d5452c61cc6ba0ad949c8b7b5bc7f9319cc9fbcee9d",
+  "historyCount": 1,
+  "exactCommittedReadback": true,
+  "historyMatchesPointer": true,
+  "searchRows": 1,
+  "exactSearch": true,
+  "totalSearchRows": 7,
+  "currentWork": [
+    {
+      "kind": "graph",
+      "state": "ready",
+      "attempt": 1
+    },
+    {
+      "kind": "links",
+      "state": "ready",
+      "attempt": 1
+    },
+    {
+      "kind": "search",
+      "state": "ready",
+      "attempt": 1
+    }
+  ],
+  "actualIme": "NOT_ASSESSED_BY_OBSERVER",
+  "actualUiOpen": "NOT_ASSESSED_BY_OBSERVER"
+}

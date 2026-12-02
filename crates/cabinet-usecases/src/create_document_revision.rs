@@ -126,6 +126,14 @@ impl CreateDocumentRevisionUsecase {
         Self { body_policy }
     }
 
+    /// Validates request identity and body policy without reading or mutating a persistence port.
+    pub fn validate_input(
+        &self,
+        input: &CreateDocumentRevisionInput,
+    ) -> Result<(), CreateDocumentRevisionError> {
+        ParsedCreateDocumentRevision::parse(input.clone(), self.body_policy).map(|_| ())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn execute<F, V, S, C, A, M, J>(
         &self,
@@ -265,7 +273,8 @@ fn replay_existing(
         return Err(CreateDocumentRevisionError::OperationConflict);
     }
     match existing.state() {
-        DocumentOperationJournalState::Claimed => {
+        DocumentOperationJournalState::Claimed
+        | DocumentOperationJournalState::RecoveryRequired => {
             Err(CreateDocumentRevisionError::RecoveryRequired)
         }
         DocumentOperationJournalState::Committed => {

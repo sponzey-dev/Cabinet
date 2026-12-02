@@ -1,0 +1,20 @@
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+error[E0560]: struct `PackagedTopologyScaleCompletionRequest` has no field named `metric_rows`
+   --> apps/desktop/src-tauri/tests/packaged_ui_smoke_contract.rs:804:9
+    |
+804 |         metric_rows: [1000, 5000, 10000].iter().map(|n| format!("{n},{}", vec!["0"; 27].join(","))).collect(),
+    |         ^^^^^^^^^^^ `PackagedTopologyScaleCompletionRequest` does not have this field
+    |
+    = note: all struct fields are already assigned
+
+error[E0609]: no field `metric_rows` on type `PackagedTopologyScaleCompletionRequest`
+   --> apps/desktop/src-tauri/tests/packaged_ui_smoke_contract.rs:813:13
+    |
+813 |     request.metric_rows[0] = "/private/sensitive".into();
+    |             ^^^^^^^^^^^ unknown field
+    |
+    = note: available fields are: `marker`, `source_fingerprint`, `app_fingerprint`, `profile_count`, `finding_ids`
+
+Some errors have detailed explanations: E0560, E0609.
+For more information about an error, try `rustc --explain E0560`.
+error: could not compile `cabinet-desktop-shell` (test "packaged_ui_smoke_contract") due to 2 previous errors

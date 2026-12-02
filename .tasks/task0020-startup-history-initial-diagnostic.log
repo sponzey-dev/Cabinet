@@ -1,0 +1,36 @@
+exit= -6 
+  
+thread 'main' (2565174) panicked at /Users/dongwooshin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tauri-2.11.3/src/app.rs:1425:11:
+Failed to setup app: error encountered during setup hook: PACKAGED_UI_SMOKE_WINDOW_MISSING
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' (2565174) panicked at library/core/src/panicking.rs:225:5:
+panic in a function that cannot unwind
+stack backtrace:
+   0:        0x103449bb8 - <std::sys::backtrace::BacktraceLock::print::DisplayBacktrace as core::fmt::Display>::fmt::h36d56b525ef62c10
+   1:        0x103488914 - core::fmt::write::h7abf8c1e2f3ecef9
+   2:        0x1034796e0 - std::io::default_write_fmt::h3f05bd92353c18d4
+   3:        0x103446f9c - std::sys::backtrace::BacktraceLock::print::hb5ac3e4f35ba16c3
+   4:        0x1034578c8 - std::panicking::default_hook::{{closure}}::hb48e44d9347cbd67
+   5:        0x1034577f4 - std::panicking::default_hook::h720d98f40b4cb916
+   6:        0x103457ac0 - std::panicking::panic_with_hook::h46cb45368a77ddbb
+   7:        0x103447450 - std::panicking::panic_handler::{{closure}}::h5db92aec9bbe20ea
+   8:        0x103447094 - std::sys::backtrace::__rust_end_short_backtrace::h623e2fcc8db7a8f6
+   9:        0x1034556e0 - __rustc[d6558f811bb9c5a2]::rust_begin_unwind
+  10:        0x1034c50f0 - core::panicking::panic_nounwind_fmt::h73a201c498f5e479
+  11:        0x1034c5078 - core::panicking::panic_nounwind::h33fd59f4166596f0
+  12:        0x1034c51cc - core::panicking::panic_cannot_unwind::h9134308eefc50383
+  13:        0x102f2d6b4 - tao::platform_impl::platform::app_delegate::did_finish_launching::hba6e6e7948e7dafc
+  14:        0x1a173217c - <unknown>
+  15:        0x1a17c1288 - <unknown>
+  16:        0x1a17c11cc - <unknown>
+  17:        0x1a16fe35c - <unknown>
+  18:        0x19dbb737c - <unknown>
+  19:        0x1a73efb74 - <unknown>
+  20:        0x1a73ef908 - <unknown>
+  21:        0x1a73edfe0 - <unknown>
+  22:        0x1a73edbf4 - <unknown>
+  23:        0x19dbe01fc - <unknown>
+  24:        0x19dbdfff4 - <unknown>
+thread caused non-unwinding panic. aborting.
+

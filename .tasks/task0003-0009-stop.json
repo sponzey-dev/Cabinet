@@ -1,0 +1,15 @@
+{
+  "pid": 96002,
+  "appDigest": "ad6bdf6c56b83481e910d480c1d35396e3887f558c87e9fd1309a9a62828c290",
+  "sourceFingerprint": "e53c79121b9217d0be5c68c8572865387d5132cb783e0c6947a91c0f844dd00f",
+  "exactOwnedProfileAndArgvValidated": true,
+  "currentBodiesAndHistoryRestored": "task0003-recovery-revision-recommendation-restored-readback.json",
+  "navigatorProjectionPresent": false,
+  "currentLinkCatalogRecordCount": 4,
+  "currentLinkCatalogChecksumValid": true,
+  "nativeUiFailure": "Sky Computer Use native pipe startup failed",
+  "requestedSignal": "SIGTERM",
+  "normalQuitAcceptance": "NOT_ASSESSED",
+  "profileRetained": true,
+  "personalDataAccessed": false
+}

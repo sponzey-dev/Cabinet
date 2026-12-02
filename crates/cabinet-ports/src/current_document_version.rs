@@ -18,6 +18,15 @@ pub trait CurrentDocumentVersionPointerPort {
     ) -> Result<(), CurrentDocumentVersionPointerError>;
 }
 
+pub trait CurrentDocumentVersionPointerDeletionPort {
+    fn compare_and_delete_current_version(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        document_id: &DocumentId,
+        expected: &VersionId,
+    ) -> Result<(), CurrentDocumentVersionPointerError>;
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CurrentDocumentVersionPointerError {
     Conflict,

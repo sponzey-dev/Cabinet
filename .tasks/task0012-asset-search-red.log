@@ -1,0 +1,22 @@
+
+running 1 test
+test tests::restore_removes_asset_search_rows_absent_from_backup ... FAILED
+
+failures:
+
+---- tests::restore_removes_asset_search_rows_absent_from_backup stdout ----
+
+thread 'tests::restore_removes_asset_search_rows_absent_from_backup' (33279360) panicked at apps/desktop/src-tauri/src/lib.rs:14545:9:
+assertion failed: search.data.unwrap().results.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::restore_removes_asset_search_rows_absent_from_backup
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 46 filtered out; finished in 1.13s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.28s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --lib`

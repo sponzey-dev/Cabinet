@@ -30,6 +30,58 @@ use cabinet_usecases::resolved_link_graph_writer::{
 };
 
 #[test]
+fn ambiguous_wikilinks_remain_unresolved_without_blocking_current_projections() {
+    struct AmbiguousResolver;
+    impl DocumentLinkTargetResolver for AmbiguousResolver {
+        fn resolve(
+            &self,
+            _: &WorkspaceId,
+            _: &str,
+        ) -> Result<LinkTargetResolution, LinkTargetResolverError> {
+            Err(LinkTargetResolverError::Ambiguous)
+        }
+        fn resolve_relative(
+            &self,
+            _: &WorkspaceId,
+            _: &DocumentId,
+            _: &str,
+        ) -> Result<LinkTargetResolution, LinkTargetResolverError> {
+            unreachable!()
+        }
+    }
+    let pointer = Pointer("v2");
+    let associations = Associations::default();
+    let mut links = Links::default();
+    let mut graphs = Graphs::default();
+    let parsed = ParsedMarkdown::new(
+        vec![],
+        vec![ParsedWikilink::new("동일 제목", None, SourceRange::new(1, 4).unwrap()).unwrap()],
+        vec![],
+    );
+    let mut writer = ResolvedLinkGraphProjectionWriter::new(
+        &pointer,
+        &AmbiguousResolver,
+        &associations,
+        AssetGraphProjectionPolicy::new(500).unwrap(),
+        &mut links,
+        &mut graphs,
+    );
+    writer
+        .write(&identity(ProjectionKind::Links, "v2"), &body(), &parsed)
+        .unwrap();
+    writer
+        .write(&identity(ProjectionKind::Graph, "v2"), &body(), &parsed)
+        .unwrap();
+    let link_record = links.record.as_ref().unwrap();
+    assert!(link_record.backlinks().is_empty());
+    assert_eq!(link_record.unresolved_links().len(), 1);
+    let graph = graphs.record.as_ref().unwrap();
+    assert_eq!(graph.freshness_revision(), "v2");
+    assert_eq!(graph.graph().edges().len(), 1);
+    assert_eq!(graph.graph().nodes().len(), 2);
+}
+
+#[test]
 fn writer_maps_only_resolver_results_into_link_and_graph_projections() {
     let pointer = Pointer("v2");
     let resolver = Resolver;
@@ -350,18 +402,19 @@ fn parsed() -> ParsedMarkdown {
             ParsedWikilink::new("Known", None, a).unwrap(),
             ParsedWikilink::new("Missing", None, b).unwrap(),
         ],
-        vec![
-            ParsedAssetReference::new(
-                AssetId::from_sha256_hex(&"a".repeat(64)).unwrap(),
-                "Asset",
-                c,
-            )
-            .unwrap(),
-        ],
+        vec![ParsedAssetReference::new(
+            AssetId::from_sha256_hex(&"a".repeat(64)).unwrap(),
+            "Asset",
+            c,
+        )
+        .unwrap()],
     )
-    .with_external_links(vec![
-        ParsedExternalLink::new("https://example.com/docs?q=private", "Example", c).unwrap(),
-    ])
+    .with_external_links(vec![ParsedExternalLink::new(
+        "https://example.com/docs?q=private",
+        "Example",
+        c,
+    )
+    .unwrap()])
     .with_document_links(vec![
         ParsedDocumentLink::new("../known.md", "Known relative", a).unwrap(),
         ParsedDocumentLink::new("missing.md", "Missing relative", b).unwrap(),

@@ -1,0 +1,113 @@
+{
+  "project_root": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet",
+  "plan": {
+    "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/plan.md",
+    "exists": true
+  },
+  "state": {
+    "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/state.md",
+    "exists": true
+  },
+  "task_list": {
+    "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/task-list.md",
+    "exists": true
+  },
+  "agents": [
+    "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/AGENTS.md"
+  ],
+  "tasks": {
+    "count": 25,
+    "latest": {
+      "id": "task0022-0001",
+      "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/task0022-0001.md",
+      "status": "completed",
+      "task_id": "0022",
+      "progress_id": "0001"
+    },
+    "active": {
+      "id": "task0003-0001",
+      "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/task0003-0001.md",
+      "status": "partially completed",
+      "task_id": "0003",
+      "progress_id": "0001"
+    },
+    "started_count": 6,
+    "blocked": null,
+    "blocked_count": 0,
+    "needs_review": [],
+    "next_id": "task0003-0011",
+    "next_ids": {
+      "0001": "task0001-0002",
+      "0002": "task0002-0003",
+      "0003": "task0003-0011",
+      "0004": "task0004-0005",
+      "0005": "task0005-0008",
+      "0022": "task0022-0002"
+    },
+    "recent": [
+      {
+        "id": "task0005-0004",
+        "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/task0005-0004.md",
+        "status": "completed",
+        "task_id": "0005",
+        "progress_id": "0004"
+      },
+      {
+        "id": "task0005-0005",
+        "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/task0005-0005.md",
+        "status": "completed",
+        "task_id": "0005",
+        "progress_id": "0005"
+      },
+      {
+        "id": "task0005-0006",
+        "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/task0005-0006.md",
+        "status": "completed",
+        "task_id": "0005",
+        "progress_id": "0006"
+      },
+      {
+        "id": "task0005-0007",
+        "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/task0005-0007.md",
+        "status": "completed",
+        "task_id": "0005",
+        "progress_id": "0007"
+      },
+      {
+        "id": "task0022-0001",
+        "path": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/.tasks/task0022-0001.md",
+        "status": "completed",
+        "task_id": "0022",
+        "progress_id": "0001"
+      }
+    ]
+  },
+  "legacy_tasks": {
+    "count": 0,
+    "active": null,
+    "unfinished": [],
+    "recent": [],
+    "needs_review": []
+  },
+  "git": {
+    "available": true,
+    "root": "/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet",
+    "branch": "feature/milkdown-apply",
+    "changed_count": 208,
+    "changed_sample": [
+      " M .tasks/plan.md",
+      " M .tasks/state.md",
+      " D .tasks/task001.md",
+      " D .tasks/task002.md",
+      " D .tasks/task003.md",
+      " D .tasks/task004.md",
+      " D .tasks/task005.md",
+      " D .tasks/task006.md",
+      " D .tasks/task007.md",
+      " D .tasks/task008.md",
+      " D .tasks/task009.md",
+      " D .tasks/task010.md"
+    ],
+    "sample_truncated": true
+  }
+}

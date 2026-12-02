@@ -1,0 +1,15 @@
+node:internal/fs/promises:1281
+  return new FileHandle(await PromisePrototypeThen(
+                        ^
+
+Error: ENOENT: no such file or directory, open '/private/var/folders/sq/0rzv6y753c3cm7_1ht7pfy7w0000gn/T/cabinet-local-acceptance-wja6r3im/authoring-current/workspace-1/documents/by-id/doc-277cca7c-6191-47bb-9f80-358e6d7ab70f/body.md'
+    at async open (node:internal/fs/promises:1281:25)
+    at async readFile (node:internal/fs/promises:1929:14)
+    at async file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/.tasks/task0020-readback.mjs:26:16 {
+  errno: -2,
+  code: 'ENOENT',
+  syscall: 'open',
+  path: '/private/var/folders/sq/0rzv6y753c3cm7_1ht7pfy7w0000gn/T/cabinet-local-acceptance-wja6r3im/authoring-current/workspace-1/documents/by-id/doc-277cca7c-6191-47bb-9f80-358e6d7ab70f/body.md'
+}
+
+Node.js v26.0.0

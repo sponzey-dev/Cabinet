@@ -30,6 +30,7 @@ export interface BackupSafetySummaryPresentation {
 }
 
 const REBUILDABLE_CLASSES = new Set(["graph_rebuild_metadata", "search_rebuild_metadata"]);
+const SUPPORTED_SCHEMA_VERSIONS = new Set([1, 2]);
 
 export function presentBackupRestorePreflight(
   schemaVersion: number,
@@ -44,8 +45,8 @@ export function presentBackupRestorePreflight(
   const authoritative = entries.filter((entry) => !REBUILDABLE_CLASSES.has(entry.dataClass));
   const rebuildable = entries.filter((entry) => REBUILDABLE_CLASSES.has(entry.dataClass));
   return Object.freeze({
-    compatible: schemaVersion === 1,
-    compatibilityLabel: schemaVersion === 1 ? "현재 버전과 호환됨" : "현재 버전에서 복원할 수 없음",
+    compatible: SUPPORTED_SCHEMA_VERSIONS.has(schemaVersion),
+    compatibilityLabel: SUPPORTED_SCHEMA_VERSIONS.has(schemaVersion) ? "현재 버전과 호환됨" : "현재 버전에서 복원할 수 없음",
     authoritativeRecordCount: authoritative.reduce((total, entry) => total + Math.max(0, entry.recordCount), 0),
     authoritativeByteCount: authoritative.reduce((total, entry) => total + Math.max(0, entry.byteCount), 0),
     rebuildableRecordCount: rebuildable.reduce((total, entry) => total + Math.max(0, entry.recordCount), 0),
@@ -59,6 +60,7 @@ const DATA_CLASS_LABELS: Readonly<Record<string, string>> = Object.freeze({
   asset_metadata: "첨부 정보",
   asset_objects: "첨부 원본",
   asset_associations: "첨부 연결",
+  capture_inbox_metadata: "받은 편지함 정보",
   graph_rebuild_metadata: "관계 재구성 정보",
   search_rebuild_metadata: "검색 재구성 정보",
 });

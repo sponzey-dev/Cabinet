@@ -1,0 +1,25 @@
+{
+  "appDigest": "c5bcb40b772f3a1dd1890378462f078755f665d375c5b82574ba226cb633a21a",
+  "requestedFixtureCurrentWorkCount": 3,
+  "currentWork": [
+    {
+      "kind": "graph",
+      "state": "pending",
+      "attempt": 0
+    },
+    {
+      "kind": "links",
+      "state": "pending",
+      "attempt": 0
+    },
+    {
+      "kind": "search",
+      "state": "pending",
+      "attempt": 0
+    }
+  ],
+  "queueHandoffExists": true,
+  "publicationAttempted": false,
+  "expectedSearchReady": false,
+  "readOnlyObserver": true
+}

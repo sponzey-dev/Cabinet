@@ -28,15 +28,15 @@ test("mapping audit accepts exact current test names and reports complete immuta
   assert.equal(Object.isFrozen(result), true);
 });
 
-test("current document authoring evidence describes WYSIWYG and plain text editing instead of legacy modes", () => {
+test("current document authoring evidence describes Milkdown without plain text editing modes", () => {
   const mappings = createCurrentRequirementEvidenceMappings();
   const authoringEvidence = mappings
     .filter((mapping) => mapping.requirementId.startsWith("DOC-"))
     .map((mapping) => `${mapping.source} ${mapping.testName}`)
     .join("\n");
 
-  assert.match(authoringEvidence, /WYSIWYG/);
-  assert.match(authoringEvidence, /plain text|원문/);
+  assert.match(authoringEvidence, /Milkdown/);
+  assert.match(authoringEvidence, /without a plain text entry|does not expose a plain text modal/);
   assert.doesNotMatch(authoringEvidence, /source preview modes|split source preview|source\/split\/preview/i);
 });
 

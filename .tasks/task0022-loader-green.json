@@ -1,0 +1,14 @@
+[
+  {
+    "relative": "target/release/deps/libzerofrom_derive-e43e1e4700402509.dylib",
+    "stringTableOffset": 2750144,
+    "offsetMod8": 0,
+    "loader": "PASS"
+  },
+  {
+    "relative": "target/release/deps/libyoke_derive-cca947aae3b4d507.dylib",
+    "stringTableOffset": 2538776,
+    "offsetMod8": 0,
+    "loader": "PASS"
+  }
+]

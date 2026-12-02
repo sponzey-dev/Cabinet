@@ -1,0 +1,28 @@
+desktop_assets_built=/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/dist
+unsigned_macos_release=passed release_label=1.0.0-rc.1 bundle_version=1.0.0 target=aarch64-apple-darwin signed=false dmg_app_verified=true source_fingerprint=73df5e5a493f3fa9582ee940d8c2a3b8f9b61bb5e98b54c98ff354347a45e10c source_file_count=1473 app_digest=66fa21d8122eebf0391f060d07f892dd9c9d495a7d1bed2ed3f977fa222c3e87 dmg_digest=31091e525279e8a24ab537df251cf01581e347d167428affbaa1c7f7677c9fca
+        Warn --no-sign flag detected: Signing will be skipped.
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `node ../../scripts/build_desktop_assets.mjs`
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+warning: unused variable: `freshness`
+    --> apps/desktop/src-tauri/src/lib.rs:2776:17
+     |
+2776 |             let freshness = projection.get_freshness(workspace_id, running.document_id().as_str());
+     |                 ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_freshness`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `cabinet-desktop-shell` (lib) generated 1 warning (run `cargo fix --lib -p cabinet-desktop-shell` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 3m 36s
+       Built application at: /Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/cabinet-desktop-shell
+    Bundling Sponzey Cabinet.app (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app)
+        Warn Skipping signing due to --no-sign flag.
+    Bundling Sponzey Cabinet_1.0.0_aarch64.dmg (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/dmg/Sponzey Cabinet_1.0.0_aarch64.dmg)
+     Running bundle_dmg.sh
+    Finished 2 bundles at:
+        /Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app
+        /Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/dmg/Sponzey Cabinet_1.0.0_aarch64.dmg
+

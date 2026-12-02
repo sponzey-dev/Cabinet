@@ -1,0 +1,16 @@
+{
+  "sourceFingerprint": "0efe5248146e45e089755956ab5faf971c2645050d51ef3b605c7d05f9c9472c",
+  "appDigest": "1fd8e7522e0b600f6055a9f42259d78a4d357d0ead59f693b01d4533af807076",
+  "currentGraphProjections": 8,
+  "cleanGraphProjections": 8,
+  "missingOrStaleGraphProjections": 0,
+  "currentDocuments": 8,
+  "verifiedCurrentCommittedPointerHistory": 8,
+  "minimumHistoryCount": 1,
+  "exactSearchDocuments": 8,
+  "missingOrMismatchedSearch": 0,
+  "rawContentOrIdentitiesLogged": false,
+  "actualHideReopenEvidence": "prior_app_separate_user_response",
+  "actualGraphUI": "NOT_RUN",
+  "readOnlyObserver": true
+}

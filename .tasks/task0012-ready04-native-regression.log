@@ -1,0 +1,50 @@
+
+running 6 tests
+test confirmation_is_required_before_restore_io_and_confirmed_restore_completes ... ok
+test confirmed_restore_preserves_current_asset_bytes_when_workspace_is_busy ... ok
+test native_runtime_creates_and_previews_ui_safe_complete_manifest ... ok
+test native_runtime_lists_bounded_backup_catalog_after_restart ... ok
+test restore_runtime_starts_statuses_and_runs_a_durable_operation ... ok
+test startup_recovery_and_cancel_return_stable_operation_results ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.83s
+
+
+running 4 tests
+test desktop_lifecycle_keeps_running_only_after_a_successful_rotation ... ok
+test desktop_lifecycle_keeps_the_published_endpoint_after_a_successful_rotation ... ok
+test desktop_lifecycle_publishes_an_actual_bound_endpoint_only_while_running ... ok
+test desktop_lifecycle_rolls_back_a_failed_bind_without_leaking_an_endpoint ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 18 tests
+test corrupt_reservation_namespace_preserves_capture_draft_without_lifecycle_writes ... ok
+test durable_quick_capture_success_p95_is_within_three_hundred_milliseconds ... ignored, release-only timing gate: --release, warmup20/samples200/p95<=300ms
+test failed_capture_keeps_the_draft_and_retries_after_the_projection_blocker_is_removed ... ok
+test failed_catalog_handoff_recovers_after_restart_without_duplicate_recent_entries ... ok
+test failed_home_handoff_recovers_same_capture_without_duplicate_recent_entries ... ok
+test failed_home_publication_barrier_recovers_after_restart_without_duplicate_recent_entries ... ok
+test failed_search_projection_handoff_retries_after_restart_without_duplicate_capture ... ok
+test invalid_quick_capture_input_does_not_create_a_document ... ok
+test oversized_quick_capture_is_rejected_before_any_write ... ok
+test private_draft_save_survives_runtime_restart_before_window_close ... ok
+test private_quick_capture_capability_loads_and_discards_only_the_pending_draft ... ok
+test projection_commit_recovery_is_exposed_as_retryable_safe_response ... ok
+test receiptless_canonical_projection_failure_recovers_after_restart_without_a_second_version ... ok
+test receiptless_capture_retry_preserves_a_newer_current_document_and_history ... ok
+test root_contention_capture_retries_after_restart_without_duplicate_document_or_version ... ok
+test root_contention_preserves_private_capture_draft_without_lifecycle_or_canonical_writes ... ok
+test successful_quick_capture_is_in_home_recent_documents_after_runtime_restart ... ok
+test unicode_quick_capture_saves_without_returning_document_content_or_identity ... ok
+
+test result: ok. 17 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 3.15s
+
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.58s
+     Running tests/backup_recovery_runtime_tests.rs (target/debug/deps/backup_recovery_runtime_tests-8ad7847ac41f4925)
+     Running tests/local_rest_lifecycle_runtime_tests.rs (target/debug/deps/local_rest_lifecycle_runtime_tests-e8c83f7f869ceb68)
+     Running tests/quick_capture_runtime_tests.rs (target/debug/deps/quick_capture_runtime_tests-9b2cf4e19f81a19b)

@@ -4,7 +4,31 @@ use cabinet_domain::asset::{
     AssetMetadata, AssetPreviewCapability,
 };
 use cabinet_domain::workspace::WorkspaceId;
-use cabinet_ports::asset_search_index::{AssetSearchIndex, AssetSearchQuery};
+use cabinet_ports::asset_search_index::{
+    AssetSearchIndex, AssetSearchProjectionPresenceReader, AssetSearchQuery,
+};
+
+#[test]
+fn exact_presence_is_independent_of_search_terms_and_workspace_scoped() {
+    let workspace = workspace_id("w");
+    let other = workspace_id("other");
+    let asset = AssetId::from_sha256_hex(&"a".repeat(64)).unwrap();
+    let mut index = LocalAssetSearchIndex::default();
+    assert!(!index.contains_asset_projection(&workspace, &asset).unwrap());
+    index.upsert_asset(
+        &workspace,
+        asset_record(asset.as_str(), "fixture.pdf", "application/pdf", 32),
+    );
+    assert!(index.contains_asset_projection(&workspace, &asset).unwrap());
+    assert!(!index.contains_asset_projection(&other, &asset).unwrap());
+    index.upsert_asset(
+        &other,
+        asset_record(asset.as_str(), "other.pdf", "application/pdf", 32),
+    );
+    index.delete_asset(&workspace, &asset);
+    assert!(!index.contains_asset_projection(&workspace, &asset).unwrap());
+    assert!(index.contains_asset_projection(&other, &asset).unwrap());
+}
 
 #[test]
 fn local_asset_search_index_returns_matching_assets_by_file_name() {

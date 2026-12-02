@@ -1,0 +1,35 @@
+{
+  "stage": "capture",
+  "observedAtUtc": "2026-11-03T04:59:18.506Z",
+  "appDigest": "189c03485711a1995fc377c35d180e6b10d6600f443e97e71b5ef7adee7f5308",
+  "processTerminal": false,
+  "currentDocuments": 7,
+  "exactRequestedBody": true,
+  "bodyBytes": 40,
+  "bodyDigest": "9578c08480f995fe23f80d5452c61cc6ba0ad949c8b7b5bc7f9319cc9fbcee9d",
+  "historyCount": 1,
+  "exactCommittedReadback": true,
+  "historyMatchesPointer": true,
+  "searchRows": 1,
+  "exactSearch": true,
+  "totalSearchRows": 7,
+  "currentWork": [
+    {
+      "kind": "graph",
+      "state": "ready",
+      "attempt": 1
+    },
+    {
+      "kind": "links",
+      "state": "ready",
+      "attempt": 1
+    },
+    {
+      "kind": "search",
+      "state": "ready",
+      "attempt": 1
+    }
+  ],
+  "actualIme": "NOT_ASSESSED_BY_OBSERVER",
+  "actualUiOpen": "NOT_ASSESSED_BY_OBSERVER"
+}

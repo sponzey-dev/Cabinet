@@ -6,6 +6,7 @@ use cabinet_domain::workspace::WorkspaceId;
 pub struct CurrentDocumentRecord {
     metadata: DocumentMetadata,
     snapshot: CurrentDocumentSnapshot,
+    created_at_epoch_ms: Option<u64>,
 }
 
 impl CurrentDocumentRecord {
@@ -17,7 +18,19 @@ impl CurrentDocumentRecord {
             return Err(DocumentRepositoryError::MismatchedDocumentIdentity);
         }
 
-        Ok(Self { metadata, snapshot })
+        Ok(Self {
+            metadata,
+            snapshot,
+            created_at_epoch_ms: None,
+        })
+    }
+
+    pub fn with_created_at_epoch_ms(mut self, value: u64) -> Result<Self, DocumentRepositoryError> {
+        if value == 0 {
+            return Err(DocumentRepositoryError::CorruptedMetadata);
+        }
+        self.created_at_epoch_ms = Some(value);
+        Ok(self)
     }
 
     pub fn metadata(&self) -> &DocumentMetadata {
@@ -38,6 +51,10 @@ impl CurrentDocumentRecord {
 
     pub fn body(&self) -> &DocumentBody {
         self.snapshot.body()
+    }
+
+    pub const fn created_at_epoch_ms(&self) -> Option<u64> {
+        self.created_at_epoch_ms
     }
 }
 
@@ -65,6 +82,37 @@ pub trait DocumentRepository {
         workspace_id: &WorkspaceId,
         document_id: &DocumentId,
     ) -> Result<(), DocumentRepositoryError>;
+}
+
+pub struct CurrentDocumentPage {
+    records: Vec<CurrentDocumentRecord>,
+    next_cursor: Option<String>,
+}
+
+impl CurrentDocumentPage {
+    pub fn new(records: Vec<CurrentDocumentRecord>, next_cursor: Option<String>) -> Self {
+        Self {
+            records,
+            next_cursor,
+        }
+    }
+
+    pub fn records(&self) -> &[CurrentDocumentRecord] {
+        &self.records
+    }
+
+    pub fn next_cursor(&self) -> Option<&str> {
+        self.next_cursor.as_deref()
+    }
+}
+
+pub trait CurrentDocumentReader {
+    fn list_current_documents(
+        &self,
+        workspace_id: &WorkspaceId,
+        cursor: Option<&str>,
+        limit: usize,
+    ) -> Result<CurrentDocumentPage, DocumentRepositoryError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

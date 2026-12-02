@@ -211,7 +211,7 @@ fn encode(records: &[DocumentLinkCatalogRecord]) -> String {
     )
 }
 
-fn decode(content: &str) -> Result<Vec<DocumentLinkCatalogRecord>, DocumentLinkCatalogError> {
+pub(crate) fn decode(content: &str) -> Result<Vec<DocumentLinkCatalogRecord>, DocumentLinkCatalogError> {
     let mut lines = content.lines();
     if lines.next() != Some(HEADER) {
         return Err(DocumentLinkCatalogError::CorruptedCatalog);

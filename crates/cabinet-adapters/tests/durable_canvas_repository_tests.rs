@@ -108,6 +108,54 @@ fn durable_canvas_discovers_current_records_with_workspace_identity_and_limit() 
 }
 
 #[test]
+fn advisory_canvas_discovery_keeps_incomplete_identities_without_certifying_current() {
+    let root = TempRoot::new("advisory-discovery");
+    let workspace = WorkspaceId::new("workspace-1").unwrap();
+    let record = canvas_record(1, 100, CanvasLifecycleState::Saved);
+    let mut repository = DurableCanvasRepository::new(root.path.clone());
+    assert!(repository
+        .discover_canvas_identities(10)
+        .unwrap()
+        .is_empty());
+    repository
+        .create_canvas(&workspace, record.clone())
+        .unwrap();
+    fs::write(current_path(&root.path), b"incomplete-current").unwrap();
+    let before = fs::read(current_path(&root.path)).unwrap();
+    let candidates = repository.discover_canvas_identities(1).unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].workspace_id(), &workspace);
+    assert_eq!(candidates[0].canvas_id(), record.canvas().id());
+    assert!(repository.list_current_canvas_records(10).is_err());
+    assert_eq!(fs::read(current_path(&root.path)).unwrap(), before);
+    assert_eq!(
+        repository.discover_canvas_identities(0),
+        Err(CanvasRepositoryError::InvalidInput)
+    );
+    repository
+        .create_canvas(&WorkspaceId::new("workspace-2").unwrap(), record)
+        .unwrap();
+    assert_eq!(
+        repository.discover_canvas_identities(1),
+        Err(CanvasRepositoryError::InvalidInput)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn advisory_canvas_discovery_rejects_redirected_or_malformed_namespace() {
+    use std::os::unix::fs::symlink;
+    let root = TempRoot::new("advisory-alias");
+    let external = TempRoot::new("advisory-external");
+    symlink(&external.path, root.path.join("canvases")).unwrap();
+    let repository = DurableCanvasRepository::new(root.path.clone());
+    assert!(repository.discover_canvas_identities(10).is_err());
+    fs::remove_file(root.path.join("canvases")).unwrap();
+    fs::create_dir_all(root.path.join("canvases").join("not-hex")).unwrap();
+    assert!(repository.discover_canvas_identities(10).is_err());
+}
+
+#[test]
 fn durable_canvas_catalog_is_workspace_bounded_and_filters_archived_records() {
     let root = TempRoot::new("catalog-port");
     let workspace = WorkspaceId::new("workspace-1").unwrap();
@@ -279,25 +327,23 @@ fn durable_canvas_recovery_activates_latest_valid_revision_after_restart() {
         .expect("read after restart")
         .expect("canvas");
     assert_eq!(reopened, first);
-    assert!(
-        DurableCanvasRepository::new(root.path.clone())
-            .query_viewport(
-                &workspace,
-                first.canvas().id(),
-                CanvasViewportQuery {
-                    center_x: None,
-                    center_y: None,
-                    zoom_percent: None,
-                    surface_width: 1200,
-                    surface_height: 720,
-                    overscan: 120,
-                    node_limit: 250,
-                    edge_limit: 500,
-                },
-            )
-            .expect("viewport after recovery")
-            .is_some()
-    );
+    assert!(DurableCanvasRepository::new(root.path.clone())
+        .query_viewport(
+            &workspace,
+            first.canvas().id(),
+            CanvasViewportQuery {
+                center_x: None,
+                center_y: None,
+                zoom_percent: None,
+                surface_width: 1200,
+                surface_height: 720,
+                overscan: 120,
+                node_limit: 250,
+                edge_limit: 500,
+            },
+        )
+        .expect("viewport after recovery")
+        .is_some());
 }
 
 #[cfg(unix)]

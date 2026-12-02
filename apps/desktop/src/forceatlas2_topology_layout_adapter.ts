@@ -3,11 +3,42 @@ import type FA2LayoutSupervisor from "graphology-layout-forceatlas2/worker";
 
 import type {
   TopologyLayoutAdapter,
+  TopologyLayoutForces,
   TopologyLayoutRequest,
   TopologyLayoutResult,
 } from "./topology_renderer_port.ts";
 
 type Position = Readonly<{ x: number; y: number }>;
+
+export interface ForceAtlas2MappedForces {
+  readonly gravity: number;
+  readonly scalingRatio: number;
+  readonly edgeWeight: number;
+  readonly slowDown: number;
+  readonly seedDistanceScale: number;
+}
+
+export function mapTopologyForcesToForceAtlas2(
+  forces: TopologyLayoutForces | undefined,
+): ForceAtlas2MappedForces {
+  const safe = forces && validTopologyForces(forces)
+    ? forces
+    : {
+        centerStrengthPercent: 100,
+        repelStrengthPercent: 100,
+        linkStrengthPercent: 100,
+        linkDistancePercent: 100,
+      };
+  const linkStrength = safe.linkStrengthPercent / 100;
+  const linkDistance = safe.linkDistancePercent / 100;
+  return Object.freeze({
+    gravity: Math.max(0.01, safe.centerStrengthPercent / 100),
+    scalingRatio: Math.max(0.01, safe.repelStrengthPercent / 100),
+    edgeWeight: Math.max(0.01, linkStrength / linkDistance),
+    slowDown: Math.max(1, 5 / Math.max(0.1, linkStrength)),
+    seedDistanceScale: linkDistance,
+  });
+}
 
 export interface ForceAtlas2Supervisor {
   start(): void;
@@ -132,14 +163,18 @@ class BrowserForceAtlas2SupervisorFactory implements ForceAtlas2SupervisorFactor
       if (!position) throw new Error("TOPOLOGY_LAYOUT_POSITION_MISSING");
       graph.addNode(node.key, { x: position.x, y: position.y, size: 1 });
     }
+    const forces = mapTopologyForcesToForceAtlas2(request.forces);
     request.edges.forEach((edge, index) => {
-      graph.addDirectedEdgeWithKey(`layout-edge-${index}`, edge.sourceKey, edge.targetKey, { weight: 1 });
+      graph.addDirectedEdgeWithKey(`layout-edge-${index}`, edge.sourceKey, edge.targetKey, {
+        weight: forces.edgeWeight,
+      });
     });
     const supervisor = new Supervisor(graph, {
       settings: {
         barnesHutOptimize: request.nodes.length >= 500,
-        gravity: 1,
-        slowDown: 5,
+        gravity: forces.gravity,
+        scalingRatio: forces.scalingRatio,
+        slowDown: forces.slowDown,
       },
     });
     return new BrowserForceAtlas2Supervisor(supervisor, graph);
@@ -197,15 +232,27 @@ function validateRequest(request: TopologyLayoutRequest): void {
 
 function createInitialPositions(request: TopologyLayoutRequest): ReadonlyMap<string, Position> {
   const positions = new Map<string, Position>();
+  const distanceScale = mapTopologyForcesToForceAtlas2(request.forces).seedDistanceScale;
   request.nodes.forEach((node, index) => {
     const xHash = hash(`${request.seed}:x:${node.key}`);
     const yHash = hash(`${request.seed}:y:${node.key}`);
     positions.set(node.key, Object.freeze({
-      x: (xHash + index + 1) / (0xffff_ffff + request.nodes.length + 1),
-      y: (yHash + request.nodes.length - index) / (0xffff_ffff + request.nodes.length + 1),
+      x: 0.5 + (((xHash + index + 1) / (0xffff_ffff + request.nodes.length + 1)) - 0.5) * distanceScale,
+      y: 0.5 + (((yHash + request.nodes.length - index) / (0xffff_ffff + request.nodes.length + 1)) - 0.5) * distanceScale,
     }));
   });
   return positions;
+}
+
+function validTopologyForces(forces: TopologyLayoutForces): boolean {
+  return bounded(forces.centerStrengthPercent, 0, 200)
+    && bounded(forces.repelStrengthPercent, 0, 200)
+    && bounded(forces.linkStrengthPercent, 0, 200)
+    && bounded(forces.linkDistancePercent, 25, 300);
+}
+
+function bounded(value: number, minimum: number, maximum: number): boolean {
+  return Number.isFinite(value) && value >= minimum && value <= maximum;
 }
 
 function validateResult(request: TopologyLayoutRequest, positions: ReadonlyMap<string, Position>): ReadonlyMap<string, Position> {

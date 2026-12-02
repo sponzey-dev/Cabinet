@@ -1,0 +1,36 @@
+{
+  "scope": "approved full macOS personal-readiness plan; no acceptance criterion waived",
+  "condition": "required actual person/app acceptance unavailable: pending human input result and unavailable native/browser UI bridge",
+  "consecutiveGoalTurns": [
+    {
+      "turn": "user hotkey response and initial manual capture follow-up",
+      "classification": "progress",
+      "evidence": "Inbox/current guards and capture input fixes tested; app189c0348 built and launched as PID99151/runner86825; manual two-line capture and Inbox-open questions submitted",
+      "conditionPresent": true
+    },
+    {
+      "turn": "first automatic continuation after the follow-up",
+      "classification": "progress",
+      "evidence": "independent Home latest-query/loading recent fix, related74PASS and attachment78PASS; app remains live, requested new fixture absent and human result pending",
+      "conditionPresent": true
+    },
+    {
+      "turn": "second automatic continuation after the follow-up",
+      "classification": "verified wait and blocked audit",
+      "evidence": "owned app status revalidated live/terminal=false; currentDocuments6/requestedNewFixture0; CUA inventory again returns Native pipe startup failed and browser host unavailable",
+      "conditionPresent": true
+    }
+  ],
+  "currentAppDigest": "189c03485711a1995fc377c35d180e6b10d6600f443e97e71b5ef7adee7f5308",
+  "pid": 99151,
+  "runnerSession": 86825,
+  "ownedProfilePreserved": true,
+  "currentDocuments": 6,
+  "actualImeAndNewInboxOpen": "AWAITING_USER",
+  "sameAppUiBridge": "UNAVAILABLE",
+  "additionalHomeSourceInRunningApp": false,
+  "nextRequired": "receive the pending manual result or restore the UI bridge for actual app work; coordinate the end of human GUI verification before Cargo/build/performance work",
+  "remainingWork": "CASE002/003/004 actual acceptance; Local Graph depth2/current backlink guard; later dependent recovery/restart/full regressions/performance/package/topology/people/resource and document gates",
+  "notClaimed": ["all features complete", "current source packaged", "whole plan achieved", "app crash", "WindowServer cause"],
+  "resourceRetention": "one intentionally live owned verification app/profile for the pending user step; no duplicate release package or inspector browser fixture remains"
+}

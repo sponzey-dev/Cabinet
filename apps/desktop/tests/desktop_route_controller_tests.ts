@@ -55,6 +55,18 @@ test("routes to the backup surface with workspace identity only", () => {
   if (result.state.status === "Stable") assert.deepEqual(result.state.route, { kind: "Backup" });
 });
 
+test("routes to the personal-local Settings surface with workspace identity only", () => {
+  const initial = createDesktopRouteControllerState(home, { workspaceId: "workspace-1", originRoute: "Home" });
+  const result = transitionDesktopRoute(initial, {
+    type: "TransitionRequested",
+    target: { kind: "Settings" },
+    selection: { workspaceId: "workspace-1", originRoute: "Home" },
+    blocker: { kind: "None" },
+  });
+  assert.equal(result.state.status, "Stable");
+  if (result.state.status === "Stable") assert.deepEqual(result.state.route, { kind: "Settings" });
+});
+
 test("routes to the document empty surface with workspace identity only", () => {
   const initial = createDesktopRouteControllerState(home, { workspaceId: "workspace-1", originRoute: "Home" });
   const result = transitionDesktopRoute(initial, {

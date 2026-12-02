@@ -9,6 +9,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_launcher_reports_open_process_failure() {
+    use cabinet_adapters::local_asset_external_opener::MacOsExternalPathLauncher;
+
+    let root = unique_root("macos-launch-failure");
+    fs::create_dir(&root).expect("isolated test directory");
+    let outcome = MacOsExternalPathLauncher.launch(&root.join("absent-file.txt"));
+    fs::remove_dir(&root).expect("cleanup");
+    assert_eq!(outcome, Err(()));
+}
+
 #[test]
 fn local_opener_materializes_a_read_only_named_copy_before_launch() {
     let root = unique_root("success");

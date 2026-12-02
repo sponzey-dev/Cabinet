@@ -18,12 +18,25 @@ import {
   type AttachmentFileSnapshot,
 } from "./attachment_operation_presenter.ts";
 import type { DesktopProjectionTransport } from "./tauri_projection_transport.ts";
+import type { OriginalAssetDeletionPreview, OriginalAssetDeletionRequest } from "./tauri_asset_original_deletion_transport.ts";
+
+export interface DesktopOriginalDeletionView {
+  readonly phase: "Previewing" | "PreviewReady" | "BlockedReferenced" | "Applying" | "Completed" | "Failed" | "Conflict" | "RecoveryRequired" | "Busy" | "NotFound";
+  readonly generation: number;
+  readonly context: Readonly<{ workspaceId: string; assetId: string; documentId?: string; scope?: "Workspace" | "Document"; generation: number }>;
+  readonly preview?: OriginalAssetDeletionPreview;
+  readonly command?: OriginalAssetDeletionRequest;
+  readonly errorCode?: string;
+  readonly retryable?: boolean;
+}
 
 export type DesktopAssetSurfaceState = "Idle" | "Loading" | "Ready" | "Empty" | "Failed";
 export type DesktopAssetImportState = "Idle" | "Selecting" | "Importing" | "Completed" | "Cancelled" | "Failed";
 export type DesktopAssetMediaFilter = "all" | "image" | "pdf" | "document" | "other";
 
 export interface DesktopAssetSurfaceSnapshot {
+  readonly deletionGeneration?: number;
+  readonly originalDeletion?: DesktopOriginalDeletionView;
   readonly state: DesktopAssetSurfaceState;
   readonly scope?: "Workspace" | "Document";
   readonly workspaceId: string;
@@ -46,6 +59,7 @@ export interface DesktopAssetSurfaceSnapshot {
   readonly previewState?: "Idle" | "Loading" | "Ready" | "Unsupported" | "Failed";
   readonly previewGeneration?: number;
   readonly preview?: DesktopAssetPreview;
+  readonly inlineImagePreviewCache?: readonly DesktopAssetPreview[];
   readonly openState?: "Idle" | "Opening" | "Opened" | "OpenFailed";
   readonly openGeneration?: number;
   readonly openErrorCode?: string;
@@ -202,6 +216,8 @@ function clearDesktopAssetSelection(
   return Object.freeze({
     ...snapshot,
     selectedAssetId,
+    originalDeletion: undefined,
+    deletionGeneration: (snapshot.deletionGeneration ?? 0) + 1,
     detailState: "Idle",
     detail: undefined,
     mutationState: "Idle",
@@ -304,9 +320,9 @@ export async function importDesktopDocumentAssets(
           operationId: result.operationId,
           fileName: file.fileName,
           byteSize: file.byteSize,
-          state: result.state === "completed" ? "verifying" : result.state,
+          state: assetImportVisibleState(result),
         });
-        if (result.errorCode) {
+        if (result.errorCode && !isTransientAssetGraphConflict(result)) {
           operationSnapshot = applyAttachmentFileStatus(operationSnapshot, {
             generation: selecting.importGeneration,
             operationId: result.operationId,
@@ -320,31 +336,38 @@ export async function importDesktopDocumentAssets(
           ...importing,
           importOperationId: result.operationId,
           importOperations: operations,
-          importErrorCode: result.errorCode,
+          importErrorCode: isTransientAssetGraphConflict(result) ? undefined : result.errorCode,
         });
         onProgress(importing);
         for (let poll = 0; result.state !== "completed" && poll < 200; poll += 1) {
           const currentOperation = operations[index]!;
-          if (currentOperation.terminal || currentOperation.canRepair || currentOperation.canRetry) break;
+          if (currentOperation.terminal || currentOperation.canRepair || currentOperation.canRetry || currentOperation.stage === "CleanupRequired") break;
           result = await importClient.getImportStatus({ workspaceId: selecting.workspaceId, operationId: result.operationId });
-          const visibleState = result.state === "completed" ? "verifying" : result.state;
+          const visibleState = assetImportVisibleState(result);
           operations = replaceOperation(operations, index, applyAttachmentFileStatus(
             currentOperation,
             {
               generation: selecting.importGeneration,
               operationId: result.operationId,
               state: visibleState,
-              errorCode: result.errorCode,
+              errorCode: isTransientAssetGraphConflict(result) ? undefined : result.errorCode,
               assetId: result.assetId,
             },
           ));
           importing = Object.freeze({ ...importing, importOperationId: result.operationId, importOperations: operations });
           onProgress(importing);
           if (result.state !== "completed" && !operations[index]!.terminal && !operations[index]!.canRepair && !operations[index]!.canRetry) {
-            await new Promise((resolve) => setTimeout(resolve, 25));
+            await readbackPolicy.delay(25);
           }
         }
         if (result.state !== "completed") {
+          if (isTransientAssetGraphConflict(result)) {
+            operations = replaceOperation(operations, index, applyAttachmentFileStatus(operations[index]!, {
+              generation: selecting.importGeneration, operationId: result.operationId,
+              state: "recovery_required", errorCode: result.errorCode, assetId: result.assetId,
+            }));
+          }
+          if (operations[index]!.stage === "CleanupRequired") continue;
           if (!operations[index]!.terminal && !operations[index]!.canRepair && !operations[index]!.canRetry) {
             throw new DesktopAssetImportTransportError("asset_import.status_timeout", true);
           }
@@ -417,6 +440,15 @@ export async function importDesktopDocumentAssets(
       importErrorCode: mapped,
     });
   }
+}
+
+function isTransientAssetGraphConflict(status: DesktopAssetImportStatus): boolean {
+  return status.state === "recovery_required" && status.retryable === true && status.repairRequired === true
+    && status.errorCode === "asset_graph_reindex.repository_conflict";
+}
+
+function assetImportVisibleState(status: DesktopAssetImportStatus): DesktopAssetImportStatus["state"] {
+  return status.state === "completed" ? "verifying" : isTransientAssetGraphConflict(status) ? "projecting" : status.state;
 }
 
 function assetImportReadbackMatches(
@@ -617,7 +649,12 @@ export function applyDesktopAssetResult(
   page: DesktopAssetPage,
 ): DesktopAssetSurfaceSnapshot {
   if (generation !== snapshot.generation) return snapshot;
-  const selectedAssetId = page.assets.some((asset) => asset.assetId === snapshot.selectedAssetId)
+  const deletion = snapshot.originalDeletion;
+  const retainClearedSelection = snapshot.selectedAssetId === undefined && deletion?.phase === "Completed"
+    && deletion.generation === snapshot.deletionGeneration
+    && deletion.context.workspaceId === snapshot.workspaceId
+    && deletion.context.documentId === snapshot.documentId && deletion.context.scope === snapshot.scope;
+  const selectedAssetId = retainClearedSelection ? undefined : page.assets.some((asset) => asset.assetId === snapshot.selectedAssetId)
     ? snapshot.selectedAssetId
     : page.assets[0]?.assetId;
   const result = Object.freeze({
@@ -629,6 +666,7 @@ export function applyDesktopAssetResult(
     retryable: undefined,
     requestedCursor: undefined,
   });
+  if (retainClearedSelection) return clearDesktopAssetSelection(result, undefined);
   return selectedAssetId === snapshot.selectedAssetId
     ? result
     : clearDesktopAssetSelection(result, selectedAssetId);
@@ -713,6 +751,8 @@ export function selectDesktopAsset(
   return Object.freeze({
     ...snapshot,
     selectedAssetId: assetId,
+    originalDeletion: undefined,
+    deletionGeneration: (snapshot.deletionGeneration ?? 0) + 1,
     detailState: "Loading",
     detail: undefined,
     mutationState: "Idle",
@@ -778,15 +818,89 @@ export async function loadDesktopAssetPreview(
   try {
     const preview = await client.getPreview({ workspaceId: snapshot.workspaceId, assetId: snapshot.selectedAssetId });
     if (preview.assetId !== snapshot.selectedAssetId) return Object.freeze({ ...snapshot, previewState: "Failed", preview: undefined });
-    return Object.freeze({ ...snapshot, previewState: preview.presentation === "unsupported" ? "Unsupported" : "Ready", preview });
+    return applyDesktopInlineImagePreviewResult(Object.freeze({
+      ...snapshot,
+      previewState: preview.presentation === "unsupported" ? "Unsupported" : "Ready",
+      preview,
+    }), preview);
   } catch {
     return Object.freeze({ ...snapshot, previewState: "Failed", preview: undefined });
   }
 }
 
+export function mergeDesktopAssetPreviewResult(
+  current: DesktopAssetSurfaceSnapshot,
+  completed: DesktopAssetSurfaceSnapshot,
+  generation: number,
+  assetId: string,
+): DesktopAssetSurfaceSnapshot {
+  if (
+    current.previewGeneration !== generation
+    || completed.previewGeneration !== generation
+    || current.selectedAssetId !== assetId
+    || completed.selectedAssetId !== assetId
+  ) {
+    return current;
+  }
+  return Object.freeze({
+    ...current,
+    previewState: completed.previewState,
+    preview: completed.preview,
+    inlineImagePreviewCache: completed.inlineImagePreviewCache ?? current.inlineImagePreviewCache,
+  });
+}
+
 export function closeDesktopAssetPreview(snapshot: DesktopAssetSurfaceSnapshot): DesktopAssetSurfaceSnapshot {
   if (!snapshot.previewState || snapshot.previewState === "Idle") return snapshot;
   return Object.freeze({ ...snapshot, previewState: "Idle", preview: undefined });
+}
+
+export function applyDesktopInlineImagePreviewResult(
+  snapshot: DesktopAssetSurfaceSnapshot,
+  preview: DesktopAssetPreview,
+): DesktopAssetSurfaceSnapshot {
+  if (!isRenderableInlineImagePreview(snapshot, preview)) return snapshot;
+  const current = snapshot.inlineImagePreviewCache ?? Object.freeze([]);
+  const next = Object.freeze([
+    ...current.filter((item) => item.assetId !== preview.assetId),
+    Object.freeze({ ...preview }),
+  ]);
+  return Object.freeze({
+    ...snapshot,
+    inlineImagePreviewCache: next,
+  });
+}
+
+export function resolveDesktopInlineImagePreviewDataUrl(
+  snapshot: DesktopAssetSurfaceSnapshot | undefined,
+  assetId: string,
+): string | undefined {
+  if (!snapshot) return undefined;
+  const selectedPreview = snapshot.previewState === "Ready"
+    && snapshot.preview?.assetId === assetId
+    && isRenderableInlineImagePreview(snapshot, snapshot.preview)
+    ? snapshot.preview.content
+    : undefined;
+  if (selectedPreview) return selectedPreview;
+  return snapshot.inlineImagePreviewCache
+    ?.find((preview) => preview.assetId === assetId && isRenderableInlineImagePreview(snapshot, preview))
+    ?.content;
+}
+
+function isRenderableInlineImagePreview(
+  snapshot: DesktopAssetSurfaceSnapshot,
+  preview: DesktopAssetPreview,
+): preview is DesktopAssetPreview & { readonly content: string } {
+  if (
+    preview.presentation !== "data_url"
+    || preview.capability !== "image"
+    || !preview.content
+    || !preview.mediaType.startsWith("image/")
+  ) {
+    return false;
+  }
+  return snapshot.page?.assets.some((asset) =>
+    asset.assetId === preview.assetId && asset.mediaType.startsWith("image/")) === true;
 }
 
 export async function loadDesktopAssetDetail(

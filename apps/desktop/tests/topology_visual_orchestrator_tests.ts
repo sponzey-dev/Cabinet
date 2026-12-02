@@ -13,6 +13,7 @@ import type {
   TopologyRendererEvent,
   TopologyRendererModel,
 } from "../src/topology_renderer_port.ts";
+import { createTopologyViewerCapability } from "../src/topology_viewer_contract.ts";
 
 const MODEL = createTopologyRendererModel(
   [
@@ -44,6 +45,114 @@ test("topology renderer model derives selected neighbors without hiding unrelate
   assert.equal(normal.edges[0]?.emphasis, "normal");
 });
 
+test("topology renderer model rejects blank labels and internal identity fallbacks", () => {
+  const create = (label: string) => createTopologyRendererModel(
+    [{ identity: "internal-document-key", kind: "document", label, canNavigate: true }],
+    [],
+  );
+
+  assert.throws(() => create(" "), /TOPOLOGY_VISIBLE_LABEL_INVALID/);
+  assert.throws(() => create("internal-document-key"), /TOPOLOGY_VISIBLE_LABEL_INVALID/);
+  assert.equal(create("제목 없는 문서").nodes[0]?.title, "제목 없는 문서");
+});
+
+test("topology orchestrator applies transient neighborhood emphasis and restores base emphasis without layout", async () => {
+  const renderer = new FakeRenderer();
+  const layout = new FakeLayout();
+  const model = createTopologyRendererModel(
+    [
+      { identity: "selected", kind: "document", label: "선택", canNavigate: true },
+      { identity: "neighbor", kind: "document", label: "이웃", canNavigate: true },
+      { identity: "unrelated", kind: "document", label: "무관", canNavigate: true },
+    ],
+    [{ id: "edge", sourceId: "selected", targetId: "neighbor", kind: "document_link" }],
+    "selected",
+  );
+  const orchestrator = new TopologyVisualOrchestrator(renderer, layout, {
+    onNodeSelected() {}, onNodeActivated() {}, onFailure() {},
+  });
+  await orchestrator.mount({}, model, false);
+  const initialLayoutCount = layout.requests.length;
+
+  renderer.emit({ type: "NodeHovered", key: "neighbor" });
+  assert.deepEqual(renderer.models.at(-1)?.nodes.map((node) => node.emphasis), ["neighbor", "primary", "muted"]);
+  assert.equal(renderer.models.at(-1)?.edges[0]?.emphasis, "primary");
+  assert.equal(layout.requests.length, initialLayoutCount);
+
+  renderer.emit({ type: "NodeHoverCleared", key: "neighbor" });
+  assert.deepEqual(renderer.models.at(-1)?.nodes.map((node) => node.emphasis), ["primary", "neighbor", "muted"]);
+  assert.equal(layout.requests.length, initialLayoutCount);
+});
+
+test("topology orchestrator uses renderer transient emphasis without rebuilding large models", async () => {
+  const renderer = new FastEmphasisRenderer();
+  const layout = new FakeLayout();
+  const orchestrator = new TopologyVisualOrchestrator(renderer, layout, {
+    onNodeSelected() {}, onNodeActivated() {}, onFailure() {},
+  });
+  await orchestrator.mount({}, MODEL, true);
+  const modelCount = renderer.models.length;
+
+  renderer.emit({ type: "NodeHovered", key: "asset-b" });
+  renderer.emit({ type: "NodeHoverCleared", key: "asset-b" });
+
+  assert.deepEqual(renderer.transientKeys, ["asset-b", undefined]);
+  assert.equal(renderer.models.length, modelCount);
+});
+
+test("topology orchestrator forwards safe context and background decisions", async () => {
+  const renderer = new FakeRenderer();
+  const layout = new FakeLayout();
+  const events: string[] = [];
+  const orchestrator = new TopologyVisualOrchestrator(renderer, layout, {
+    onNodeSelected() {}, onNodeActivated() {}, onFailure() {},
+    onNodeContextRequested: (key, point) => events.push(`context:${key}:${point.x}:${point.y}`),
+    onBackgroundActivated: () => events.push("background"),
+  });
+  await orchestrator.mount({}, MODEL, false);
+
+  renderer.emit({ type: "NodeContextRequested", key: "doc-a", point: { x: 5, y: 8 } });
+  renderer.emit({ type: "BackgroundActivated", point: { x: 10, y: 12 } });
+
+  assert.deepEqual(events, ["context:doc-a:5:8", "background"]);
+});
+
+test("topology orchestrator reports initial readiness only after current layout positions are applied", async () => {
+  const renderer = new FakeRenderer();
+  const layout = new FakeLayout();
+  let readyCount = 0;
+  const orchestrator = new TopologyVisualOrchestrator(renderer, layout, {
+    onNodeSelected() {},
+    onNodeActivated() {},
+    onFailure() {},
+    onInitialLayoutSettled: () => {
+      readyCount += 1;
+    },
+  });
+
+  await orchestrator.mount({}, MODEL, false);
+
+  assert.equal(readyCount, 0);
+  assert.equal(renderer.models.at(-1)?.nodes[0]?.position, undefined);
+
+  const initialGeneration = layout.requests[0]!.generation;
+  layout.resolve(initialGeneration, new Map([
+    ["doc-a", { x: 4, y: 6 }],
+    ["asset-b", { x: 8, y: 10 }],
+  ]));
+  await Promise.resolve();
+
+  assert.equal(readyCount, 1);
+  assert.deepEqual(renderer.models.at(-1)?.nodes[0]?.position, { x: 4, y: 6 });
+
+  orchestrator.update({ ...MODEL, nodes: MODEL.nodes.slice(0, 1), edges: [] }, false);
+  const replacementGeneration = layout.requests[1]!.generation;
+  layout.resolve(replacementGeneration, new Map([["doc-a", { x: 12, y: 14 }]]));
+  await Promise.resolve();
+
+  assert.equal(readyCount, 1);
+});
+
 test("topology orchestrator maps display data and applies only current layout generation", async () => {
   assert.equal(MODEL.nodes[0]?.center, true);
   assert.equal(MODEL.nodes[0]?.selected, true);
@@ -69,8 +178,110 @@ test("topology orchestrator maps display data and applies only current layout ge
 
   assert.deepEqual(renderer.models.at(-1)?.nodes[0]?.position, { x: 7, y: 9 });
   renderer.emit({ type: "NodeSelected", key: "doc-a" });
-  renderer.emit({ type: "NodeActivated", key: "doc-a" });
-  assert.deepEqual(events, ["select:doc-a", "activate:doc-a"]);
+  assert.deepEqual(events, ["activate:doc-a"]);
+});
+
+test("topology orchestrator maps the same click to Canvas selection without activation", async () => {
+  const renderer = new FakeRenderer();
+  const layout = new FakeLayout();
+  const events: string[] = [];
+  const orchestrator = new TopologyVisualOrchestrator(renderer, layout, {
+    onNodeSelected: (key) => events.push(`select:${key}`),
+    onNodeActivated: (key) => events.push(`activate:${key}`),
+    onFailure() {},
+  }, createTopologyViewerCapability("canvas"));
+  await orchestrator.mount({}, MODEL, false);
+
+  renderer.emit({ type: "NodeSelected", key: "doc-a" });
+
+  assert.deepEqual(events, ["select:doc-a"]);
+});
+
+test("topology orchestrator preserves positions and active layout when only selection changes", async () => {
+  const renderer = new FakeRenderer();
+  const layout = new FakeLayout();
+  const orchestrator = new TopologyVisualOrchestrator(renderer, layout, {
+    onNodeSelected() {}, onNodeActivated() {}, onFailure() {},
+  });
+  const unselected = createTopologyRendererModel(
+    [
+      { identity: "doc-a", kind: "document", label: "첫 문서", canNavigate: true },
+      { identity: "asset-b", kind: "attachment", label: "설계 자료", canNavigate: false },
+    ],
+    [{ id: "edge-a-b", sourceId: "doc-a", targetId: "asset-b", kind: "attachment_reference" }],
+  );
+  await orchestrator.mount({}, unselected, false);
+  const activeGeneration = layout.requests[0]!.generation;
+  const selected = createTopologyRendererModel(
+    [
+      { identity: "doc-a", kind: "document", label: "첫 문서", canNavigate: true },
+      { identity: "asset-b", kind: "attachment", label: "설계 자료", canNavigate: false },
+    ],
+    [{ id: "edge-a-b", sourceId: "doc-a", targetId: "asset-b", kind: "attachment_reference" }],
+    "asset-b",
+  );
+
+  orchestrator.update(selected, false);
+
+  assert.equal(layout.requests.length, 1);
+  assert.equal(renderer.models.at(-1)?.nodes.find((node) => node.key === "asset-b")?.selected, true);
+  layout.resolve(activeGeneration, new Map([
+    ["doc-a", { x: 4, y: 6 }],
+    ["asset-b", { x: 8, y: 10 }],
+  ]));
+  await Promise.resolve();
+  const settled = renderer.models.at(-1)!;
+  assert.deepEqual(settled.nodes.find((node) => node.key === "doc-a")?.position, { x: 4, y: 6 });
+  assert.deepEqual(settled.nodes.find((node) => node.key === "asset-b")?.position, { x: 8, y: 10 });
+  assert.equal(settled.nodes.find((node) => node.key === "asset-b")?.selected, true);
+
+  orchestrator.update(unselected, false);
+
+  const selectionCleared = renderer.models.at(-1)!;
+  assert.equal(layout.requests.length, 1);
+  orchestrator.update({
+    ...unselected,
+    nodes: unselected.nodes.map((node) => ({ ...node, groupColor: "violet" as const })),
+  }, false);
+  assert.equal(layout.requests.length, 1);
+  assert.ok(renderer.models.at(-1)?.nodes.every((node) => node.groupColor === "violet"));
+  orchestrator.update({
+    ...unselected,
+    nodes: unselected.nodes.map((node) => ({ ...node, hidden: node.key === "asset-b" })),
+    edges: unselected.edges.map((edge) => ({ ...edge, hidden: true })),
+  }, false);
+  assert.equal(layout.requests.length, 1);
+  assert.equal(renderer.models.at(-1)?.nodes.find((node) => node.key === "asset-b")?.hidden, true);
+  assert.deepEqual(selectionCleared.nodes.find((node) => node.key === "doc-a")?.position, { x: 4, y: 6 });
+  assert.deepEqual(selectionCleared.nodes.find((node) => node.key === "asset-b")?.position, { x: 8, y: 10 });
+  assert.ok(selectionCleared.nodes.every((node) => node.selected !== true));
+});
+
+test("topology orchestrator updates appearance without layout and applies force generation explicitly", async () => {
+  const renderer = new FakeRenderer();
+  const layout = new FakeLayout();
+  const orchestrator = new TopologyVisualOrchestrator(renderer, layout, {
+    onNodeSelected() {}, onNodeActivated() {}, onFailure() {},
+  });
+  await orchestrator.mount({}, MODEL, false);
+  const initialCount = layout.requests.length;
+  const appearance = {
+    arrows: false, labelFadePercent: 80, nodeScalePercent: 120, linkThicknessPercent: 140,
+  };
+  const forces = {
+    centerStrengthPercent: 110, repelStrengthPercent: 150,
+    linkStrengthPercent: 90, linkDistancePercent: 130,
+  };
+  orchestrator.update({ ...MODEL, appearance, forces }, false);
+  assert.equal(layout.requests.length, initialCount);
+  assert.deepEqual(renderer.models.at(-1)?.appearance, appearance);
+
+  orchestrator.applyForces(forces, false);
+  assert.equal(layout.requests.length, initialCount + 1);
+  assert.deepEqual(layout.requests.at(-1)?.forces, forces);
+  assert.equal(renderer.models.at(-1)?.appearance, appearance);
+  assert.equal(layout.requests.at(-1)?.nodes, layout.requests[0]?.nodes);
+  assert.equal(layout.requests.at(-1)?.edges, layout.requests[0]?.edges);
 });
 
 test("topology orchestrator owns camera resize and deterministic disposal", async () => {
@@ -84,14 +295,17 @@ test("topology orchestrator owns camera resize and deterministic disposal", asyn
   await orchestrator.mount({}, MODEL, true, { x: 0.25, y: 0.75, ratio: 0.8 });
   renderer.emit({ type: "CameraChanged", camera: { x: 0.3, y: 0.7, ratio: 0.5 } });
   renderer.emit({ type: "CameraChanged", camera: { x: Number.NaN, y: 0.7, ratio: 0.5 } });
+  orchestrator.panBy({ x: 0.1, y: -0.1 });
   orchestrator.resize({ width: 800, height: 500, pixelRatio: 2 });
+  const layoutCountBeforeZoom = layout.requests.length;
   orchestrator.setZoomPercent(150);
   orchestrator.fit();
   orchestrator.dispose();
   orchestrator.dispose();
 
-  assert.deepEqual(renderer.calls, ["mount", "camera:0.8", "resize:800:500:2", "camera:0.6666666666666666", "fit", "dispose"]);
+  assert.deepEqual(renderer.calls, ["mount", "camera:0.8", "camera:0.5", "resize:800:500:2", "camera:0.6666666666666666", "fit", "dispose"]);
   assert.deepEqual(cameras, [{ x: 0.3, y: 0.7, ratio: 0.5 }]);
+  assert.equal(layout.requests.length, layoutCountBeforeZoom);
   assert.equal(layout.disposeCount, 1);
   assert.equal(renderer.listenerCount, 0);
 });
@@ -119,6 +333,21 @@ test("topology orchestrator pauses updates and resumes only the latest model gen
   assert.equal(orchestrator.isLayoutPaused(), false);
   assert.equal(layout.requests.length, 2);
   assert.equal(layout.requests[1]?.nodes.length, 1);
+});
+
+test("topology orchestrator mounts a compact graph without starting automatic layout", async () => {
+  const renderer = new FakeRenderer();
+  const layout = new FakeLayout();
+  const orchestrator = new TopologyVisualOrchestrator(renderer, layout, {
+    onNodeSelected() {}, onNodeActivated() {}, onFailure() {},
+  });
+
+  await orchestrator.mount({}, MODEL, false, undefined, true);
+
+  assert.equal(orchestrator.isLayoutPaused(), true);
+  assert.equal(layout.requests.length, 0);
+  orchestrator.resumeLayout(false);
+  assert.equal(layout.requests.length, 1);
 });
 
 test("topology orchestrator reset removes temporary positions starts a new layout and fits", async () => {
@@ -184,6 +413,11 @@ class FakeRenderer implements TopologyRendererAdapter<object> {
   subscribe(listener: (event: TopologyRendererEvent) => void): () => void { this.listener = listener; this.listenerCount = 1; return () => { this.listener = undefined; this.listenerCount = 0; }; }
   dispose(): void { this.calls.push("dispose"); }
   emit(event: TopologyRendererEvent): void { this.listener?.(event); }
+}
+
+class FastEmphasisRenderer extends FakeRenderer {
+  readonly transientKeys: Array<string | undefined> = [];
+  setNeighborhoodEmphasis(key?: string): void { this.transientKeys.push(key); }
 }
 
 class FakeLayout implements TopologyLayoutAdapter {

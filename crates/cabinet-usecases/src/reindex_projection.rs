@@ -77,6 +77,11 @@ impl ReindexCurrentProjectionUsecase {
     pub const fn new() -> Self {
         Self
     }
+    /// Requests current-version work while the caller retains mutation authority.
+    /// Each reset/enqueue is reread and must exactly match the requested work
+    /// before it is counted or the next kind is touched. An unverified effect
+    /// returns retryable RepositoryConflict; prior writes are not rolled back,
+    /// and a retry observes their durable state rather than duplicating work.
     pub fn execute(
         &self,
         input: ReindexCurrentProjectionInput,
@@ -135,8 +140,9 @@ impl ReindexCurrentProjectionUsecase {
                     .transition(ProjectionWorkEvent::ReindexRequested)
                     .map_err(|_| ReindexCurrentProjectionError::InvalidTransition)?;
                 repository
-                    .replace(reset, expected)
+                    .replace(reset.clone(), expected)
                     .map_err(map_repository)?;
+                verify_readback(repository, &reset)?;
                 output.reset += 1;
             } else {
                 let identity = ProjectionWorkIdentity::new(
@@ -145,14 +151,26 @@ impl ReindexCurrentProjectionUsecase {
                     version.clone(),
                     kind,
                 );
+                let pending = ProjectionWork::pending(identity);
                 repository
-                    .enqueue(ProjectionWork::pending(identity))
+                    .enqueue(pending.clone())
                     .map_err(map_repository)?;
+                verify_readback(repository, &pending)?;
                 output.enqueued += 1;
             }
         }
         Ok(output)
     }
+}
+
+fn verify_readback(
+    repository: &impl ProjectionWorkRepository,
+    expected: &ProjectionWork,
+) -> Result<(), ReindexCurrentProjectionError> {
+    if repository.get(expected.identity()).map_err(map_repository)?.as_ref() != Some(expected) {
+        return Err(ReindexCurrentProjectionError::RepositoryConflict);
+    }
+    Ok(())
 }
 
 const fn map_pointer(error: CurrentDocumentVersionPointerError) -> ReindexCurrentProjectionError {

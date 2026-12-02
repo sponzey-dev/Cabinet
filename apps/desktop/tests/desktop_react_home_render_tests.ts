@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { createPersonalLocalDesktopCapabilityProfile } from "../../../packages/client-core/src/index.ts";
@@ -35,6 +36,29 @@ const readyKnowledgeGraph: DesktopGraphSurfaceSnapshot = {
     ],
   },
 };
+
+test("home retains shared sidebar controls after document shortcuts", () => {
+  const model = createPersonalWorkspaceHomeModel({
+    profile: createPersonalLocalDesktopCapabilityProfile(),
+    healthState: "Ready",
+  });
+  const rendered = renderToStaticMarkup(createDesktopWorkspaceHomeElement(model, {
+    sidebarAfterDocumentTree: React.createElement("button", { type: "button", "data-action": "open-settings" }, "로컬 REST 연결"),
+  }));
+  assert.match(rendered, /data-action="open-settings"[^>]*>로컬 REST 연결<\/button>/);
+});
+
+test("home shows that a backup exists without asserting freshness", () => {
+  const profile = createPersonalLocalDesktopCapabilityProfile();
+  const model = createPersonalWorkspaceHomeModel({
+    profile,
+    healthState: "Ready",
+    summary: { backupState: "Available" },
+  });
+  const rendered = renderToStaticMarkup(createDesktopWorkspaceHomeElement(model));
+  assert.match(rendered, /백업 있음/);
+  assert.doesNotMatch(rendered, /최신 백업 있음|아직 없음/);
+});
 
 test("React desktop home renders semantic loading and command-backed ready content", () => {
   const profile = createPersonalLocalDesktopCapabilityProfile();
@@ -216,8 +240,12 @@ test("home knowledge map renders authoritative graph labels and connection count
   assert.match(markup, />제품 방향</);
   assert.match(markup, />로컬 저장소 설계</);
   assert.match(markup, /2개 항목 · 1개 연결/);
-  assert.match(markup, /data-action="open-home-graph-document"/);
-  assert.doesNotMatch(markup, /doc-internal-alpha|doc-internal-beta|edge-internal-alpha-beta/);
+  assert.match(markup, /data-topology-viewer-mode="summary"/);
+  assert.match(markup, /data-topology-keyboard-surface="enabled"/);
+  assert.match(markup, /data-action="open-graph-document"/);
+  assert.doesNotMatch(markup, /knowledge-map-edges|compact-map-node|open-home-graph-document/);
+  assert.doesNotMatch(markup, />doc-internal-(?:alpha|beta)<|>edge-internal-alpha-beta</);
+  assert.doesNotMatch(markup, /data-action="graph-(?:zoom|fit|reset|pause|resume)/);
 });
 
 test("home knowledge map reports loading, empty, and failed graph states truthfully", () => {

@@ -1,0 +1,29 @@
+{
+  "appDigest": "58322400a093df96de3f77fd16a3468ccd4f1a65eb22d87e75856b0d52e9bd5f",
+  "sourceFingerprint": "813f5bc57c72849bab25d9cb7cb692d4245bc662292e09340ac6918b9073bfb0",
+  "scope": "automated capture/inbox and restart",
+  "results": [
+    {
+      "flag": "--packaged-ui-smoke",
+      "terminal": "PASS",
+      "markers": [
+        "phase015_packaged_ui_smoke_initial=passed",
+        "quick_capture_inbox_workflow_verified=true",
+        "error_count=0"
+      ]
+    },
+    {
+      "flag": "--packaged-ui-smoke-restart",
+      "terminal": "PASS",
+      "markers": [
+        "phase015_packaged_ui_smoke_restart=passed",
+        "attachment_restart_readback_verified=true",
+        "canvas_text_restart_readback_verified=true",
+        "quick_capture_document_restart_readback_verified=true",
+        "inbox_empty_restart_readback_verified=true",
+        "error_count=0"
+      ]
+    }
+  ],
+  "profileCleaned": true
+}

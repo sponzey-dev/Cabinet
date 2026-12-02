@@ -1,0 +1,9 @@
+{
+  "appDigest": "25ae21808caf2edfc2235c6d6bca358ee6efa59d82c8dd8c9c82124678e1e513",
+  "userAnswer": "문구 사라짐, 본문 그대로, ESC 정상",
+  "actualCancel": "PASS",
+  "actualFreshDraftAfterCancel": "PASS",
+  "actualEscapeDismiss": "PASS",
+  "scope": "source_cancel_and_escape_only",
+  "wholeCase002": "INCOMPLETE_SOURCE_APPLY_AND_REMAINING_CASES"
+}

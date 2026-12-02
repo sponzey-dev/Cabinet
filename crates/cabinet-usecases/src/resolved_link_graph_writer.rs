@@ -1,4 +1,4 @@
-use cabinet_domain::document::DocumentBody;
+use cabinet_domain::document::{DocumentBody, DocumentSlug, DocumentTitle};
 use cabinet_domain::graph::{
     GraphEdge, GraphEdgeKind, GraphNode, GraphProjectionStatus, KnowledgeGraph,
 };
@@ -68,12 +68,12 @@ impl<'a, P, R, A, L, G> ResolvedLinkGraphProjectionWriter<'a, P, R, A, L, G> {
     }
 }
 impl<
-    P: CurrentDocumentVersionPointerPort,
-    R: DocumentLinkTargetResolver,
-    A: DocumentAssetAssociationReader,
-    L: LinkIndex,
-    G: GraphProjectionStore,
-> VersionedProjectionWriter for ResolvedLinkGraphProjectionWriter<'_, P, R, A, L, G>
+        P: CurrentDocumentVersionPointerPort,
+        R: DocumentLinkTargetResolver,
+        A: DocumentAssetAssociationReader,
+        L: LinkIndex,
+        G: GraphProjectionStore,
+    > VersionedProjectionWriter for ResolvedLinkGraphProjectionWriter<'_, P, R, A, L, G>
 {
     fn write(
         &mut self,
@@ -100,9 +100,11 @@ impl<
         let current = self
             .pointer
             .load_current_version(id.workspace_id(), id.document_id())
-            .map_err(map_pointer)?
-            .ok_or(ProjectionWriteError::Permanent)?;
-        if &current != id.version_id() {
+            .map_err(map_pointer)?;
+        if current
+            .as_ref()
+            .is_some_and(|current| current != id.version_id())
+        {
             return Err(ProjectionWriteError::Permanent);
         }
         match id.kind() {
@@ -119,24 +121,28 @@ impl<
     }
 }
 impl<
-    P: CurrentDocumentVersionPointerPort,
-    R: DocumentLinkTargetResolver,
-    A: DocumentAssetAssociationReader,
-    L: LinkIndex,
-    G: GraphProjectionStore,
-> ResolvedLinkGraphProjectionWriter<'_, P, R, A, L, G>
+        P: CurrentDocumentVersionPointerPort,
+        R: DocumentLinkTargetResolver,
+        A: DocumentAssetAssociationReader,
+        L: LinkIndex,
+        G: GraphProjectionStore,
+    > ResolvedLinkGraphProjectionWriter<'_, P, R, A, L, G>
 {
     fn resolve(
         &self,
         id: &ProjectionWorkIdentity,
         target: &str,
     ) -> Result<LinkTargetResolution, ProjectionWriteError> {
-        self.resolver
-            .resolve(id.workspace_id(), target)
-            .map_err(|e| match e {
-                LinkTargetResolverError::Unavailable => ProjectionWriteError::Retryable,
-                _ => ProjectionWriteError::Permanent,
-            })
+        match self.resolver.resolve(id.workspace_id(), target) {
+            Ok(resolution) => Ok(resolution),
+            Err(LinkTargetResolverError::Ambiguous) => DocumentTitle::new(target.trim())
+                .ok()
+                .and_then(|title| DocumentSlug::from_title(&title).ok())
+                .map(LinkTargetResolution::Unresolved)
+                .ok_or(ProjectionWriteError::Permanent),
+            Err(LinkTargetResolverError::Unavailable) => Err(ProjectionWriteError::Retryable),
+            Err(LinkTargetResolverError::InvalidTarget) => Err(ProjectionWriteError::Permanent),
+        }
     }
     fn resolve_relative(
         &self,

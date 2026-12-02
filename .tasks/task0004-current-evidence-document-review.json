@@ -1,0 +1,20 @@
+{
+  "kind": "focused-current-evidence-document-review",
+  "localLinksChecked": 189,
+  "missingLocalLinks": [],
+  "caseStatusRows": {
+    "001": "PASS",
+    "002": "PARTIAL",
+    "003": "PARTIAL",
+    "004": "PARTIAL",
+    "005": "NOT RUN",
+    "006": "NOT RUN",
+    "007": "NOT RUN",
+    "008": "NOT RUN",
+    "009": "NOT RUN",
+    "010": "NOT RUN"
+  },
+  "stateWithin25Lines": true,
+  "newProductTestsExecuted": false,
+  "appManipulated": false
+}

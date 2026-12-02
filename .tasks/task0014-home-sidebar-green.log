@@ -1,0 +1,15 @@
+✔ home retains shared sidebar controls after document shortcuts (6.546917ms)
+✔ home shows that a backup exists without asserting freshness (1.2915ms)
+✔ React desktop home renders semantic loading and command-backed ready content (2.677416ms)
+✔ React desktop home renders empty, degraded, failed, and retry states safely (2.844625ms)
+✔ React desktop home follows the Penpot 20260721 workspace composition (3.059041ms)
+✔ home knowledge map renders authoritative graph labels and connection counts without internal identities (1.624459ms)
+✔ home knowledge map reports loading, empty, and failed graph states truthfully (3.026875ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 181.254875

@@ -1,0 +1,95 @@
+
+running 41 tests
+test authoring_startup_repairs_failed_restore_previous_derived_work ... ok
+test desktop_runtime_startup_migrates_legacy_revision_numbers_idempotently ... ok
+test desktop_runtimes_reject_corrupt_revision_number_at_startup ... ok
+test durable_authoring_runtime_catalogs_created_document_for_restart_resolution ... ok
+test durable_authoring_runtime_creates_reopens_updates_and_survives_restart ... ok
+test durable_authoring_runtime_enqueues_projection_work_that_survives_restart ... ok
+test durable_authoring_runtime_lists_history_and_blocks_stale_restore ... ok
+test durable_authoring_runtime_rejects_stale_or_empty_rename_without_mutation ... ok
+test durable_authoring_runtime_renames_metadata_and_preserves_identity_body_and_version ... ok
+test durable_authoring_runtime_returns_camel_case_safe_conflict_response ... ok
+test durable_authoring_runtime_returns_persisted_history_creation_time ... ok
+test durable_authoring_runtime_updates_restart_safe_home_projection_after_create ... ok
+test durable_authoring_runtime_validates_startup_policy_and_redacts_current_debug ... ok
+test legacy_canonical_create_is_visible_to_current_query_after_restart ... ok
+test legacy_canonical_create_rejects_reuse_of_deleted_identity_before_pointer_or_history_write ... ok
+test legacy_canonical_current_read_never_falls_back_on_incomplete_publication ... ok
+test legacy_canonical_current_read_uses_newer_committed_version_after_restart ... ok
+test legacy_canonical_fresh_update_after_modern_save_uses_authoritative_version ... ok
+test legacy_canonical_handoff_failure_replays_same_request_after_restart_without_duplicates ... ok
+test legacy_canonical_missing_required_original_is_no_write ... ok
+test legacy_canonical_projection_failure_replays_same_version_without_duplicate_history ... ok
+test legacy_canonical_rename_handoff_failure_is_not_reported_as_completed ... ok
+test legacy_canonical_stale_update_preserves_newer_current_without_history_write ... ok
+test legacy_canonical_update_after_migration_keeps_query_and_current_body_equal ... ok
+test legacy_commands_reject_corrupt_and_over_capacity_complete_physical_scope ... ok
+test legacy_create_authorizes_reserved_physical_old_scope ... ok
+test legacy_create_root_contention_is_no_write_and_same_request_retries ... ok
+test legacy_rename_authorizes_reserved_physical_old_scope ... ok
+test legacy_rename_root_contention_preserves_metadata_and_version ... ok
+test legacy_update_authorizes_reserved_physical_old_scope ... ok
+test legacy_update_root_contention_preserves_body_history_and_pointer ... ok
+test native_restore_refuses_common_claim_then_retries_without_duplicate_history ... ok
+test restore_derived_handoff_failure_preserves_previous_current_and_nonterminal_journal ... ok
+test restore_home_catalog_and_fanout_handoff_failures_repair_previous_on_restart ... ok
+test restore_preview_and_apply_block_unchanged_missing_target_asset_without_writes ... ok
+test restore_preview_reads_authoritative_current_pointer_and_rich_diff ... ok
+test separate_desktop_mutation_runtimes_wait_for_the_same_document_guard ... ok
+test startup_revision_authority_corrupt_reservations_prevent_constructor_writes ... ok
+test startup_revision_authority_pending_deletion_defers_then_resumes_both_constructors ... ok
+test startup_revision_authority_projection_canonical_root_is_guarded_and_resumes ... ok
+test startup_revision_authority_root_contention_defers_both_constructor_migrations ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.36s
+
+
+running 5 tests
+test durable_navigator_runtime_returns_camel_case_ready_page_after_restart ... ok
+test durable_navigator_runtime_returns_empty_and_safe_invalid_responses ... ok
+test durable_navigator_runtime_returns_retryable_sanitized_corruption_failure ... ok
+test native_current_title_query_reports_corrupt_current_catalog_instead_of_empty_success ... ok
+test native_title_query_reads_committed_current_catalog_without_a_seeded_navigator_snapshot ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.05s
+
+   Compiling objc2-exception-helper v0.1.1
+   Compiling objc2 v0.6.4
+   Compiling objc2-core-foundation v0.3.2
+   Compiling block2 v0.6.2
+   Compiling objc2-foundation v0.3.2
+   Compiling objc2-app-kit v0.3.2
+   Compiling objc2-web-kit v0.3.2
+   Compiling dispatch2 v0.3.1
+   Compiling wry v0.55.1
+   Compiling tao v0.35.3
+   Compiling tauri-runtime v2.11.3
+   Compiling muda v0.19.3
+   Compiling objc2-core-graphics v0.3.2
+   Compiling tray-icon v0.24.1
+   Compiling tauri-runtime-wry v2.11.3
+   Compiling libsqlite3-sys v0.38.2
+   Compiling window-vibrancy v0.6.0
+   Compiling tauri v2.11.3
+   Compiling rusqlite v0.40.2
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling rfd v0.16.0
+   Compiling tauri-plugin-fs v2.5.1
+   Compiling global-hotkey v0.8.0
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+   Compiling tauri-plugin-global-shortcut v2.3.2
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+   Compiling tauri-plugin-dialog v2.7.1
+warning: unused variable: `freshness`
+    --> apps/desktop/src-tauri/src/lib.rs:2776:17
+     |
+2776 |             let freshness = projection.get_freshness(workspace_id, running.document_id().as_str());
+     |                 ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_freshness`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `cabinet-desktop-shell` (lib) generated 1 warning (run `cargo fix --lib -p cabinet-desktop-shell` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 3m 06s
+     Running tests/document_authoring_runtime_tests.rs (target/aarch64-apple-darwin/release/deps/document_authoring_runtime_tests-83cfd513d029688a)
+     Running tests/document_navigator_runtime_tests.rs (target/aarch64-apple-darwin/release/deps/document_navigator_runtime_tests-1e2f9fd451afd7f4)

@@ -1,0 +1,16 @@
+
+running 8 tests
+test revision_guarded_import_claim_conflict_prevents_publication_and_unrelated_reservation_allows_it ... ok
+test revision_guarded_import_creates_attachment_revision_and_rejects_stale_second_link ... ok
+test revision_guarded_import_does_not_republish_reserved_original_digest ... ok
+test revision_guarded_import_rejects_redirected_metadata_without_foreign_publication ... ok
+test revision_guarded_import_replays_same_operation_without_duplicate_revision_or_association ... ok
+test revision_guarded_import_reserved_old_reference_is_blocked_before_new_object_publication ... ok
+test revision_guarded_import_upgrades_legacy_attachment_baseline_without_rewriting_history ... ok
+test revision_guarded_inline_image_import_publishes_bytes_and_document_association ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 2.38s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.19s
+     Running tests/asset_import_operation_runtime_tests.rs (target/debug/deps/asset_import_operation_runtime_tests-a467d322be43d1e8)

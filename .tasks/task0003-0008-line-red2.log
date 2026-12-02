@@ -1,0 +1,93 @@
+✖ mounted Milkdown source line breaks render on distinct lines without rewriting Markdown (6693.347875ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7231.241833
+
+✖ failing tests:
+
+test at apps/desktop/tests/milkdown_line_break_geometry_tests.ts:90:1
+✖ mounted Milkdown source line breaks render on distinct lines without rewriting Markdown (6693.347875ms)
+  AssertionError [ERR_ASSERTION]: every physical source line must have a distinct visual line
+  + actual - expected
+  
+  + [
+  +   {
+  +     id: 'korean-soft',
+  +     lines: 2,
+  +     tops: [
+  +       18,
+  +       18
+  +     ],
+  +     variant: 'current',
+  +     width: 320
+  +   },
+  +   {
+  +     id: 'three-soft',
+  +     lines: 3,
+  +     tops: [
+  +       54,
+  +       54,
+  +       54
+  +     ],
+  +     variant: 'current',
+  +     width: 320
+  +   },
+  +   {
+  +     id: 'formatted-soft',
+  +     lines: 2,
+  +     tops: [
+  +       90,
+  +       90
+  +     ],
+  +     variant: 'current',
+  +     width: 320
+  +   },
+  +   {
+  +     id: 'korean-soft',
+  +     lines: 2,
+  +     tops: [
+  +       186,
+  +       186
+  +     ],
+  +     variant: 'current',
+  +     width: 900
+  +   },
+  +   {
+  +     id: 'three-soft',
+  +     lines: 3,
+  +     tops: [
+  +       222,
+  +       222,
+  +       222
+  +     ],
+  +     variant: 'current',
+  +     width: 900
+  +   },
+  +   {
+  +     id: 'formatted-soft',
+  +     lines: 2,
+  +     tops: [
+  +       258,
+  +       258
+  +     ],
+  +     variant: 'current',
+  +     width: 900
+  +   }
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/milkdown_line_break_geometry_tests.ts:136:12)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ { variant: 'current', id: 'korean-soft', width: 320, lines: 2, tops: [Array] }, { variant: 'current', id: 'three-soft', width: 320, lines: 3, tops: [Array] }, { variant: 'current', id: 'formatted-soft', width: 320, lines: 2, tops: [Array] }, { variant: 'current', id: 'korean-soft', width: 900, lines: 2, tops: [Array] }, { variant: 'current', id: 'three-soft', width: 900, lines: 3, tops: [Array] }, { variant: 'current', id: 'formatted-soft', width: 900, lines: 2, tops: [Array] } ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

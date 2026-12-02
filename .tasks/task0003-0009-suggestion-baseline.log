@@ -1,0 +1,24 @@
+✔ indexed provider uses an explicit bounded workspace query and maps safe title candidates (2.5205ms)
+✔ indexed provider reports a complete window and stable failures without leaking query text (0.768708ms)
+✔ indexed provider exposes explicit invalidation without polling or hidden global events (0.104125ms)
+✔ controller ignores stale query completion and accepts only the current generation and range (0.309708ms)
+✔ controller refreshes an active query after catalog invalidation and rejects pre-mutation completion (0.135291ms)
+✔ controller waits for composition end and close invalidates an outstanding request (0.111833ms)
+✔ controller maps provider rejection to a stable failed state (0.125125ms)
+✔ controller selection navigation skips ambiguous candidates and remains bounded (0.167417ms)
+✔ provider and controller source contain no hidden environment DOM transport or logging access (3.409166ms)
+wikilink_suggestion_titles=10000 samples=40 p50_ms=11.452 p95_ms=14.850
+✔ active wikilink query detects unfinished normal text and normalizes Korean Unicode (1.167416ms)
+✔ active wikilink query rejects asset escaped completed code and read-only contexts (0.100041ms)
+✔ document suggestions rank exact prefix token-prefix and substring with a stable eight item cap (0.342167ms)
+✔ document suggestions match NFC-equivalent Korean titles and keep empty query input order (0.1465ms)
+✔ duplicate or unsafe user-facing targets are ambiguous and never expose path-like context (0.251917ms)
+✔ active query detection plus ranking stays below p95 100ms for 10000 titles (487.553083ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 691.895333

@@ -21,6 +21,7 @@ export function createTauriDesktopTransport(invoke: TauriInvoke): LocalDesktopCo
     if (request.commandName === "compare_document_versions") return diff(request);
     if (
       request.commandName === "create_document" ||
+      request.commandName === "delete_document" ||
       request.commandName === "rename_document" ||
       request.commandName === "get_current_document" ||
       request.commandName === "save_document_revision" ||

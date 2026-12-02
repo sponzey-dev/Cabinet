@@ -6,35 +6,21 @@ import {
   History,
   Italic,
   Link2,
+  FileText,
   List,
   ListChecks,
   Paperclip,
   RotateCcw,
   Search,
   Table2,
+  Trash2,
   X,
 } from "lucide-react";
 
 import {
   DocumentSaveCoordinatorState,
 } from "@sponzey-cabinet/ui";
-import {
-  applyWysiwygPatchToSyncSession,
-  applyWysiwygMarkdownChecklistItemToggle,
-  applyWysiwygMarkdownBlockTextEdit,
-  applyWysiwygMarkdownTableCellEdit,
-  createWysiwygPlainTextSyncSession,
-  createWysiwygMarkdownPresentationModel,
-  type WysiwygMarkdownBlock,
-  type WysiwygMarkdownBlockquoteBlock,
-  type WysiwygMarkdownChecklistBlock,
-  type WysiwygMarkdownCodeBlock,
-  type WysiwygMarkdownHeadingBlock,
-  type WysiwygMarkdownInlineNode,
-  type WysiwygMarkdownParagraphBlock,
-  type WysiwygMarkdownTableBlock,
-} from "@sponzey-cabinet/editor";
-
+import type { EditorSourceRange } from "@sponzey-cabinet/editor";
 import type { DesktopDocumentAuthoringSnapshot } from "./desktop_document_authoring_controller.ts";
 import type { DesktopLinkOverviewSnapshot } from "./desktop_link_overview_controller.ts";
 import type {
@@ -44,17 +30,24 @@ import type {
   DocumentTitleDeltaView,
 } from "@sponzey-cabinet/client-core";
 import {
-  mountCodeMirrorDocumentEditor,
-  type CodeMirrorDocumentEditor,
-} from "./codemirror_document_editor.ts";
+  type MilkdownDocumentSurfaceAdapter,
+} from "./milkdown_document_surface.ts";
+import {
+  createDefaultDocumentEditorSurfaceAdapter,
+} from "./document_editor_surface_factory.ts";
+import { ReactMilkdownDocumentSurface } from "./react_milkdown_document_surface.ts";
+import { ReactDocumentSourceEditorController } from "./react_document_source_editor_dialog.ts";
 import { createWorkspaceShellModel, type WorkspaceShellRouteKind } from "./workspace_shell_contract.ts";
 import {
   createWorkspaceShellElement,
-  type WorkspaceShellDocumentShortcut,
+  type WorkspaceShellDocumentTreeOptions,
 } from "./react_workspace_shell.ts";
 import { formatHistoryRangeKoKr, KO_KR_MESSAGES } from "./ko_kr_catalog.ts";
 import { mapUserFacingError } from "./user_facing_error_presenter.ts";
-import type { DesktopAssetSurfaceSnapshot } from "./desktop_asset_controller.ts";
+import {
+  resolveDesktopInlineImagePreviewDataUrl,
+  type DesktopAssetSurfaceSnapshot,
+} from "./desktop_asset_controller.ts";
 import type { DesktopGraphQueryState, DesktopGraphSurfaceSnapshot } from "./desktop_graph_controller.ts";
 import type { DocumentAssetLibraryState } from "./document_asset_library_state.ts";
 import {
@@ -86,33 +79,71 @@ import {
 } from "./document_history_window.ts";
 import { presentGraphNodes } from "./graph_display_presenter.ts";
 import { ReactTopologyVisualHost } from "./react_topology_visual_host.ts";
-import { createTopologyRendererModel } from "./topology_visual_orchestrator.ts";
 import { filterTopologyVisualGraph } from "./topology_visual_filter.ts";
-import type { DesktopGraphCameraPreference } from "./desktop_graph_preference.ts";
+import type {
+  DesktopGraphCameraPreference,
+  DesktopGraphPreference,
+} from "./desktop_graph_preference.ts";
+import { ReactGraphSettingsPanel } from "./react_graph_settings_panel.ts";
+import { createPreferredTopologyRendererModel } from "./topology_visual_preference.ts";
+import { topologyViewerModeFor } from "./topology_viewer_registration.ts";
 import { presentTopologyEmptyState } from "./topology_empty_state_presenter.ts";
+import type { DocumentLinkSuggestionProvider } from "./document_link_suggestion_controller.ts";
+import { activateDocumentLink } from "./document_link_activation_controller.ts";
+import type { DocumentDeletePresentationState } from "./document_delete_presentation.ts";
 
 const shellRoutes: readonly WorkspaceShellRouteKind[] = ["Home", "Search", "Document", "Graph", "Canvas", "Assets", "Backup"];
 
-export type DocumentFormattingCommand = "heading" | "bold" | "italic" | "link" | "list" | "checklist" | "table";
+export type DocumentFormattingCommand = "heading" | "bold" | "italic" | "link" | "wikilink" | "list" | "checklist" | "table";
 
 const formattingCommands = [
   { command: "heading", action: "format-heading", label: "제목", Icon: Heading1 },
   { command: "bold", action: "format-bold", label: "굵게", Icon: Bold },
   { command: "italic", action: "format-italic", label: "기울임", Icon: Italic },
   { command: "link", action: "format-link", label: "링크", Icon: Link2 },
+  { command: "wikilink", action: "format-wikilink", label: "문서 링크", Icon: FileText },
   { command: "list", action: "format-list", label: "목록", Icon: List },
   { command: "checklist", action: "format-checklist", label: "체크리스트", Icon: ListChecks },
   { command: "table", action: "format-table", label: "표", Icon: Table2 },
 ] as const;
 
+interface StableDocumentEditorAdapterEntry {
+  readonly callbacksRef: { current: DesktopDocumentAuthoringWorkbenchCallbacks };
+  readonly bodyRef: { current: string };
+  readonly assetsRef: { current: DesktopAssetSurfaceSnapshot | undefined };
+  readonly documentLinkSuggestionProvider?: DocumentLinkSuggestionProvider;
+  readonly adapter: MilkdownDocumentSurfaceAdapter;
+}
+
+const stableDocumentEditorAdapters = new Map<string, StableDocumentEditorAdapterEntry>();
+
+export function dispatchDocumentFormattingCommand(
+  adapter: Pick<MilkdownDocumentSurfaceAdapter, "executeFormattingCommand">,
+  fallback: ((command: DocumentFormattingCommand) => void) | undefined,
+  command: DocumentFormattingCommand,
+): void {
+  const result = adapter.executeFormattingCommand(command);
+  if (result.status === "Handled") return;
+  fallback?.(command);
+}
+
+export function canReuseDocumentEditorSurfaceAdapter(
+  adapter: Pick<MilkdownDocumentSurfaceAdapter, "lifecycleState">,
+): boolean {
+  return adapter.lifecycleState !== "Destroyed" && adapter.lifecycleState !== "Failed";
+}
+
 export interface DesktopDocumentAuthoringWorkbenchCallbacks extends DocumentAttachmentPanelCallbacks {
   readonly onHome: () => void;
   readonly onReturnToSearch?: () => void;
   readonly onBodyChange: (body: string) => void;
-  readonly onOpenPlainTextEditor?: () => void;
-  readonly onClosePlainTextEditor?: () => void;
+  readonly onOpenSourceEditor?: (range: EditorSourceRange) => void;
+  readonly onInlineImageCreated?: (editorMarkdown: string) => void;
   readonly onFormatCommand?: (command: DocumentFormattingCommand) => void;
   readonly onSave: () => void;
+  readonly onDeleteRequest?: () => void;
+  readonly onDeleteConfirm?: () => void;
+  readonly onDeleteCancel?: () => void;
   readonly onRetry: () => void;
   readonly onDiscard: () => void;
   readonly onCancel: () => void;
@@ -139,6 +170,7 @@ export interface DesktopDocumentAuthoringWorkbenchCallbacks extends DocumentAtta
   readonly onLocalGraphVisualSearch?: (query: string) => void;
   readonly onLocalGraphCameraPreferenceChanged?: (camera: DesktopGraphCameraPreference) => void;
   readonly onLocalGraphIncludeExternalChange?: (include: boolean) => void;
+  readonly onLocalGraphPreferenceChanged?: (preference: DesktopGraphPreference) => void;
   readonly onLocalGraphRetry?: () => void;
   readonly onLocalGraphRepair?: () => void;
   readonly onCanvas?: () => void;
@@ -146,11 +178,11 @@ export interface DesktopDocumentAuthoringWorkbenchCallbacks extends DocumentAtta
   readonly onBackup?: () => void;
   readonly onCreateDocument?: () => void;
   readonly onOpenLinkedDocument?: (documentId: string) => void;
+  readonly onLoadMoreLinkedDocuments?: () => void;
   readonly onInspectorTab?: (tab: DocumentInspectorTab) => void;
 }
 
-export interface DesktopDocumentAuthoringWorkbenchOptions {
-  readonly documentShortcuts?: readonly WorkspaceShellDocumentShortcut[];
+export interface DesktopDocumentAuthoringWorkbenchOptions extends WorkspaceShellDocumentTreeOptions {
   readonly history?: DesktopDocumentHistoryWorkbenchState;
   readonly links?: DesktopLinkOverviewSnapshot;
   readonly assets?: DesktopAssetSurfaceSnapshot;
@@ -160,7 +192,9 @@ export interface DesktopDocumentAuthoringWorkbenchOptions {
   readonly graphVisualSearch?: string;
   readonly graphCameraPreference?: DesktopGraphCameraPreference;
   readonly graphIncludeExternal?: boolean;
-  readonly plainTextEditorOpen?: boolean;
+  readonly graphPreference?: DesktopGraphPreference;
+  readonly documentLinkSuggestionProvider?: DocumentLinkSuggestionProvider;
+  readonly deleteState?: DocumentDeletePresentationState;
 }
 
 export interface DesktopDocumentHistoryEntryView {
@@ -225,7 +259,7 @@ export type DesktopDocumentDiffWorkbenchState =
       readonly canRetry?: boolean;
     };
 
-interface WorkbenchProps {
+interface WorkbenchProps extends WorkspaceShellDocumentTreeOptions {
   readonly snapshot: DesktopDocumentAuthoringSnapshot;
   readonly callbacks: DesktopDocumentAuthoringWorkbenchCallbacks;
   readonly history: DesktopDocumentHistoryWorkbenchState;
@@ -237,8 +271,9 @@ interface WorkbenchProps {
   readonly graphVisualSearch: string;
   readonly graphCameraPreference?: DesktopGraphCameraPreference;
   readonly graphIncludeExternal: boolean;
-  readonly plainTextEditorOpen: boolean;
-  readonly documentShortcuts?: readonly WorkspaceShellDocumentShortcut[];
+  readonly graphPreference?: DesktopGraphPreference;
+  readonly documentLinkSuggestionProvider?: DocumentLinkSuggestionProvider;
+  readonly deleteState: DocumentDeletePresentationState;
 }
 
 export function createDesktopDocumentAuthoringWorkbenchElement(
@@ -258,8 +293,15 @@ export function createDesktopDocumentAuthoringWorkbenchElement(
     graphVisualSearch: options.graphVisualSearch ?? "",
     graphCameraPreference: options.graphCameraPreference,
     graphIncludeExternal: options.graphIncludeExternal ?? false,
-    plainTextEditorOpen: options.plainTextEditorOpen ?? false,
+    graphPreference: options.graphPreference,
+    documentLinkSuggestionProvider: options.documentLinkSuggestionProvider,
+    deleteState: options.deleteState ?? { status: "Idle" },
     documentShortcuts: options.documentShortcuts,
+    documentGroups: options.documentGroups,
+    onCreateDocumentGroup: options.onCreateDocumentGroup,
+    onDeleteDocumentGroup: options.onDeleteDocumentGroup,
+    onMoveDocumentToGroup: options.onMoveDocumentToGroup,
+    sidebarAfterDocumentTree: options.sidebarAfterDocumentTree,
   });
 }
 
@@ -275,12 +317,32 @@ function DesktopDocumentAuthoringWorkbench({
   graphVisualSearch,
   graphCameraPreference,
   graphIncludeExternal,
-  plainTextEditorOpen,
+  graphPreference,
+  documentLinkSuggestionProvider,
+  deleteState,
   documentShortcuts,
+  documentGroups,
+  onCreateDocumentGroup,
+  onDeleteDocumentGroup,
+  onMoveDocumentToGroup,
+  sidebarAfterDocumentTree,
 }: WorkbenchProps): React.ReactElement {
   const e = React.createElement;
   const body = snapshot.body ?? "";
-  const wysiwyg = createWysiwygMarkdownPresentationModel({ source: body });
+  const sourceEditor = React.createRef<ReactDocumentSourceEditorController>();
+  const editorCallbacks: DesktopDocumentAuthoringWorkbenchCallbacks = {
+    ...callbacks,
+    onOpenSourceEditor(range) {
+      sourceEditor.current?.open(range);
+    },
+  };
+  const milkdownAdapter = getStableDocumentEditorSurfaceAdapter(
+    snapshot,
+    editorCallbacks,
+    body,
+    assets,
+    documentLinkSuggestionProvider,
+  );
   const restoreConfirmation = history.restore?.status === "Confirming" ? history.restore : undefined;
 
   const topbar = e(
@@ -360,6 +422,25 @@ function DesktopDocumentAuthoringWorkbench({
           "button",
           {
             type: "button",
+            className: "icon-button document-delete-request",
+            "data-action": "request-delete-document",
+            "aria-label": "문서 삭제",
+            title: "문서 삭제",
+            onClick: callbacks.onDeleteRequest,
+            disabled: !callbacks.onDeleteRequest
+              || !snapshot.documentId
+              || !snapshot.expectedVersionId
+              || ![
+                DocumentSaveCoordinatorState.Clean,
+                DocumentSaveCoordinatorState.Saved,
+              ].includes(snapshot.saveState),
+          },
+          e(Trash2, { size: 16, "aria-hidden": true }),
+        ),
+        e(
+          "button",
+          {
+            type: "button",
             className: "primary",
             "data-action": "save-document",
             onClick: callbacks.onSave,
@@ -391,28 +472,19 @@ function DesktopDocumentAuthoringWorkbench({
                 "data-action": action,
                 "aria-label": label,
                 title: label,
-                onClick: callbacks.onFormatCommand ? () => callbacks.onFormatCommand?.(command) : undefined,
-                disabled: !callbacks.onFormatCommand,
+                onClick: () => dispatchDocumentFormattingCommand(milkdownAdapter, callbacks.onFormatCommand, command),
+                disabled: !callbacks.onFormatCommand && milkdownAdapter.lifecycleState !== "Ready",
               },
               e(Icon, { size: 17, "aria-hidden": true }),
             ),
           ),
         ),
-        e(
-          "div",
-          { className: "editor-mode-control", role: "group", "aria-label": "편집 화면" },
-          e(
-            "button",
-            {
-              type: "button",
-              "data-action": "open-plain-text-editor",
-              "aria-label": "Markdown 원문 편집",
-              onClick: callbacks.onOpenPlainTextEditor,
-              disabled: !callbacks.onOpenPlainTextEditor,
-            },
-            "원문 편집",
-          ),
-        ),
+        e(ReactDocumentSourceEditorController, {
+          key: snapshot.documentId ?? "unsaved-source-document",
+          ref: sourceEditor,
+          body,
+          onApply: callbacks.onBodyChange,
+        }),
         e(
           "span",
           { className: "revision-status" },
@@ -423,31 +495,36 @@ function DesktopDocumentAuthoringWorkbench({
         "div",
         { className: "authoring-layout" },
         e(
-          "div",
-          { className: history.diff || restoreConfirmation ? "authoring-workspace mode-compare" : "authoring-workspace mode-wysiwyg" },
+        "div",
+        { className: history.diff || restoreConfirmation ? "authoring-workspace mode-compare" : "authoring-workspace mode-editor" },
           history.diff
             ? renderDocumentDiff(history.diff, callbacks)
             : restoreConfirmation
               ? renderRestoreConfirmation(restoreConfirmation, callbacks)
-            : e(
-                "section",
-                {
-                  className: "wysiwyg-document-surface",
-                  "data-editor-surface": "wysiwyg",
-                  "aria-label": "WYSIWYG 문서 편집",
-                },
-                wysiwyg.blocks.length > 0
-                  ? wysiwyg.blocks.map((block) =>
-                    renderWysiwygBlock(block, body, snapshot.documentId, snapshot.revision, callbacks)
-                  )
-                  : e("p", { className: "wysiwyg-empty-state", role: "status" }, "빈 문서"),
-              ),
+            : e(ReactMilkdownDocumentSurface, {
+                adapter: milkdownAdapter,
+                readOnly: false,
+                body,
+                revision: snapshot.revision,
+                presentationKey: createEditorPresentationKey(assets),
+              }),
         ),
         e(
           "aside",
           { className: "authoring-context-column", "aria-label": "문서 정보" },
-          renderAuthoringKnowledgeMap(graph, graphVisualSearch, graphCameraPreference, graphIncludeExternal, callbacks),
-          renderDocumentInspector(inspector, links, assets, assetLibrary, history, callbacks),
+          e(
+            "div",
+            { className: "authoring-context-scroll", "data-authoring-context-scroll": "true" },
+            renderAuthoringKnowledgeMap(
+              graph,
+              graphVisualSearch,
+              graphCameraPreference,
+              graphIncludeExternal,
+              graphPreference,
+              callbacks,
+            ),
+            renderDocumentInspector(inspector, links, assets, assetLibrary, history, callbacks),
+          ),
         ),
       ),
     );
@@ -470,11 +547,187 @@ function DesktopDocumentAuthoringWorkbench({
       React.Fragment,
       null,
       renderRecovery(snapshot, callbacks),
-      plainTextEditorOpen ? renderPlainTextEditorDialog(snapshot, callbacks) : null,
+      renderDocumentDeleteDialog(deleteState, callbacks),
     ),
     documentShortcuts,
+    documentGroups,
+    onCreateDocumentGroup,
+    onDeleteDocumentGroup,
+    onMoveDocumentToGroup,
+    sidebarAfterDocumentTree,
     content: main,
   });
+}
+
+function renderDocumentDeleteDialog(
+  state: DocumentDeletePresentationState,
+  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
+): React.ReactElement | null {
+  if (state.status === "Idle") return null;
+  const e = React.createElement;
+  const deleting = state.status === "Deleting";
+  const failed = state.status === "Failed";
+  const error = failed
+    ? mapUserFacingError({
+        stableCode: state.errorCode,
+        retryable: state.retryable,
+        operationContext: "authoring",
+      })
+    : undefined;
+  return e(
+    "div",
+    { className: "document-delete-dialog-backdrop" },
+    e(
+      "section",
+      {
+        className: "document-delete-dialog",
+        role: "dialog",
+        "aria-modal": "true",
+        "aria-labelledby": "document-delete-dialog-title",
+      },
+      e("h2", { id: "document-delete-dialog-title" }, "문서를 완전히 삭제할까요?"),
+      e("p", null, e("strong", null, state.title), " 문서가 현재 문서 목록과 지식 지도에서 제거됩니다."),
+      e("p", null, "문서 이력과 다른 문서가 함께 사용하는 첨부 파일은 보존됩니다."),
+      error
+        ? e("div", { className: "document-delete-dialog-error", role: "alert" },
+            e("strong", null, "문서를 삭제하지 못했습니다"),
+            e("span", null, error.message))
+        : null,
+      e(
+        "div",
+        { className: "document-delete-dialog-actions" },
+        e("button", {
+          type: "button",
+          "data-action": "cancel-delete-document",
+          onClick: callbacks.onDeleteCancel,
+          disabled: deleting,
+        }, "취소"),
+        e("button", {
+          type: "button",
+          className: "danger-action",
+          "data-action": "confirm-delete-document",
+          onClick: callbacks.onDeleteConfirm,
+          disabled: deleting || !callbacks.onDeleteConfirm || failed && !state.retryable,
+        }, deleting ? "삭제 중" : failed ? "다시 시도" : "완전 삭제"),
+      ),
+    ),
+  );
+}
+
+export function createEditorPresentationKey(
+  assets: DesktopAssetSurfaceSnapshot | undefined,
+): string {
+  return createInlineImagePreviewCacheSignature(assets);
+}
+
+function createInlineImagePreviewCacheSignature(
+  assets: DesktopAssetSurfaceSnapshot | undefined,
+): string {
+  return [...(assets?.inlineImagePreviewCache ?? [])]
+    .map((preview) => `${preview.assetId}:${preview.mediaType}:${preview.content?.length ?? 0}`)
+    .sort()
+    .join("|");
+}
+
+function getStableDocumentEditorSurfaceAdapter(
+  snapshot: DesktopDocumentAuthoringSnapshot,
+  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
+  body: string,
+  assets: DesktopAssetSurfaceSnapshot | undefined,
+  documentLinkSuggestionProvider: DocumentLinkSuggestionProvider | undefined,
+): MilkdownDocumentSurfaceAdapter {
+  const cacheKey = snapshot.documentId || "__unsaved_document__";
+  const existing = stableDocumentEditorAdapters.get(cacheKey);
+  if (
+    existing
+    && existing.documentLinkSuggestionProvider === documentLinkSuggestionProvider
+    && canReuseDocumentEditorSurfaceAdapter(existing.adapter)
+  ) {
+    existing.callbacksRef.current = callbacks;
+    existing.bodyRef.current = body;
+    existing.assetsRef.current = assets;
+    existing.adapter.applyMarkdownBody(body, snapshot.revision);
+    return existing.adapter;
+  }
+  if (existing) {
+    stableDocumentEditorAdapters.delete(cacheKey);
+  }
+
+  const callbacksRef = { current: callbacks };
+  const bodyRef = { current: body };
+  const assetsRef = { current: assets };
+  let linkActivationGeneration = 0;
+  const adapter = createDefaultDocumentEditorSurfaceAdapter({
+    body,
+    documentId: snapshot.documentId,
+    revision: snapshot.revision,
+    readOnly: false,
+    onMarkdownChange(markdown) {
+      callbacksRef.current.onBodyChange(markdown);
+    },
+    onInlineImageCreated(editorMarkdown) {
+      callbacksRef.current.onInlineImageCreated?.(editorMarkdown);
+    },
+    ...(snapshot.workspaceId && snapshot.documentId && documentLinkSuggestionProvider
+      ? {
+          documentLinkSuggestions: {
+            workspaceHandle: snapshot.workspaceId,
+            documentHandle: snapshot.documentId,
+            provider: documentLinkSuggestionProvider,
+          },
+        }
+      : {}),
+    cabinetSyntax: {
+      resolveDocumentLabel(target) {
+        return { state: "Resolved", label: target };
+      },
+      resolveAssetLabel(assetId) {
+        return { state: "Resolved", label: resolveAssetReferenceLabel(bodyRef.current, assetId) };
+      },
+      resolveAssetPreviewDataUrl(assetId) {
+        return resolveDesktopInlineImagePreviewDataUrl(assetsRef.current, assetId);
+      },
+      actions: {
+        onOpenDocument(target) {
+          const onOpenLinkedDocument = callbacksRef.current.onOpenLinkedDocument;
+          if (
+            !onOpenLinkedDocument
+            || !documentLinkSuggestionProvider
+            || !snapshot.workspaceId
+            || !snapshot.documentId
+          ) {
+            return;
+          }
+          const requestGeneration = ++linkActivationGeneration;
+          void activateDocumentLink({
+            workspaceHandle: snapshot.workspaceId,
+            currentDocumentHandle: snapshot.documentId,
+            suggestionProvider: documentLinkSuggestionProvider,
+            target,
+            requestGeneration,
+            onOpen(documentHandle) {
+              if (requestGeneration !== linkActivationGeneration) return;
+              callbacksRef.current.onOpenLinkedDocument?.(documentHandle);
+            },
+          });
+        },
+        onOpenAssetPreview(assetId) {
+          callbacksRef.current.onOpenLocalGraphAsset?.(assetId);
+        },
+        onOpenSourceEditor(range) {
+          callbacksRef.current.onOpenSourceEditor?.(range);
+        },
+      },
+    },
+  });
+  stableDocumentEditorAdapters.set(cacheKey, {
+    callbacksRef,
+    bodyRef,
+    assetsRef,
+    documentLinkSuggestionProvider,
+    adapter,
+  });
+  return adapter;
 }
 
 function renderDocumentInspector(
@@ -535,11 +788,23 @@ function renderDocumentInspector(
   );
 }
 
+function resolveAssetReferenceLabel(body: string, assetId: string): string {
+  const escapedAssetId = escapeRegExp(assetId.trim());
+  const pattern = new RegExp(`!\\[\\[asset:${escapedAssetId}\\|([^\\]]+)\\]\\]`, "u");
+  const match = pattern.exec(body);
+  return match?.[1]?.trim() || "첨부 파일";
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
 function renderAuthoringKnowledgeMap(
   snapshot: DesktopGraphSurfaceSnapshot | undefined,
   visualSearch: string,
   cameraPreference: DesktopGraphCameraPreference | undefined,
   includeExternal: boolean,
+  preference: DesktopGraphPreference | undefined,
   callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
 ): React.ReactElement {
   const e = React.createElement;
@@ -553,11 +818,12 @@ function renderAuthoringKnowledgeMap(
     visibleNodeCount: visibleNodes.length,
     visualFilterActive: Boolean(visualSearch.trim()) || (graph?.stats?.filteredCount ?? 0) > 0,
   });
-  const rendererModel = createTopologyRendererModel(
+  const rendererModel = createPreferredTopologyRendererModel(
     visibleNodes,
     visibleGraph.edges,
     snapshot?.selectedNodeId,
     graph?.centerDocumentId,
+    preference?.local,
   );
   const hasGraph = graph !== undefined && visibleNodes.length > 0;
   const state = snapshot?.state ?? "Idle";
@@ -642,9 +908,18 @@ function renderAuthoringKnowledgeMap(
           e(
             "div",
             { className: "authoring-local-graph-stage", "aria-label": "현재 문서 관계 지도" },
+            preference && callbacks.onLocalGraphPreferenceChanged
+              ? e(ReactGraphSettingsPanel, {
+                  mode: "local",
+                  preference,
+                  onPreferenceChanged: callbacks.onLocalGraphPreferenceChanged,
+                })
+              : null,
             e(ReactTopologyVisualHost, {
               model: rendererModel,
+              mode: topologyViewerModeFor("document-local-graph"),
               semanticNodes: visibleNodes,
+              initiallyPaused: true,
               onNodeSelected: (nodeId: string) => callbacks.onLocalGraphNodeSelect?.(nodeId),
               onNodeActivated: (nodeId: string) => {
                 const node = visibleNodes.find((candidate) => candidate.identity === nodeId);
@@ -657,9 +932,7 @@ function renderAuthoringKnowledgeMap(
             (state === "Ready" || state === "Empty") && emptyState
               ? e("p", { className: "authoring-local-graph-overlay", role: "status", "data-topology-empty-kind": emptyState.kind }, emptyState.message)
               : null,
-            state === "Stale"
-              ? e("div", { className: "authoring-local-graph-overlay", role: "status" }, e("span", null, "문서 관계를 갱신해야 합니다."), e("button", { type: "button", "data-action": "repair-authoring-graph", disabled: !callbacks.onLocalGraphRepair, onClick: callbacks.onLocalGraphRepair }, "관계 다시 만들기"))
-              : state === "Repairing"
+            state === "Repairing"
                 ? e("p", { className: "authoring-local-graph-overlay", role: "status" }, "문서 관계를 다시 만드는 중입니다.")
                 : state === "Loading"
                   ? e("p", { className: "authoring-local-graph-overlay", role: "status" }, "최신 문서 관계를 불러오는 중입니다.")
@@ -713,11 +986,13 @@ function renderConnectedDocuments(
     e("h2", { id: "connected-title" }, "연결된 문서"),
     links?.state === "Loading"
       ? e("p", { className: "empty-label" }, "연결된 문서를 불러오는 중입니다")
-      : links?.state === "Failed"
-        ? e("p", { className: "state-text failed", role: "alert" }, "연결된 문서를 불러오지 못했습니다")
-        : backlinks.length === 0
-          ? e("p", { className: "empty-label" }, "연결된 문서가 없습니다")
-          : e(
+      : null,
+    links?.state === "Failed" ? e("p", { className: "state-text failed", role: "alert" }, "연결된 문서를 불러오지 못했습니다") : null,
+    backlinks.length === 0
+      ? links?.nextCursor
+        ? e("p", { className: "empty-label" }, "다음 연결을 확인할 수 있습니다")
+        : links?.state === "Loading" || links?.state === "Failed" ? null : e("p", { className: "empty-label" }, "연결된 문서가 없습니다")
+      : e(
               "ol",
               { className: "connected-document-list" },
               backlinks.map((backlink) => e(
@@ -737,6 +1012,9 @@ function renderConnectedDocuments(
                 ),
               )),
             ),
+    links?.nextCursor || (links?.state === "Failed" && links.retryable)
+      ? e("button", { type: "button", "data-action": "load-more-linked-documents", onClick: callbacks.onLoadMoreLinkedDocuments, disabled: !callbacks.onLoadMoreLinkedDocuments || links.state === "Loading" }, links.state === "Failed" ? "다시 시도" : "연결 더 보기")
+      : null,
   );
 }
 
@@ -1459,49 +1737,6 @@ function renderMissingAttachmentStatus(
     : null;
 }
 
-function CodeMirrorSourceRegion({
-  body,
-  documentId,
-  onChange,
-}: {
-  readonly body: string;
-  readonly documentId?: string;
-  readonly onChange: (body: string) => void;
-}): React.ReactElement {
-  const host = useRef<HTMLDivElement>(null);
-  const editor = useRef<CodeMirrorDocumentEditor>();
-  const callbacks = useRef({ onChange });
-  callbacks.current = { onChange };
-
-  useEffect(() => {
-    if (!host.current) return undefined;
-    editor.current = mountCodeMirrorDocumentEditor({
-      parent: host.current,
-      body,
-      onChange: (nextBody) => callbacks.current.onChange(nextBody),
-    });
-    if (host.current) host.current.dataset.codemirrorHost = "mounted";
-    return () => {
-      editor.current?.destroy();
-      editor.current = undefined;
-    };
-  }, [documentId]);
-
-  useEffect(() => {
-    editor.current?.setDocument(body);
-  }, [body]);
-
-  return React.createElement(
-    "section",
-    { className: "markdown-source", "aria-label": "Markdown 원문" },
-    React.createElement("div", {
-      ref: host,
-      className: "codemirror-host",
-      "data-codemirror-host": "pending",
-    }),
-  );
-}
-
 function renderRecovery(
   snapshot: DesktopDocumentAuthoringSnapshot,
   callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
@@ -1544,369 +1779,6 @@ function renderRecovery(
     );
   }
   return null;
-}
-
-function renderPlainTextEditorDialog(
-  snapshot: DesktopDocumentAuthoringSnapshot,
-  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
-): React.ReactElement {
-  const e = React.createElement;
-  return e(
-    "div",
-    {
-      className: "plain-text-editor-backdrop",
-      "data-editor-surface": "plain-text",
-      role: "dialog",
-      "aria-modal": "true",
-      "aria-label": "Markdown 원문 편집",
-    },
-    e(
-      "section",
-      { className: "plain-text-editor-panel" },
-      e(
-        "header",
-        { className: "plain-text-editor-header" },
-        e("strong", null, "원문 편집"),
-        e(
-          "button",
-          {
-            type: "button",
-            "data-action": "close-plain-text-editor",
-            "aria-label": "Markdown 원문 편집 닫기",
-            onClick: callbacks.onClosePlainTextEditor,
-            disabled: !callbacks.onClosePlainTextEditor,
-          },
-          e(X, { size: 16, "aria-hidden": true }),
-        ),
-      ),
-      e(CodeMirrorSourceRegion, {
-        key: "plain-text-source",
-        body: snapshot.body ?? "",
-        documentId: snapshot.documentId,
-        onChange: callbacks.onBodyChange,
-      }),
-    ),
-  );
-}
-
-function renderWysiwygBlock(
-  block: WysiwygMarkdownBlock,
-  body: string,
-  documentId: string,
-  revision: number,
-  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
-): React.ReactElement {
-  const e = React.createElement;
-  const blockProps = {
-    key: block.blockId,
-    className: `wysiwyg-block wysiwyg-block-${block.blockType}`,
-    "data-wysiwyg-block-id": block.blockId,
-    "data-wysiwyg-block-type": block.blockType,
-  };
-
-  switch (block.blockType) {
-    case "heading":
-      return e(
-        `h${Math.min(6, Math.max(1, block.level))}`,
-        {
-          ...blockProps,
-          ...(hasWysiwygReferenceInline(block.inlines)
-            ? { "data-wysiwyg-inline-editing": "plain-text" }
-            : createEditableWysiwygBlockProps(block, body, documentId, revision, callbacks)),
-        },
-        renderWysiwygInlineChildren(block.inlines, callbacks),
-      );
-    case "paragraph":
-      return e("p", {
-        ...blockProps,
-        ...(hasWysiwygReferenceInline(block.inlines)
-          ? { "data-wysiwyg-inline-editing": "plain-text" }
-          : createEditableWysiwygBlockProps(block, body, documentId, revision, callbacks)),
-      }, renderWysiwygInlineChildren(block.inlines, callbacks));
-    case "checklist":
-      return e(
-        "ul",
-        { ...blockProps, className: `${blockProps.className} wysiwyg-checklist` },
-        block.items.map((item, itemIndex) =>
-          e(
-            "li",
-            { key: itemIndex, "data-wysiwyg-checklist-state": item.checked ? "checked" : "open" },
-            e(
-              "button",
-              {
-                type: "button",
-                className: "wysiwyg-task-checkbox",
-                "data-action": "toggle-wysiwyg-checklist-item",
-                "data-wysiwyg-checklist-index": itemIndex,
-                "aria-label": item.checked ? "체크리스트 항목 미완료로 표시" : "체크리스트 항목 완료로 표시",
-                onClick: () => toggleWysiwygChecklistItem(block, itemIndex, body, documentId, revision, callbacks),
-              },
-              item.checked ? "☑" : "☐",
-            ),
-            e("span", null, item.text),
-          ),
-        ),
-      );
-    case "table":
-      return e(
-        "div",
-        { ...blockProps, className: `${blockProps.className} wysiwyg-table-scroll` },
-        e(
-          "table",
-          null,
-          e(
-            "thead",
-            null,
-            e(
-              "tr",
-              null,
-              block.headers.map((header, cellIndex) =>
-                e("th", { key: cellIndex, "data-wysiwyg-table-align": block.alignments[cellIndex] ?? "default" }, header),
-              ),
-            ),
-          ),
-          e(
-            "tbody",
-            null,
-            block.rows.map((row, rowIndex) =>
-              e(
-                "tr",
-                { key: rowIndex },
-                row.map((cell, cellIndex) =>
-                  e(
-                    "td",
-                    {
-                      key: cellIndex,
-                      "data-wysiwyg-table-align": block.alignments[cellIndex] ?? "default",
-                      "data-wysiwyg-table-row": rowIndex,
-                      "data-wysiwyg-table-cell": cellIndex,
-                      contentEditable: true,
-                      suppressContentEditableWarning: true,
-                      role: "textbox",
-                      "aria-label": "표 셀 편집",
-                      onBlur: (event: React.FocusEvent<HTMLElement>) =>
-                        editWysiwygTableCell(block, rowIndex, cellIndex, event.currentTarget.textContent ?? "", body, documentId, revision, callbacks),
-                    },
-                    cell,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    case "code_block":
-      return renderWysiwygCodeBlock(block, blockProps, callbacks);
-    case "blockquote":
-      return renderWysiwygBlockquoteBlock(block, blockProps, callbacks);
-    case "fallback":
-      return e(
-        "div",
-        { ...blockProps, "data-wysiwyg-fallback-reason": block.fallbackReason },
-        e("p", null, block.displayText),
-        e(
-          "button",
-          {
-            type: "button",
-            "data-action": "edit-wysiwyg-fallback-in-source",
-            "aria-label": "원문에서 편집",
-            onClick: callbacks.onOpenPlainTextEditor,
-            disabled: !callbacks.onOpenPlainTextEditor,
-          },
-          "원문에서 편집",
-        ),
-      );
-  }
-}
-
-function renderWysiwygCodeBlock(
-  block: WysiwygMarkdownCodeBlock,
-  blockProps: Record<string, unknown>,
-  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
-): React.ReactElement {
-  const e = React.createElement;
-  return e(
-    "figure",
-    {
-      ...blockProps,
-      "data-wysiwyg-code-language": block.language ?? "plain",
-    },
-    block.language ? e("figcaption", null, block.language) : null,
-    e("pre", null, e("code", null, block.displayText)),
-    e(
-      "button",
-      {
-        type: "button",
-        "data-action": "edit-wysiwyg-code-source",
-        "aria-label": "코드 원문에서 편집",
-        onClick: callbacks.onOpenPlainTextEditor,
-        disabled: !callbacks.onOpenPlainTextEditor,
-      },
-      "원문에서 편집",
-    ),
-  );
-}
-
-function renderWysiwygBlockquoteBlock(
-  block: WysiwygMarkdownBlockquoteBlock,
-  blockProps: Record<string, unknown>,
-  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
-): React.ReactElement {
-  const e = React.createElement;
-  return e(
-    "blockquote",
-    {
-      ...blockProps,
-      ...(block.calloutKind ? { "data-wysiwyg-callout-kind": block.calloutKind } : {}),
-    },
-    block.displayText.split("\n").map((line, index) => e("p", { key: index }, line)),
-    e(
-      "button",
-      {
-        type: "button",
-        "data-action": "edit-wysiwyg-quote-source",
-        "aria-label": "인용 원문에서 편집",
-        onClick: callbacks.onOpenPlainTextEditor,
-        disabled: !callbacks.onOpenPlainTextEditor,
-      },
-      "원문에서 편집",
-    ),
-  );
-}
-
-function renderWysiwygInlineChildren(
-  inlines: readonly WysiwygMarkdownInlineNode[],
-  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
-): React.ReactNode {
-  const children: React.ReactNode[] = inlines.map((inline, index) => renderWysiwygInlineNode(inline, index));
-  if (hasWysiwygReferenceInline(inlines)) {
-    children.push(
-      React.createElement(
-        "button",
-        {
-          key: "edit-inline-source",
-          type: "button",
-          className: "wysiwyg-inline-source-action",
-          "data-action": "edit-wysiwyg-inline-source",
-          "aria-label": "원문에서 편집",
-          onClick: callbacks.onOpenPlainTextEditor,
-          disabled: !callbacks.onOpenPlainTextEditor,
-        },
-        "원문에서 편집",
-      ),
-    );
-  }
-  return children;
-}
-
-function renderWysiwygInlineNode(inline: WysiwygMarkdownInlineNode, index: number): React.ReactNode {
-  if (inline.inlineType === "text") return inline.text;
-  return React.createElement(
-    "span",
-    {
-      key: index,
-      className: `wysiwyg-inline-chip wysiwyg-inline-${inline.inlineType.replace("_", "-")}`,
-      "data-wysiwyg-inline-type": inline.inlineType,
-    },
-    inline.text,
-  );
-}
-
-function hasWysiwygReferenceInline(inlines: readonly WysiwygMarkdownInlineNode[]): boolean {
-  return inlines.some((inline) => inline.inlineType !== "text");
-}
-
-function toggleWysiwygChecklistItem(
-  block: WysiwygMarkdownChecklistBlock,
-  itemIndex: number,
-  body: string,
-  documentId: string,
-  revision: number,
-  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
-): void {
-  const expectedSourceText = body.slice(block.sourceRange.start, block.sourceRange.end);
-  applyGuardedWysiwygPatch(body, documentId, revision, callbacks, () =>
-    applyWysiwygMarkdownChecklistItemToggle({
-      body,
-      sourceRange: block.sourceRange,
-      expectedSourceText,
-      itemIndex,
-    })
-  );
-}
-
-function editWysiwygTableCell(
-  block: WysiwygMarkdownTableBlock,
-  rowIndex: number,
-  cellIndex: number,
-  replacementText: string,
-  body: string,
-  documentId: string,
-  revision: number,
-  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
-): void {
-  if ((block.rows[rowIndex]?.[cellIndex] ?? "") === replacementText) return;
-  const expectedSourceText = body.slice(block.sourceRange.start, block.sourceRange.end);
-  applyGuardedWysiwygPatch(body, documentId, revision, callbacks, () =>
-    applyWysiwygMarkdownTableCellEdit({
-      body,
-      sourceRange: block.sourceRange,
-      expectedSourceText,
-      rowIndex,
-      cellIndex,
-      replacementText,
-    })
-  );
-}
-
-function createEditableWysiwygBlockProps(
-  block: WysiwygMarkdownHeadingBlock | WysiwygMarkdownParagraphBlock,
-  body: string,
-  documentId: string,
-  revision: number,
-  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
-): Record<string, unknown> {
-  return {
-    contentEditable: true,
-    suppressContentEditableWarning: true,
-    role: "textbox",
-    "aria-label": block.blockType === "heading" ? "제목 편집" : "문단 편집",
-    onBlur(event: React.FocusEvent<HTMLElement>) {
-      const text = event.currentTarget.textContent ?? "";
-      const replacementSourceText = block.blockType === "heading"
-        ? `${"#".repeat(block.level)} ${text.trim()}`
-        : text;
-      const expectedSourceText = body.slice(block.sourceRange.start, block.sourceRange.end);
-      if (replacementSourceText === expectedSourceText) return;
-      applyGuardedWysiwygPatch(body, documentId, revision, callbacks, () =>
-        applyWysiwygMarkdownBlockTextEdit({
-          body,
-          sourceRange: block.sourceRange,
-          expectedSourceText,
-          replacementSourceText,
-        })
-      );
-    },
-  };
-}
-
-function applyGuardedWysiwygPatch(
-  body: string,
-  documentId: string,
-  revision: number,
-  callbacks: DesktopDocumentAuthoringWorkbenchCallbacks,
-  apply: () => ReturnType<typeof applyWysiwygMarkdownBlockTextEdit>,
-): void {
-  const session = createWysiwygPlainTextSyncSession({ documentId, body, revision });
-  const result = applyWysiwygPatchToSyncSession(session, {
-    baseRevision: revision,
-    apply,
-  });
-  if (result.status === "Applied") {
-    callbacks.onBodyChange(result.session.body);
-    return;
-  }
-  callbacks.onOpenPlainTextEditor?.();
 }
 
 function saveStateLabel(state: DesktopDocumentAuthoringSnapshot["saveState"]): string {

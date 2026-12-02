@@ -1,0 +1,66 @@
+
+running 10 tests
+test already_next_pointer_resumes_publication_after_cas_conflict ... ok
+test create_maps_must_not_exist_to_none_expected_pointer ... ok
+test oversized_current_version_identity_does_not_prepare_or_mutate_pointer ... ok
+test pointer_error_with_unexpected_current_requires_recovery ... ok
+test pointer_storage_error_is_typed_when_current_remains_expected ... ok
+test prepare_failure_stops_before_pointer_and_publication ... ok
+test publication_failure_or_mismatched_result_requires_recovery ... ok
+test stale_pointer_conflict_discards_prepared_without_publication ... ok
+test successful_update_prepares_compares_and_publishes_in_order ... ok
+test unsupported_attachment_envelopes_do_not_prepare_or_mutate_current ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 9 tests
+test document_projection_failure_restores_prior_attachment_associations ... ok
+test interruption_after_handoff_restarts_nonterminal_and_reuses_restore_version ... ok
+test local_restore_commits_new_revision_projects_attachments_and_replays_after_restart ... ok
+test missing_target_asset_blocks_restore_before_new_history_or_pointer_write ... ok
+test normal_restore_authorizes_previous_and_target_assets_but_allows_unrelated_reservations ... ok
+test normal_restore_rejects_a_truncated_compensation_baseline_before_version_append ... ok
+test normal_restore_respects_common_workspace_claim_before_any_canonical_write ... ok
+test projection_failure_logs_primary_commit_before_recovery_required ... ok
+test stale_local_restore_does_not_publish_revision_or_attachment_projection ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.15s
+
+
+running 14 tests
+test claimed_prepared_stale_prefix_does_not_hide_authoritative_restore ... ok
+test committed_replay_defers_busy_or_missing_assets_and_retries_failed_handoff ... ok
+test fresh_startup_recovers_current_restore_after_saturated_stale_prefix ... ok
+test pending_stale_prefix_does_not_hide_later_previous_current_repair ... ok
+test restart_does_not_revert_newer_current_after_failed_restore ... ok
+test restart_publishes_prepared_restore_after_pointer_switch_crash ... ok
+test restart_recovery_does_not_promote_failed_restore_attempt ... ok
+test restart_recovery_skips_restore_that_is_no_longer_authoritative_current ... ok
+test restart_repairs_legacy_unknown_previous_associations_after_partial_restore ... ok
+test restart_repairs_partial_attachment_projection_from_previous_version ... ok
+test restart_repairs_recoverable_restore_left_after_partial_document_write ... ok
+test restart_repairs_restore_after_primary_commit_before_pending_journal_record ... ok
+test restart_replay_does_not_recreate_deleted_current_from_restore_pointer ... ok
+test startup_recovery_rejects_empty_app_root_before_storage_discovery ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.20s
+
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.46
+   Compiling serde_core v1.0.228
+   Compiling syn v2.0.118
+   Compiling serde_json v1.0.150
+   Compiling bitflags v2.13.0
+   Compiling serde v1.0.228
+   Compiling serde_derive v1.0.228
+   Compiling pulldown-cmark v0.13.4
+   Compiling security-framework v3.7.0
+   Compiling uuid v1.23.3
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 27.23s
+     Running tests/guarded_document_revision_commit_tests.rs (target/debug/deps/guarded_document_revision_commit_tests-35fb88a55177cb9d)
+     Running tests/local_restore_document_revision_runtime_tests.rs (target/debug/deps/local_restore_document_revision_runtime_tests-babe55c300ff5fa2)
+     Running tests/local_restore_projection_recovery_runtime_tests.rs (target/debug/deps/local_restore_projection_recovery_runtime_tests-a9795952eb2971fa)

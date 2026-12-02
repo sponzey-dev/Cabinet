@@ -1,0 +1,83 @@
+
+running 41 tests
+test authoring_startup_repairs_failed_restore_previous_derived_work ... ok
+test desktop_runtime_startup_migrates_legacy_revision_numbers_idempotently ... ok
+test desktop_runtimes_reject_corrupt_revision_number_at_startup ... ok
+test durable_authoring_runtime_catalogs_created_document_for_restart_resolution ... ok
+test durable_authoring_runtime_creates_reopens_updates_and_survives_restart ... ok
+test durable_authoring_runtime_enqueues_projection_work_that_survives_restart ... ok
+test durable_authoring_runtime_lists_history_and_blocks_stale_restore ... ok
+test durable_authoring_runtime_rejects_stale_or_empty_rename_without_mutation ... ok
+test durable_authoring_runtime_renames_metadata_and_preserves_identity_body_and_version ... ok
+test durable_authoring_runtime_returns_camel_case_safe_conflict_response ... ok
+test durable_authoring_runtime_returns_persisted_history_creation_time ... ok
+test durable_authoring_runtime_updates_restart_safe_home_projection_after_create ... ok
+test durable_authoring_runtime_validates_startup_policy_and_redacts_current_debug ... ok
+test legacy_canonical_create_is_visible_to_current_query_after_restart ... ok
+test legacy_canonical_create_rejects_reuse_of_deleted_identity_before_pointer_or_history_write ... ok
+test legacy_canonical_current_read_never_falls_back_on_incomplete_publication ... ok
+test legacy_canonical_current_read_uses_newer_committed_version_after_restart ... ok
+test legacy_canonical_fresh_update_after_modern_save_uses_authoritative_version ... ok
+test legacy_canonical_handoff_failure_replays_same_request_after_restart_without_duplicates ... ok
+test legacy_canonical_missing_required_original_is_no_write ... ok
+test legacy_canonical_projection_failure_replays_same_version_without_duplicate_history ... ok
+test legacy_canonical_rename_handoff_failure_is_not_reported_as_completed ... ok
+test legacy_canonical_stale_update_preserves_newer_current_without_history_write ... ok
+test legacy_canonical_update_after_migration_keeps_query_and_current_body_equal ... ok
+test legacy_commands_reject_corrupt_and_over_capacity_complete_physical_scope ... ok
+test legacy_create_authorizes_reserved_physical_old_scope ... ok
+test legacy_create_root_contention_is_no_write_and_same_request_retries ... ok
+test legacy_rename_authorizes_reserved_physical_old_scope ... ok
+test legacy_rename_root_contention_preserves_metadata_and_version ... ok
+test legacy_update_authorizes_reserved_physical_old_scope ... ok
+test legacy_update_root_contention_preserves_body_history_and_pointer ... ok
+test native_restore_refuses_common_claim_then_retries_without_duplicate_history ... ok
+test restore_derived_handoff_failure_preserves_previous_current_and_nonterminal_journal ... ok
+test restore_home_catalog_and_fanout_handoff_failures_repair_previous_on_restart ... ok
+test restore_preview_and_apply_block_unchanged_missing_target_asset_without_writes ... ok
+test restore_preview_reads_authoritative_current_pointer_and_rich_diff ... ok
+test separate_desktop_mutation_runtimes_wait_for_the_same_document_guard ... ok
+test startup_revision_authority_corrupt_reservations_prevent_constructor_writes ... ok
+test startup_revision_authority_pending_deletion_defers_then_resumes_both_constructors ... ok
+test startup_revision_authority_projection_canonical_root_is_guarded_and_resumes ... ok
+test startup_revision_authority_root_contention_defers_both_constructor_migrations ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.33s
+
+
+running 2 tests
+test diff_measurement_uses_exact_200_sample_nearest_rank ... ok
+test native_standard_diff_and_restore_preview_meet_release_p95_without_writes ... native_document_diff target=current_version build=release serial=true documents=1 versions=2 body_lines=1024 warmup=20 samples=200 p95_ms=0.365 budget_ms=300
+native_document_diff target=version_version build=release serial=true documents=1 versions=2 body_lines=1024 warmup=20 samples=200 p95_ms=0.337 budget_ms=300
+native_document_diff target=restore_preview build=release serial=true documents=1 versions=2 body_lines=1024 warmup=20 samples=200 p95_ms=0.526 budget_ms=300
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+
+running 8 tests
+test attachment_diff_mapper_preserves_labels_without_serializing_asset_identity ... ok
+test background_diff_accepts_without_waiting_and_polls_authoritative_result ... ok
+test background_diff_unknown_or_restarted_token_is_expired_and_invalid_token_is_rejected ... ok
+test current_to_version_diff_returns_bounded_hunks_without_storage_metadata ... ok
+test invalid_and_missing_diff_targets_return_stable_errors_without_partial_data ... ok
+test tauri_main_registers_authoritative_document_diff_command ... ok
+test tauri_main_registers_background_diff_state_and_commands ... ok
+test version_pair_and_too_large_are_explicit_runtime_outcomes ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+
+warning: unused variable: `freshness`
+    --> apps/desktop/src-tauri/src/lib.rs:2776:17
+     |
+2776 |             let freshness = projection.get_freshness(workspace_id, running.document_id().as_str());
+     |                 ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_freshness`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `cabinet-desktop-shell` (lib) generated 1 warning (run `cargo fix --lib -p cabinet-desktop-shell` to apply 1 suggestion)
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `release` profile [optimized] target(s) in 6.27s
+     Running tests/document_authoring_runtime_tests.rs (target/release/deps/document_authoring_runtime_tests-602c0b2a07ef3836)
+     Running tests/document_diff_performance_tests.rs (target/release/deps/document_diff_performance_tests-84267814b79f6c11)
+     Running tests/document_diff_runtime_tests.rs (target/release/deps/document_diff_runtime_tests-3d890a69f57cf79b)

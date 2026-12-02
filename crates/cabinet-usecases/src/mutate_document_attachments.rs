@@ -1,7 +1,7 @@
 use cabinet_domain::asset::{AssetId, AssetReference};
 use cabinet_domain::attachment_snapshot_mutation::{
     AttachmentSnapshotDelta, AttachmentSnapshotMutation, AttachmentSnapshotMutationError,
-    transition_attachment_snapshot,
+    AttachmentSnapshotMutationOutcome, transition_attachment_snapshot,
 };
 use cabinet_domain::document::DocumentId;
 use cabinet_domain::document_revision::{
@@ -9,7 +9,8 @@ use cabinet_domain::document_revision::{
     DocumentOperationIdentity,
 };
 use cabinet_domain::version::{
-    DocumentRevisionNumber, VersionAuthor, VersionEntry, VersionId, VersionSummary,
+    AttachmentSnapshotState, DocumentRevisionNumber, VersionAuthor, VersionEntry, VersionId,
+    VersionSummary,
 };
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::committed_version_record_reader::{
@@ -121,9 +122,26 @@ impl MutateDocumentAttachmentsInput {
         &self.expected_current_version
     }
 
+    /// Supplies the complete associations for the exact expected version, read under
+    /// the caller's mutation authority. A truncated page is not an empty/complete baseline.
     pub fn with_legacy_attachment_baseline(mut self, baseline: Vec<AssetReference>) -> Self {
         self.legacy_attachment_baseline = Some(baseline);
         self
+    }
+
+    pub fn legacy_attachment_baseline(&self) -> Option<&[AssetReference]> {
+        self.legacy_attachment_baseline.as_deref()
+    }
+
+    /// Validates intent and computes the same pure transition used by execution,
+    /// allowing storage adapters to reject unsupported result sizes before any write.
+    pub fn preview_snapshot_transition(
+        &self,
+        current: &AttachmentSnapshotState,
+    ) -> Result<AttachmentSnapshotMutationOutcome, MutateDocumentAttachmentsError> {
+        let parsed = ParsedAttachmentMutation::parse(self.clone())?;
+        transition_attachment_snapshot(current, parsed.mutation, parsed.legacy_attachment_baseline)
+            .map_err(map_transition_error)
     }
 }
 
@@ -344,6 +362,9 @@ impl MutateDocumentAttachmentsUsecase {
                 CommitDocumentRevisionOutcomeKind::Replayed => {
                     MutateDocumentAttachmentsOutcomeKind::Replayed
                 }
+                CommitDocumentRevisionOutcomeKind::Resuming => {
+                    return Err(MutateDocumentAttachmentsError::RecoveryRequired);
+                }
             },
             delta: transitioned.delta(),
             version_id: committed.result().version_id().clone(),
@@ -416,7 +437,8 @@ fn replay_existing(
         return Err(MutateDocumentAttachmentsError::OperationConflict);
     }
     match existing.state() {
-        DocumentOperationJournalState::Claimed => {
+        DocumentOperationJournalState::Claimed
+        | DocumentOperationJournalState::RecoveryRequired => {
             Err(MutateDocumentAttachmentsError::RecoveryRequired)
         }
         DocumentOperationJournalState::Committed => {

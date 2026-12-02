@@ -1,0 +1,43 @@
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✔ Crepe selection maps an unfinished wikilink to an absolute editor range (1.15275ms)
+✔ Crepe selection rejects code non-caret read-only completed asset and escaped contexts (0.157417ms)
+✔ commit is produced only for the current ready selectable range (0.113875ms)
+✔ popup renders accessible safe candidates and pointer commit without moving editor focus (7.653833ms)
+✔ bounded recommendation windows explain that the title must be narrowed (1.38825ms)
+✔ Crepe runtime mounts and destroys one injected suggestion popup without querying on inactive text (357.157625ms)
+✔ Crepe runtime registers the shared Milkdown replacement input port (298.929708ms)
+✔ Crepe runtime commits one keyboard-selected candidate as canonical wikilink Markdown (226.441167ms)
+✔ Crepe runtime waits for Korean composition end and pointer-commits one canonical wikilink (233.335334ms)
+✔ Crepe runtime coalesces resize and scroll popup reposition without requerying (62.140792ms)
+✔ Milkdown adapter exposes Cabinet syntax presentation from explicit dependencies (1.968292ms)
+✔ Milkdown adapter delegates Cabinet syntax actions to the bridge callbacks (0.872167ms)
+✔ Milkdown adapter rejects Cabinet syntax actions when dependencies are not configured (0.268583ms)
+✔ Milkdown adapter Cabinet syntax composition has no hidden provider configuration logging or I/O (2.224125ms)
+✔ indexed provider uses an explicit bounded workspace query and maps safe title candidates (2.064291ms)
+✔ bounded title windows cannot commit candidates with unverified duplicates beyond the page (0.373375ms)
+✔ indexed title queries include NFC and NFD matches before checking duplicate titles (0.1535ms)
+✔ oversized title query is explicit invalid input and long NFC titles do not send an oversized NFD query (0.283833ms)
+✔ indexed provider reports a complete window and stable failures without leaking query text (0.134042ms)
+✔ indexed provider exposes explicit invalidation without polling or hidden global events (0.080334ms)
+✔ controller ignores stale query completion and accepts only the current generation and range (0.282458ms)
+✔ controller refreshes an active query after catalog invalidation and rejects pre-mutation completion (0.106208ms)
+✔ controller waits for composition end and close invalidates an outstanding request (0.110917ms)
+✔ controller maps provider rejection to a stable failed state (0.129791ms)
+✔ controller selection navigation skips ambiguous candidates and remains bounded (0.180833ms)
+✔ provider and controller source contain no hidden environment DOM transport or logging access (3.002708ms)
+wikilink_suggestion_titles=10000 samples=40 p50_ms=10.384 p95_ms=10.955
+✔ active wikilink query detects unfinished normal text and normalizes Korean Unicode (1.198833ms)
+✔ active wikilink query rejects asset escaped completed code and read-only contexts (0.101666ms)
+✔ document suggestions rank exact prefix token-prefix and substring with a stable eight item cap (0.360291ms)
+✔ document suggestions match NFC-equivalent Korean titles and keep empty query input order (0.124666ms)
+✔ duplicate or unsafe user-facing targets are ambiguous and never expose path-like context (0.230916ms)
+✔ active query detection plus ranking stays below p95 100ms for 10000 titles (425.112166ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5292.857333

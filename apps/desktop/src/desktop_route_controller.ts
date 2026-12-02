@@ -5,7 +5,8 @@ export type DesktopRoute =
   | { readonly kind: "Graph"; readonly centerDocumentId?: string; readonly scope: "Global" | "Local" }
   | { readonly kind: "Canvas"; readonly canvasId?: string }
   | { readonly kind: "Assets"; readonly documentId?: string; readonly assetId?: string }
-  | { readonly kind: "Backup" };
+  | { readonly kind: "Backup" }
+  | { readonly kind: "Settings" };
 
 export interface DesktopSelectionContext {
   readonly workspaceId: string;

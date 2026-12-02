@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { createDesktopDocumentEmptyStateElement } from "../src/react_document_empty_state.ts";
+
+test("empty document retains shared sidebar controls", () => {
+  const html = renderToStaticMarkup(createDesktopDocumentEmptyStateElement(
+    { onCreateDocument() {}, onHome() {}, onSearch() {} },
+    { sidebarAfterDocumentTree: React.createElement("button", { "data-action": "shared-control" }, "공통 제어") },
+  ));
+  assert.match(html, /data-action="shared-control"/);
+});
 
 test("document empty state stays inside the shared document workspace", () => {
   const html = renderToStaticMarkup(createDesktopDocumentEmptyStateElement({

@@ -6,6 +6,7 @@ Thumbs.db
 Desktop.ini
 ehthumbs.db
 Icon?
+!apps/desktop/src-tauri/icons/
 ._*
 *.swp
 *.swo
@@ -109,6 +110,7 @@ node_modules/
 
 # Frontend build outputs
 apps/web/public/app.bundle.js
+apps/desktop/resources/THIRD_PARTY_NOTICES.txt
 dist/
 dist-ssr/
 build/
@@ -162,6 +164,7 @@ src-tauri/icons/*.png
 **/src-tauri/icons/*.png
 !src-tauri/icons/.gitkeep
 !**/src-tauri/icons/.gitkeep
+!apps/desktop/src-tauri/icons/cabinet_app_icon.icns
 
 # Tauri bundles and installers
 src-tauri/target/*/bundle/
@@ -299,6 +302,12 @@ download-cache/
 
 .DS_Store
 .tasks/
+!.tasks/
+.tasks/*
+!.tasks/phase016/
+!.tasks/phase016/**
+!.tasks/phase017/
+!.tasks/phase017/**
 
 target-confirmed/
 target-upgrade/

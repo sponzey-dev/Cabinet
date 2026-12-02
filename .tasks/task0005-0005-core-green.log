@@ -1,0 +1,39 @@
+
+running 2 tests
+test current_incoming_query_joins_source_owned_relations_through_only_read_ports ... ok
+test deleted_or_stale_sources_are_excluded_and_outgoing_does_not_query_backlinks ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 7 tests
+test current_overview_uses_current_titles_excludes_deleted_sources_and_deduplicates ... ok
+test current_relation_must_be_a_source_owned_document_link_to_the_exact_target ... ok
+test filtered_current_pages_keep_the_raw_continuation_without_scanning_following_pages ... ok
+test get_link_overview_rejects_invalid_identity_cursor_and_limit_before_calling_reader ... ok
+test get_link_overview_returns_a_bounded_page_and_cursor ... ok
+test missing_current_target_is_not_a_successful_empty_overview ... ok
+test stale_missing_or_unhealthy_source_authority_is_not_a_successful_empty_list ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 10 tests
+test asset_and_unresolved_filters_apply_to_the_second_hop_and_keep_backend_counts ... ok
+test bounded_traversal_is_deterministic_has_no_dangling_edges_and_reports_backend_counts ... ok
+test conflicting_node_kinds_across_neighborhoods_return_a_typed_error ... ok
+test cycles_and_same_source_occurrences_keep_stable_unique_edge_identities ... ok
+test deleted_center_and_deleted_endpoint_cannot_be_revived_by_retained_pointers ... ok
+test depth_two_outgoing_reads_the_next_source_but_never_the_third_hop ... ok
+test incoming_candidate_budget_is_shared_across_hops_and_reports_unread_relations ... ok
+test incoming_direction_is_applied_at_each_hop_instead_of_only_at_the_root ... ok
+test projection_only_query_also_honors_depth_instead_of_silently_accepting_it ... ok
+test stale_root_and_stale_second_hop_fail_closed_with_an_explicit_degraded_status ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.62s
+     Running tests/current_local_incoming_graph_tests.rs (target/debug/deps/current_local_incoming_graph_tests-4f462e83cc5717a6)
+     Running tests/get_link_overview_tests.rs (target/debug/deps/get_link_overview_tests-ccf5c08583726db6)
+     Running tests/local_graph_depth_tests.rs (target/debug/deps/local_graph_depth_tests-ee8327d2db3b9030)

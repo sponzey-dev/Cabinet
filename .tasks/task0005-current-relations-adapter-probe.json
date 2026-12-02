@@ -1,0 +1,13 @@
+{
+  "graphCases": 2,
+  "twoHopAndParallelEdgesPreserved": true,
+  "degradedGraphRemainsStale": true,
+  "unavailableBacklinkIsRetryableFailure": true,
+  "emptyFilteredPageKeepsContinuation": true,
+  "nextPageContainsCurrentSource": true,
+  "fixture": "synthetic-injected-invoker",
+  "actualNativeInvocation": false,
+  "actualAppUI": "NOT_RUN",
+  "liveAppTouched": false,
+  "productSourceChanged": false
+}

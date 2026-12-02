@@ -1,4 +1,6 @@
-use cabinet_domain::asset::{AssetFileName, AssetId, AssetMediaType};
+use cabinet_domain::asset::{
+    AssetCatalogRecord, AssetFileName, AssetId, AssetMediaType, AssetMetadata,
+};
 use cabinet_domain::workspace::WorkspaceId;
 
 pub const MAX_ASSET_SEARCH_LIMIT: usize = 100;
@@ -104,6 +106,46 @@ pub trait AssetSearchIndex {
         workspace_id: &WorkspaceId,
         query: AssetSearchQuery,
     ) -> Result<AssetSearchPage, AssetSearchError>;
+}
+
+/// Write-side projection boundary for rebuildable asset search records.
+/// Callers supply canonical current metadata; implementations must not read a catalog themselves.
+pub trait AssetSearchProjectionWriter {
+    fn upsert_asset_projection(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        record: AssetCatalogRecord,
+    ) -> Result<(), AssetSearchError>;
+
+    fn delete_asset_projection(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        asset_id: &AssetId,
+    ) -> Result<(), AssetSearchError>;
+}
+
+/// Exact identity readback for one rebuildable asset search projection.
+///
+/// `Ok(false)` means a complete index read confirmed absence; storage or corruption failures
+/// must remain errors and must never be converted to absence. Destructive workflows use this
+/// instead of inferring deletion from a text-search miss.
+pub trait AssetSearchProjectionPresenceReader {
+    fn contains_asset_projection(
+        &self,
+        workspace_id: &WorkspaceId,
+        asset_id: &AssetId,
+    ) -> Result<bool, AssetSearchError>;
+}
+
+/// Exact stored searchable fields, independent of canonical metadata/version authority.
+/// None requires complete absence of row, locator and resource mapping; residual or
+/// mismatched components are errors. Caller separately compares canonical record/version.
+pub trait AssetSearchProjectionRecordReader {
+    fn read_asset_projection(
+        &self,
+        workspace: &WorkspaceId,
+        asset: &AssetId,
+    ) -> Result<Option<AssetMetadata>, AssetSearchError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

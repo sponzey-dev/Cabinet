@@ -1,0 +1,24 @@
+
+running 1 test
+test tests::backup_restore_status_waits_for_enqueued_projections ... FAILED
+
+failures:
+
+---- tests::backup_restore_status_waits_for_enqueued_projections stdout ----
+
+thread 'tests::backup_restore_status_waits_for_enqueued_projections' (28750477) panicked at apps/desktop/src-tauri/src/lib.rs:14297:9:
+assertion `left == right` failed
+  left: "Completed"
+ right: "Reopening"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::backup_restore_status_waits_for_enqueued_projections
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.74s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.08s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --lib`

@@ -6,7 +6,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { DocumentSaveCoordinatorState } from "@sponzey-cabinet/ui";
 
-import { createDesktopDocumentAuthoringWorkbenchElement } from "../src/react_document_authoring_workbench.ts";
+import {
+  canReuseDocumentEditorSurfaceAdapter,
+  createEditorPresentationKey,
+  createDesktopDocumentAuthoringWorkbenchElement,
+  dispatchDocumentFormattingCommand,
+  type DocumentFormattingCommand,
+} from "../src/react_document_authoring_workbench.ts";
 import {
   applyDesktopAssetResult,
   createDesktopAssetSnapshot,
@@ -23,6 +29,32 @@ import {
   requestDesktopGraphLoad,
   selectDesktopGraphNode,
 } from "../src/desktop_graph_controller.ts";
+
+test("authoring shell renders a saved unresolved Korean wikilink whose native label equals its target identity", () => {
+  const loading = requestDesktopGraphLoad(createDesktopGraphSnapshot("workspace-1"), { scope: "local", centerDocumentId: "white-screen-document" });
+  const graph = applyDesktopGraphResult(loading, loading.generation, {
+    centerDocumentId: "white-screen-document", status: "clean",
+    nodes: [
+      { id: "white-screen-document", kind: "document", label: "추천 입력 검증", availability: "available", canNavigate: true },
+      { id: "인수", kind: "unresolved_link", label: "인수", availability: "missing", canNavigate: false },
+    ],
+    edges: [{ id: "saved-link", sourceId: "white-screen-document", targetId: "인수", kind: "document_link" }],
+  });
+  let markup = "";
+  assert.doesNotThrow(() => {
+    markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement({
+      ...snapshot(), documentId: "white-screen-document", title: "추천 입력 검증",
+      body: "추천 입력 검증\n\n[[인수]]",
+    }, callbacks(), { graph }));
+  });
+  assert.match(markup, /data-action="save-document"/u);
+  assert.match(markup, /미해결 링크: 인수/u);
+  assert.match(markup, /authoring-shell/u);
+});
+import {
+  createDocumentDeletePresentationState,
+  transitionDocumentDeletePresentation,
+} from "../src/document_delete_presentation.ts";
 
 test("React authoring keeps the global workspace search available", () => {
   const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(
@@ -58,13 +90,82 @@ test("React authoring source keeps legacy editor modes out of the desktop bounda
   }
 });
 
-test("React authoring WYSIWYG edits flow through the synchronization session guard", async () => {
+test("React authoring source keeps legacy WYSIWYG patch helpers out of the default surface", async () => {
   const workbench = await readFile(new URL("../src/react_document_authoring_workbench.ts", import.meta.url), "utf8");
 
-  assert.match(workbench, /applyWysiwygPatchToSyncSession/);
-  assert.match(workbench, /createWysiwygPlainTextSyncSession/);
-  assert.match(workbench, /baseRevision:\s*revision/);
-  assert.doesNotMatch(workbench, /callbacks\.onBodyChange\(result\.nextBody\)/);
+  assert.doesNotMatch(workbench, /applyWysiwyg|createWysiwyg|renderWysiwyg|data-wysiwyg/u);
+  assert.match(workbench, /ReactMilkdownDocumentSurface/);
+  assert.doesNotMatch(workbench, /CodeMirrorSourceRegion|renderPlainTextEditorDialog|open-plain-text-editor/u);
+});
+
+test("React authoring keeps the Milkdown adapter stable while typing", async () => {
+  const workbench = await readFile(new URL("../src/react_document_authoring_workbench.ts", import.meta.url), "utf8");
+
+  assert.match(workbench, /stableDocumentEditorAdapters = new Map/u);
+  assert.match(
+    workbench,
+    /getStableDocumentEditorSurfaceAdapter\(\s*snapshot,\s*editorCallbacks,\s*body,\s*assets,\s*documentLinkSuggestionProvider,\s*\)/u,
+  );
+  assert.match(workbench, /stableDocumentEditorAdapters\.get\(cacheKey\)/u);
+  assert.match(
+    workbench,
+    /existing\.documentLinkSuggestionProvider === documentLinkSuggestionProvider/u,
+  );
+  assert.match(workbench, /assetsRef\.current = assets/u);
+  assert.match(workbench, /callbacksRef\.current\.onBodyChange\(markdown\)/u);
+  assert.match(workbench, /ReactMilkdownDocumentSurface,[\s\S]*body,[\s\S]*revision:\s*snapshot\.revision,[\s\S]*presentationKey:\s*createEditorPresentationKey\(assets\)/u);
+  assert.doesNotMatch(workbench, /const milkdownAdapter = createDefaultDocumentEditorSurfaceAdapter\(/u);
+  assert.doesNotMatch(workbench, /useMemo\([\s\S]*createDefaultDocumentEditorSurfaceAdapter/u);
+});
+
+test("desktop composition root injects one indexed wikilink provider without route-local candidate arrays", async () => {
+  const workbench = await readFile(new URL("../src/react_document_authoring_workbench.ts", import.meta.url), "utf8");
+  const entry = await readFile(new URL("../src/desktop_entry.ts", import.meta.url), "utf8");
+
+  assert.match(entry, /createIndexedDocumentLinkSuggestionProvider\(desktopClient\)/u);
+  assert.match(entry, /documentLinkSuggestionProvider,/u);
+  assert.match(workbench, /documentLinkSuggestionProvider\?:\s*DocumentLinkSuggestionProvider/u);
+  assert.match(workbench, /documentLinkSuggestions:\s*\{/u);
+  assert.match(workbench, /workspaceHandle:\s*snapshot\.workspaceId/u);
+  assert.match(workbench, /documentHandle:\s*snapshot\.documentId/u);
+  assert.doesNotMatch(
+    workbench,
+    /documentLinkSuggestions[\s\S]{0,500}(?:navigatorModel|recentDocuments|searchResults)/u,
+  );
+});
+
+test("React authoring rehydrates inline image asset previews without relying on selected attachment state only", async () => {
+  const workbench = await readFile(new URL("../src/react_document_authoring_workbench.ts", import.meta.url), "utf8");
+
+  assert.match(workbench, /resolveDesktopInlineImagePreviewDataUrl\(assetsRef\.current,\s*assetId\)/u);
+  assert.match(workbench, /inlineImagePreviewCache/u);
+  assert.match(workbench, /createInlineImagePreviewCacheSignature\(assets\)/u);
+  assert.doesNotMatch(workbench, /currentAssets\?\.previewState === "Ready"[\s\S]{0,220}currentAssets\.preview\?\.assetId === assetId/u);
+});
+
+test("React authoring only refreshes the editor presentation for inline image preview changes", () => {
+  const inlinePreview = {
+    assetId: "asset-image",
+    mediaType: "image/png",
+    content: "data:image/png;base64,AA==",
+  };
+  const baseline = createEditorPresentationKey({
+    previewGeneration: 1,
+    previewState: "Idle",
+    inlineImagePreviewCache: [inlinePreview],
+  });
+  const selectedPreviewChanged = createEditorPresentationKey({
+    previewGeneration: 2,
+    previewState: "Ready",
+    preview: { ...inlinePreview, presentation: "data_url", capability: "image" },
+    inlineImagePreviewCache: [inlinePreview],
+  });
+  const inlinePreviewChanged = createEditorPresentationKey({
+    inlineImagePreviewCache: [{ ...inlinePreview, content: "data:image/png;base64,AAAAA" }],
+  });
+
+  assert.equal(selectedPreviewChanged, baseline);
+  assert.notEqual(inlinePreviewChanged, baseline);
 });
 
 test("React authoring exposes Penpot 20260721 formatting commands in icon order", () => {
@@ -74,12 +175,13 @@ test("React authoring exposes Penpot 20260721 formatting commands in icon order"
   ));
   const actions = [...markup.matchAll(/data-action="format-([^"]+)"/g)].map((match) => match[1]);
 
-  assert.deepEqual(actions, ["heading", "bold", "italic", "link", "list", "checklist", "table"]);
+  assert.deepEqual(actions, ["heading", "bold", "italic", "link", "wikilink", "list", "checklist", "table"]);
   for (const [action, label] of [
     ["heading", "제목"],
     ["bold", "굵게"],
     ["italic", "기울임"],
     ["link", "링크"],
+    ["wikilink", "문서 링크"],
     ["list", "목록"],
     ["checklist", "체크리스트"],
     ["table", "표"],
@@ -88,7 +190,64 @@ test("React authoring exposes Penpot 20260721 formatting commands in icon order"
   }
 
   const toolbar = markup.match(/<div class="formatting-toolbar"[\s\S]*?<\/div>/)?.[0] ?? "";
-  assert.doesNotMatch(toolbar, />제목<|>굵게<|>기울임<|>링크<|>목록<|>체크리스트<|>표</);
+  assert.doesNotMatch(toolbar, />제목<|>굵게<|>기울임<|>링크<|>문서 링크<|>목록<|>체크리스트<|>표</);
+});
+
+test("React authoring gates deletion to saved documents and dispatches an explicit confirmation", () => {
+  const requests: string[] = [];
+  const dirty = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(
+    snapshot(),
+    { ...callbacks(), onDeleteRequest() { requests.push("request"); } },
+  ));
+  assert.match(dirty, /data-action="request-delete-document"[^>]*disabled/);
+
+  const tree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(
+    { ...snapshot(), saveState: DocumentSaveCoordinatorState.Saved },
+    { ...callbacks(), onDeleteRequest() { requests.push("request"); } },
+  ));
+  clickElement(tree, (props) => props["data-action"] === "request-delete-document");
+  assert.deepEqual(requests, ["request"]);
+});
+
+test("React authoring renders title-only delete confirmation with cancel confirm and retry callbacks", () => {
+  const confirming = transitionDocumentDeletePresentation(
+    createDocumentDeletePresentationState(),
+    {
+      type: "Request",
+      workspaceId: "workspace-1",
+      documentId: "opaque-doc-id",
+      expectedVersionId: "opaque-version-id",
+      title: "사용자 문서 제목",
+    },
+  ).state;
+  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(
+    { ...snapshot(), saveState: DocumentSaveCoordinatorState.Saved },
+    callbacks(),
+    { deleteState: confirming },
+  ));
+
+  assert.match(markup, /role="dialog"/);
+  assert.match(markup, /사용자 문서 제목/);
+  assert.match(markup, /data-action="cancel-delete-document"/);
+  assert.match(markup, /data-action="confirm-delete-document"/);
+  assert.doesNotMatch(markup, /opaque-doc-id|opaque-version-id/);
+
+  const failed = transitionDocumentDeletePresentation(
+    transitionDocumentDeletePresentation(confirming, { type: "Confirm" }).state,
+    {
+      type: "Failed",
+      documentId: "opaque-doc-id",
+      errorCode: "DOCUMENT_REVISION_RECOVERY_REQUIRED",
+      retryable: true,
+    },
+  ).state;
+  const failedMarkup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(
+    { ...snapshot(), saveState: DocumentSaveCoordinatorState.Saved },
+    callbacks(),
+    { deleteState: failed },
+  ));
+  assert.match(failedMarkup, /data-action="confirm-delete-document"/);
+  assert.doesNotMatch(failedMarkup, /DOCUMENT_REVISION_RECOVERY_REQUIRED/);
 });
 
 test("React authoring formatting commands dispatch through an explicit callback boundary", () => {
@@ -99,9 +258,28 @@ test("React authoring formatting commands dispatch through an explicit callback 
   ));
 
   clickElement(tree, (props) => props["data-action"] === "format-bold");
+  clickElement(tree, (props) => props["data-action"] === "format-wikilink");
   clickElement(tree, (props) => props["data-action"] === "format-table");
 
-  assert.deepEqual(commands, ["bold", "table"]);
+  assert.deepEqual(commands, ["bold", "wikilink", "table"]);
+});
+
+test("React authoring formatting dispatch falls back only when Milkdown command is not handled", () => {
+  const commands: DocumentFormattingCommand[] = [];
+  const handledAdapter = createFormattingDispatchFakeAdapter("Handled");
+  const fallbackAdapter = createFormattingDispatchFakeAdapter("FallbackRequired");
+
+  dispatchDocumentFormattingCommand(handledAdapter, (command) => commands.push(command), "bold");
+  dispatchDocumentFormattingCommand(fallbackAdapter, (command) => commands.push(command), "wikilink");
+
+  assert.deepEqual(commands, ["wikilink"]);
+});
+
+test("React authoring never reuses destroyed or failed editor adapters when reopening a document", () => {
+  assert.equal(canReuseDocumentEditorSurfaceAdapter({ lifecycleState: "Ready" }), true);
+  assert.equal(canReuseDocumentEditorSurfaceAdapter({ lifecycleState: "Updating" }), true);
+  assert.equal(canReuseDocumentEditorSurfaceAdapter({ lifecycleState: "Destroyed" }), false);
+  assert.equal(canReuseDocumentEditorSurfaceAdapter({ lifecycleState: "Failed" }), false);
 });
 
 test("React authoring workbench renders the current document local graph instead of decorative topology", () => {
@@ -141,6 +319,40 @@ test("React authoring workbench renders the current document local graph instead
   assert.match(markup, /data-action="open-graph-document"/);
   assert.doesNotMatch(markup, /map-dot|map-spoke|authoring-map-preview/);
   assert.doesNotMatch(markup, /notes\/source\.md|version-1/);
+});
+
+test("React authoring local graph keeps stale projection recovery chrome out of the document surface", () => {
+  const loading = requestDesktopGraphLoad(createDesktopGraphSnapshot("workspace-1"), {
+    centerDocumentId: "doc-1",
+    scope: "local",
+  });
+  const ready = applyDesktopGraphResult(loading, loading.generation, {
+    centerDocumentId: "doc-1",
+    status: "clean",
+    nodes: [
+      { id: "doc-1", kind: "document", label: "Source", availability: "available", canNavigate: true },
+      { id: "doc-2", kind: "document", label: "연결된 설계", availability: "available", canNavigate: true },
+    ],
+    edges: [{ id: "edge-1", sourceId: "doc-1", targetId: "doc-2", kind: "document_link" }],
+    stats: { candidateCount: 2, filteredCount: 0 },
+    freshnessRevision: "version-1",
+  });
+  const stale = { ...ready, state: "Stale" as const };
+  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(
+    snapshot(),
+    {
+      ...callbacks(),
+      onGraph() {},
+      onLocalGraphRepair() {},
+      onLocalGraphRetry() {},
+    },
+    { graph: stale },
+  ));
+
+  assert.match(markup, /data-authoring-local-graph-state="Stale"/);
+  assert.match(markup, />연결된 설계</);
+  assert.doesNotMatch(markup, /문서 관계를 갱신해야 합니다|관계 다시 만들기/);
+  assert.doesNotMatch(markup, /data-action="repair-authoring-graph"/);
 });
 
 test("React authoring local graph controls dispatch bounded query, recenter, and attachment actions", () => {
@@ -260,6 +472,8 @@ test("React authoring workbench renders split source preview table and semantic 
   assert.match(markup, />프로젝트 \/ Cabinet</);
   assert.doesNotMatch(markup, /내 캐비닛 \/ 프로젝트 \/ Cabinet/);
   assert.match(markup, /이 문서의 지식 지도/);
+  assert.match(markup, /<aside class="authoring-context-column"[^>]*aria-label="문서 정보"/);
+  assert.match(markup, /<div class="authoring-context-scroll"[^>]*data-authoring-context-scroll="true"/);
   assert.match(markup, />연결<\/button>/);
   assert.match(markup, /첨부 파일/);
   assert.match(markup, /role="tablist"/);
@@ -270,17 +484,17 @@ test("React authoring workbench renders split source preview table and semantic 
   assert.match(markup, /data-action="open-document-asset-externally"/);
   assert.match(markup, /기본 앱으로 열기/);
   assert.doesNotMatch(markup.replace(/\sdata-asset-id="[^"]*"/g, ""), /internal-asset-id/);
-  assert.match(markup, /aria-label="편집 화면"/);
-  assert.match(markup, /data-editor-surface="wysiwyg"/);
-  assert.match(markup, /data-action="open-plain-text-editor"/);
+  assert.doesNotMatch(markup, /aria-label="편집 화면"/);
+  assert.match(markup, /data-editor-surface="milkdown"/);
+  assert.match(markup, /data-editor-runtime="milkdown-crepe"/);
+  assert.match(markup, /data-milkdown-host="runtime-mount"/);
+  assert.doesNotMatch(markup, /data-action="open-plain-text-editor"/);
   assert.doesNotMatch(markup, /data-editor-mode="(?:source|split|preview)"/);
   assert.doesNotMatch(markup, /data-action="authoring-mode-(?:source|split|preview)"/);
   assert.doesNotMatch(markup, /aria-label="Markdown 원문"/);
   assert.doesNotMatch(markup, /data-codemirror-host="pending"/);
   assert.doesNotMatch(markup, /aria-label="Markdown 미리보기"/);
-  assert.match(markup, /<table/);
-  assert.match(markup, /<th[^>]*>Item/);
-  assert.match(markup, /<td[^>]*>Grid/);
+  assert.doesNotMatch(markup, /data-wysiwyg-block|data-wysiwyg-inline/);
   assert.match(markup, /저장되지 않음/);
   assert.match(markup, /data-action="navigate-graph"[^>]*disabled/);
   assert.match(markup, /data-action="open-sidebar-document"[^>]*>고정된 최근 문서<\/button>/);
@@ -295,22 +509,36 @@ test("React authoring workbench renders split source preview table and semantic 
   assertNoUnidentifiedInteractiveControls(markup);
 });
 
-test("React authoring workbench exposes a WYSIWYG surface placeholder and plain text action contract", () => {
+test("React authoring workbench exposes a Milkdown surface with a separate source-edit action", () => {
   const markup = renderToStaticMarkup(
     createDesktopDocumentAuthoringWorkbenchElement(snapshot(), callbacks()),
   );
 
-  assert.match(markup, /data-editor-surface="wysiwyg"/);
-  assert.match(markup, /aria-label="WYSIWYG 문서 편집"/);
-  assert.match(markup, /data-action="open-plain-text-editor"/);
-  assert.match(markup, /aria-label="Markdown 원문 편집"/);
-  assert.match(markup, />원문 편집<\/button>/);
+  assert.match(markup, /data-editor-surface="milkdown"/);
+  assert.match(markup, /data-editor-runtime="milkdown-crepe"/);
+  assert.match(markup, /data-milkdown-host="runtime-mount"/);
+  assert.match(markup, /aria-label="문서 편집"/);
+  assert.doesNotMatch(markup, /data-action="open-plain-text-editor"/);
+  assert.match(markup, /data-action="open-markdown-source"/);
+  assert.match(markup, /<span>원문 편집<\/span><\/button>/);
   assert.doesNotMatch(markup, /data-codemirror-host="pending"/);
   assert.doesNotMatch(markup, /aria-label="Markdown 미리보기"/);
   assert.doesNotMatch(markup, /authoring-mode-(?:source|split|preview)/);
+  assert.doesNotMatch(markup, /data-wysiwyg-block/);
 });
 
-test("React authoring workbench renders WYSIWYG blocks from the shared editor presentation model", () => {
+test("React authoring workbench exposes an explicit Markdown source-edit action", () => {
+  const markup = renderToStaticMarkup(
+    createDesktopDocumentAuthoringWorkbenchElement(snapshot(), callbacks()),
+  );
+
+  assert.match(markup, /data-action="open-markdown-source"/);
+  assert.match(markup, /aria-label="원문 편집"/);
+  assert.doesNotMatch(markup, /role="dialog"[^>]*aria-labelledby="document-source-dialog-title"/);
+  assert.doesNotMatch(markup, /aria-label="Markdown 원문 편집"/);
+});
+
+test("React authoring workbench renders Milkdown host without legacy WYSIWYG blocks", () => {
   const document = {
     ...snapshot(),
     title: "첫번째 문서",
@@ -331,192 +559,19 @@ test("React authoring workbench renders WYSIWYG blocks from the shared editor pr
   const markup = renderToStaticMarkup(
     createDesktopDocumentAuthoringWorkbenchElement(document, callbacks()),
   );
-  const surface = markup.match(/<section class="wysiwyg-document-surface"[\s\S]*?<\/section>/)?.[0] ?? "";
+  const surface = markup.match(/<section class="milkdown-document-surface"[\s\S]*?<\/section>/)?.[0] ?? "";
 
-  assert.match(surface, /data-editor-surface="wysiwyg"/);
-  assert.match(surface, /data-wysiwyg-block-type="heading"/);
-  assert.match(surface, />첫번째 문서</);
-  assert.match(surface, /data-wysiwyg-block-type="paragraph"/);
-  assert.match(surface, />본문 첫 줄/);
-  assert.match(surface, /data-wysiwyg-block-type="checklist"/);
-  assert.match(surface, />정리 완료/);
-  assert.match(surface, /data-wysiwyg-block-type="table"/);
-  assert.match(surface, /<table/);
-  assert.match(surface, /<th[^>]*>Item/);
-  assert.doesNotMatch(surface, /WYSIWYG 편집 준비 중/);
+  assert.match(surface, /data-editor-surface="milkdown"/);
+  assert.match(surface, /data-milkdown-host="runtime-mount"/);
+  assert.match(surface, /data-editor-revision="1"/);
+  assert.doesNotMatch(surface, /data-wysiwyg-block/);
+  assert.doesNotMatch(surface, /data-wysiwyg-inline/);
+  assert.doesNotMatch(surface, /본문 첫 줄|정리 완료|<table|<th[^>]*>Item/);
   assert.doesNotMatch(markup, /data-codemirror-host="pending"/);
   assert.doesNotMatch(markup, /aria-label="Markdown 미리보기"/);
 });
 
-test("React authoring workbench opens a plain text editor modal contract without a separate body owner", () => {
-  let opened = false;
-  let closed = false;
-  const tree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(snapshot(), {
-    ...callbacks(),
-    onOpenPlainTextEditor() { opened = true; },
-    onClosePlainTextEditor() { closed = true; },
-  }));
-
-  clickElement(tree, (props) => props["data-action"] === "open-plain-text-editor");
-  assert.equal(opened, true);
-
-  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(snapshot(), {
-    ...callbacks(),
-    onOpenPlainTextEditor() {},
-    onClosePlainTextEditor() { closed = true; },
-  }, {
-    viewMode: "split",
-    plainTextEditorOpen: true,
-  }));
-
-  assert.match(markup, /role="dialog"/);
-  assert.match(markup, /data-editor-surface="plain-text"/);
-  assert.match(markup, /aria-label="Markdown 원문 편집"/);
-  assert.match(markup, /data-action="close-plain-text-editor"/);
-  assert.match(markup, /data-codemirror-host="pending"/);
-  assert.doesNotMatch(markup, /data-plain-text-body=/);
-
-  const modalTree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(snapshot(), {
-    ...callbacks(),
-    onOpenPlainTextEditor() {},
-    onClosePlainTextEditor() { closed = true; },
-  }, { plainTextEditorOpen: true }));
-  clickElement(modalTree, (props) => props["data-action"] === "close-plain-text-editor");
-  assert.equal(closed, true);
-});
-
-test("React authoring plain text modal forwards source changes through the canonical body callback", () => {
-  const document = {
-    ...snapshot(),
-    body: "# 첫번째 문서\n\n원문 편집 대상",
-  };
-  const changes: string[] = [];
-  const tree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onBodyChange(body) { changes.push(body); },
-  }, {
-    viewMode: "preview",
-    plainTextEditorOpen: true,
-  }));
-  const sourceEditor = findElement(tree, (props) =>
-    props.documentId === document.documentId &&
-    props.body === document.body &&
-    typeof props.onChange === "function",
-  );
-
-  assert.ok(sourceEditor, "plain text CodeMirror source region must exist");
-  const onChange = (sourceEditor.props as { readonly onChange: (body: string) => void }).onChange;
-  onChange("# 첫번째 문서\n\n수정한 원문");
-  assert.deepEqual(changes, ["# 첫번째 문서\n\n수정한 원문"]);
-});
-
-test("React authoring WYSIWYG heading and paragraph edits flow through canonical body changes", () => {
-  const document = {
-    ...snapshot(),
-    body: [
-      "# 첫번째 문서",
-      "",
-      "본문 첫 줄",
-      "본문 둘째 줄",
-      "",
-      "| Item | Value |",
-      "| :--- | ---: |",
-      "| Grid | Ready |",
-    ].join("\n"),
-  };
-  const changes: string[] = [];
-  const tree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onBodyChange(body) { changes.push(body); },
-  }));
-
-  blurElement(tree, (props) => props["data-wysiwyg-block-type"] === "heading", "새 제목");
-  assert.equal(changes.at(-1)?.startsWith("# 새 제목\n\n본문 첫 줄"), true);
-
-  blurElement(tree, (props) => props["data-wysiwyg-block-type"] === "paragraph", "수정한 본문");
-  assert.equal(changes.at(-1), document.body.replace("본문 첫 줄\n본문 둘째 줄", "수정한 본문"));
-
-  const unchangedCount = changes.length;
-  blurElement(tree, (props) => props["data-wysiwyg-block-type"] === "paragraph", "본문 첫 줄\n본문 둘째 줄");
-  assert.equal(changes.length, unchangedCount);
-
-  const table = findElement(tree, (props) => props["data-wysiwyg-block-type"] === "table");
-  assert.ok(table);
-  assert.notEqual((table.props as Record<string, unknown>).contentEditable, true);
-});
-
-test("React authoring WYSIWYG checklist toggles update only Markdown checkbox markers", () => {
-  const document = {
-    ...snapshot(),
-    body: [
-      "# 첫번째 문서",
-      "",
-      "- [ ] 정리 필요",
-      "- [x] 정리 완료",
-      "",
-      "본문",
-    ].join("\n"),
-  };
-  const changes: string[] = [];
-  const tree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onBodyChange(body) { changes.push(body); },
-  }));
-
-  clickElement(tree, (props) =>
-    props["data-action"] === "toggle-wysiwyg-checklist-item" && props["data-wysiwyg-checklist-index"] === 0,
-  );
-  assert.equal(changes.at(-1), document.body.replace("- [ ] 정리 필요\n- [x] 정리 완료", "- [x] 정리 필요\n- [x] 정리 완료"));
-
-  clickElement(tree, (props) =>
-    props["data-action"] === "toggle-wysiwyg-checklist-item" && props["data-wysiwyg-checklist-index"] === 1,
-  );
-  assert.equal(changes.at(-1), document.body.replace("- [ ] 정리 필요\n- [x] 정리 완료", "- [ ] 정리 필요\n- [ ] 정리 완료"));
-
-  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onBodyChange() {},
-  }));
-  assert.match(markup, /data-action="toggle-wysiwyg-checklist-item"[^>]*aria-label="체크리스트 항목 완료로 표시"/);
-  assert.match(markup, /data-action="toggle-wysiwyg-checklist-item"[^>]*aria-label="체크리스트 항목 미완료로 표시"/);
-});
-
-test("React authoring WYSIWYG table cell edits preserve Markdown table structure", () => {
-  const document = {
-    ...snapshot(),
-    body: [
-      "# 첫번째 문서",
-      "",
-      "| 항목 | 내용 | 상태 |",
-      "| :--- | :---: | ---: |",
-      "| 1번 | 가운데 | 완료 |",
-    ].join("\n"),
-  };
-  const changes: string[] = [];
-  const tree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onBodyChange(body) { changes.push(body); },
-  }));
-
-  blurElement(tree, (props) =>
-    props["data-wysiwyg-table-row"] === 0 && props["data-wysiwyg-table-cell"] === 1,
-  "수정 | 값");
-
-  assert.equal(changes.at(-1), document.body.replace(
-    "| 1번 | 가운데 | 완료 |",
-    "| 1번 | 수정 \\| 값 | 완료 |",
-  ));
-
-  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onBodyChange() {},
-  }));
-  assert.match(markup, /data-wysiwyg-table-row="0"[^>]*data-wysiwyg-table-cell="1"[^>]*contentEditable="true"/);
-  assert.match(markup, /aria-label="표 셀 편집"/);
-  assert.doesNotMatch(markup, />:---</);
-});
-
-test("React authoring WYSIWYG fallback blocks open plain text editor without exposing raw source", () => {
+test("React authoring Milkdown fallback offers source editing without exposing raw HTML", () => {
   const document = {
     ...snapshot(),
     body: [
@@ -525,31 +580,15 @@ test("React authoring WYSIWYG fallback blocks open plain text editor without exp
       "<script>globalThis.compromised=true</script>",
     ].join("\n"),
   };
-  let opened = false;
-  const tree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onOpenPlainTextEditor() { opened = true; },
-  }));
-
-  clickElement(tree, (props) => props["data-action"] === "edit-wysiwyg-fallback-in-source");
-  assert.equal(opened, true);
-
-  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onOpenPlainTextEditor() {},
-  }));
-  assert.match(markup, /data-wysiwyg-block-type="fallback"/);
-  assert.match(markup, /data-wysiwyg-fallback-reason="raw_html"/);
-  assert.match(markup, /data-action="edit-wysiwyg-fallback-in-source"/);
-  assert.match(markup, /aria-label="원문에서 편집"/);
+  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, callbacks()));
+  assert.match(markup, /data-editor-surface="milkdown"/);
+  assert.match(markup, /data-cabinet-fallback-reason="raw_html"/);
+  assert.match(markup, /data-action="edit-unsupported-markdown-source"/);
   assert.match(markup, />원문에서 편집<\/button>/);
   assert.doesNotMatch(markup, /globalThis\.compromised|<script>|&lt;script/);
-
-  const disabled = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, callbacks()));
-  assert.match(disabled, /data-action="edit-wysiwyg-fallback-in-source"[^>]*disabled/);
 });
 
-test("React authoring WYSIWYG inline references render as safe chips with plain text fallback", () => {
+test("React authoring Milkdown references do not render confusing out-of-band buttons", () => {
   const document = {
     ...snapshot(),
     body: [
@@ -558,32 +597,15 @@ test("React authoring WYSIWYG inline references render as safe chips with plain 
       "연결: [[Target Document|대상 문서]] / [외부 링크](https://example.com/private) / ![[asset:asset-private|설계 파일]]",
     ].join("\n"),
   };
-  let opened = false;
-  const tree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onOpenPlainTextEditor() { opened = true; },
-  }));
 
-  clickElement(tree, (props) => props["data-action"] === "edit-wysiwyg-inline-source");
-  assert.equal(opened, true);
+  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, callbacks()));
+  const surface = markup.match(/<section class="milkdown-document-surface"[\s\S]*?<\/section>/)?.[0] ?? "";
 
-  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onOpenPlainTextEditor() {},
-  }));
-  const surface = markup.match(/<section class="wysiwyg-document-surface"[\s\S]*?<\/section>/)?.[0] ?? "";
-
-  assert.match(surface, /data-wysiwyg-inline-type="wikilink"/);
-  assert.match(surface, /data-wysiwyg-inline-type="markdown_link"/);
-  assert.match(surface, /data-wysiwyg-inline-type="asset_reference"/);
-  assert.match(surface, />대상 문서</);
-  assert.match(surface, />외부 링크</);
-  assert.match(surface, />설계 파일</);
-  assert.match(surface, /data-action="edit-wysiwyg-inline-source"/);
+  assert.doesNotMatch(surface, /data-cabinet-chip-kind|milkdown-cabinet-chip|>대상 문서<|>설계 파일</);
   assert.doesNotMatch(surface, /\[\[Target Document|!\[\[asset:|asset-private|https:\/\/example\.com\/private|\.md\b/);
 });
 
-test("React authoring WYSIWYG code and quote blocks render without raw Markdown markers", () => {
+test("React authoring callout fallback opens source editing while unsupported source stays hidden", () => {
   const document = {
     ...snapshot(),
     body: [
@@ -599,32 +621,14 @@ test("React authoring WYSIWYG code and quote blocks render without raw Markdown 
       "> 인용 내용",
     ].join("\n"),
   };
-  let opened = 0;
-  const tree = renderFunctionElement(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onOpenPlainTextEditor() { opened += 1; },
-  }));
+  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, callbacks()));
+  const surface = markup.match(/<section class="milkdown-document-surface"[\s\S]*?<\/section>/)?.[0] ?? "";
 
-  clickElement(tree, (props) => props["data-action"] === "edit-wysiwyg-code-source");
-  clickElement(tree, (props) => props["data-action"] === "edit-wysiwyg-quote-source");
-  assert.equal(opened, 2);
-
-  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(document, {
-    ...callbacks(),
-    onOpenPlainTextEditor() {},
-  }));
-  const surface = markup.match(/<section class="wysiwyg-document-surface"[\s\S]*?<\/section>/)?.[0] ?? "";
-
-  assert.match(surface, /data-wysiwyg-block-type="code_block"/);
-  assert.match(surface, /data-wysiwyg-code-language="rust"/);
-  assert.match(surface, /fn main\(\)/);
-  assert.match(surface, /data-wysiwyg-block-type="blockquote"/);
-  assert.match(surface, /data-wysiwyg-callout-kind="NOTE"/);
-  assert.match(surface, />참고/);
-  assert.match(surface, />인용 내용/);
-  assert.match(surface, /data-action="edit-wysiwyg-code-source"/);
-  assert.match(surface, /data-action="edit-wysiwyg-quote-source"/);
-  assert.doesNotMatch(surface, /```|&gt; \[!NOTE]|\[!NOTE]|&gt; 인용/);
+  assert.match(surface, /data-editor-surface="milkdown"/);
+  assert.match(surface, /data-cabinet-fallback-reason="callout"/);
+  assert.match(surface, /data-cabinet-fallback-reason="code_block"/);
+  assert.equal((surface.match(/data-action="edit-unsupported-markdown-source"/g) ?? []).length, 2);
+  assert.doesNotMatch(surface, /```|fn main|\[!NOTE]|참고|인용 내용/);
 });
 
 function assertNoUnidentifiedInteractiveControls(markup: string): void {
@@ -633,27 +637,21 @@ function assertNoUnidentifiedInteractiveControls(markup: string): void {
   assert.deepEqual(controls.filter((control) => !control.includes("data-action=")), []);
 }
 
-test("React authoring workbench keeps unsafe source out of the default WYSIWYG surface and source in the modal", () => {
+test("React authoring workbench keeps unsafe source out and does not expose a plain text modal", () => {
   const unsafe = {
     ...snapshot(),
     body: "# Safe\n\n<script>globalThis.compromised=true</script>",
   };
   const defaultMarkup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(unsafe, callbacks()));
-  const modalMarkup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(unsafe, callbacks(), {
-    plainTextEditorOpen: true,
-  }));
 
-  assert.match(defaultMarkup, /data-editor-surface="wysiwyg"/);
+  assert.match(defaultMarkup, /data-editor-surface="milkdown"/);
+  assert.match(defaultMarkup, /data-editor-runtime="milkdown-crepe"/);
   assert.doesNotMatch(defaultMarkup, /aria-label="Markdown 원문"/);
   assert.doesNotMatch(defaultMarkup, /aria-label="Markdown 미리보기"/);
   assert.doesNotMatch(defaultMarkup, /data-codemirror-host/);
+  assert.doesNotMatch(defaultMarkup, /data-editor-surface="plain-text"/);
   assert.doesNotMatch(defaultMarkup, /<script>/);
   assert.doesNotMatch(defaultMarkup, /globalThis\.compromised/);
-
-  assert.match(modalMarkup, /role="dialog"/);
-  assert.match(modalMarkup, /data-editor-surface="plain-text"/);
-  assert.match(modalMarkup, /data-codemirror-host="pending"/);
-  assert.doesNotMatch(modalMarkup, /<script>/);
 });
 
 test("React authoring attachment panel presents empty, importing, preview, and mutation actions safely", () => {
@@ -1153,6 +1151,14 @@ test("React authoring workbench renders real backlink identities and bounded lin
   assert.doesNotMatch(markup, /연결된 문서가 없습니다/);
 });
 
+test("React backlinks expose explicit pagination instead of a false empty result", () => {
+  const markup = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(snapshot(), { ...callbacks(), onLoadMoreLinkedDocuments() {} }, {
+    links: { state: "Ready", workspaceId: "workspace-1", documentId: "doc-1", generation: 1, panel: { backlinks: [] }, nextCursor: "50" },
+  }));
+  assert.match(markup, /data-action="load-more-linked-documents"/);
+  assert.doesNotMatch(markup, /연결된 문서가 없습니다/);
+});
+
 test("React authoring presents the derived title without a separate metadata editor", () => {
   const focused = renderToStaticMarkup(createDesktopDocumentAuthoringWorkbenchElement(snapshot(), callbacks(), {
   }));
@@ -1580,9 +1586,30 @@ function callbacks() {
   };
 }
 
+function createFormattingDispatchFakeAdapter(status: "Handled" | "FallbackRequired") {
+  return {
+    executeFormattingCommand() {
+      return { status };
+    },
+  };
+}
+
 function renderFunctionElement(element: React.ReactElement): React.ReactElement {
   const component = element.type as (props: Record<string, unknown>) => React.ReactElement;
-  return component(element.props as Record<string, unknown>);
+  return expandFunctionElements(component(element.props as Record<string, unknown>)) as React.ReactElement;
+}
+
+function expandFunctionElements(node: React.ReactNode): React.ReactNode {
+  if (Array.isArray(node)) {
+    return node.map((child) => expandFunctionElements(child));
+  }
+  if (!React.isValidElement(node)) return node;
+  if (typeof node.type === "function" && node.type.name === "ReactMilkdownDocumentSurface") {
+    return expandFunctionElements(node.type(node.props));
+  }
+  const props = node.props as Record<string, unknown>;
+  if (!props.children) return node;
+  return React.cloneElement(node, props, expandFunctionElements(props.children as React.ReactNode));
 }
 
 function clickElement(

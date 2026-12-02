@@ -1,0 +1,9 @@
+{
+  "pid": 22365,
+  "exactOwnedProfileAndProcessValidated": true,
+  "requestedSignal": "SIGTERM",
+  "reason": "preserve nine documents after reported newline display defect; separate browser/build from app",
+  "profileRetained": true,
+  "normalQuitAcceptance": "NOT_ASSESSED",
+  "humanAcceptance": "INCOMPLETE"
+}

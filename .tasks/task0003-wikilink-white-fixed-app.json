@@ -1,0 +1,17 @@
+{
+  "runnerSession": 21579,
+  "pid": 17037,
+  "sourceFingerprint": "b052ba6a474f0feb7fb963c2682ae416722e001862ebc11e605e85a7a6960977",
+  "appDigest": "fb326c9d8bbb33826fd7fae71027622867051cc71e652442f73bf601c3c17f96",
+  "profileReused": true,
+  "sourceAppDmgVerified": "task0003-wikilink-white-bundle-verification.json",
+  "currentFixture": "task0003-recovery-revision-recommendation-white-restart-readback.json",
+  "postFailureSnapshotsUnchanged": true,
+  "currentHistorySearchGraphExact": true,
+  "originalObjectPreserved": true,
+  "actualWhiteScreenRecovery": "PENDING_USER_CONFIRMATION_NATIVE_UI_UNAVAILABLE",
+  "humanQuestion": "PENDING_REOPEN_SAVED_WIKILINK_DOCUMENT",
+  "tagPreservationSourceIncluded": true,
+  "normalQuitAcceptance": "NOT_ASSESSED",
+  "personalDataAccessed": false
+}

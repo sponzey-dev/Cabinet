@@ -1,0 +1,18 @@
+{
+  "pid": 50687,
+  "exactOwnedProfileAndProcessValidated": true,
+  "requestedSignal": "SIGTERM",
+  "originalObjectMatchesSyntheticInput": true,
+  "objectBytes": 2294,
+  "metadataCount": 1,
+  "associationCount": 1,
+  "sourceDialogDraftComparedViaNativeUi": true,
+  "automaticallyGeneratedDraftPreserved": true,
+  "draftBytes": 277,
+  "draftSha256": "852f3ca834a435eee00ca433b5a220f898104a2337a1083bbd3bc991ffe94c0a",
+  "currentThreeDocumentsRetained": true,
+  "profileRetained": true,
+  "personalDataAccessed": false,
+  "reason": "separate replacement build from GUI after attachment authoring revision failure",
+  "normalQuitAcceptance": "NOT_ASSESSED"
+}

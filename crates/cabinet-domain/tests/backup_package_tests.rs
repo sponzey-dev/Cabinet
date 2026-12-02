@@ -48,7 +48,7 @@ fn backup_package_manifest_accepts_optional_non_zero_creation_time() {
 fn backup_package_manifest_rejects_unknown_schema_missing_class_and_duplicate_class() {
     let entries = complete_entries();
     assert_eq!(
-        BackupPackageManifest::new(2, entries.clone()),
+        BackupPackageManifest::new(3, entries.clone()),
         Err(BackupPackageError::UnsupportedSchemaVersion)
     );
 
@@ -76,6 +76,23 @@ fn backup_package_manifest_rejects_unknown_schema_missing_class_and_duplicate_cl
 }
 
 #[test]
+fn schema_two_requires_capture_metadata_while_schema_one_remains_readable_without_it() {
+    let legacy = BackupPackageManifest::new(1, complete_entries()).expect("legacy manifest");
+    assert!(
+        legacy
+            .entry(BackupDataClass::CaptureInboxMetadata)
+            .is_none()
+    );
+
+    assert_eq!(
+        BackupPackageManifest::new(2, complete_entries()),
+        Err(BackupPackageError::MissingDataClass(
+            BackupDataClass::CaptureInboxMetadata
+        ))
+    );
+}
+
+#[test]
 fn backup_manifest_entry_rejects_invalid_checksum_and_ownership() {
     assert_eq!(
         BackupManifestEntry::new(
@@ -97,6 +114,18 @@ fn backup_manifest_entry_rejects_invalid_checksum_and_ownership() {
         ),
         Err(BackupPackageError::InvalidOwnership)
     );
+}
+
+#[test]
+fn restore_rebuild_is_not_complete_until_projection_completion() {
+    let rebuilding = transition(RestoreState::Reopening, RestoreEvent::ProjectionRebuildStarted);
+    assert_eq!(rebuilding.next_state(), RestoreState::RebuildingProjections);
+    assert!(!rebuilding.next_state().is_terminal());
+    assert_eq!(rebuilding.product_log_event_name(), None);
+    let completed = transition(rebuilding.next_state(), RestoreEvent::ProjectionRebuildCompleted);
+    assert_eq!(completed.next_state(), RestoreState::Completed);
+    assert_eq!(completed.product_log_event_name(), Some("restore.completed"));
+    assert!(RestoreWorkflowStateMachine::transition(RestoreState::Reopening, RestoreEvent::ProjectionRebuildCompleted).is_err());
 }
 
 #[test]

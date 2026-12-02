@@ -1,0 +1,16 @@
+{
+  "appDigest": "25ae21808caf2edfc2235c6d6bca358ee6efa59d82c8dd8c9c82124678e1e513",
+  "profileGeneration": "new-owned-fixture-after-missing-old-root",
+  "method": "actual-native-app-via-cua",
+  "incomingAtTarget": { "nodes": 2, "edges": 1, "sourceTitleVisible": true, "backlinkSourceVisible": true },
+  "globalGraph": { "nodes": 2, "edges": 1, "bothCurrentTitlesVisible": true },
+  "sidebarDocumentOrder": ["source", "target"],
+  "sameSidebarOnRoutes": ["Home", "Document", "Graph", "Canvas", "Assets", "Backup"],
+  "documentResumesLastWorkFromBackup": "PASS_TARGET",
+  "explicitSearch": { "results": 1, "correctSourceOpened": true, "displayedSingleQueryMs": 64, "p95Qualification": "NOT_CLAIMED" },
+  "documentResumesLastWorkFromHome": "PASS_SOURCE",
+  "unexpectedSearchFromDocumentMenu": false,
+  "syntheticQuickCaptureShortcutAttempt": "NO_VISIBLE_CHANGE_NOT_HUMAN_RETEST",
+  "personalDataAccessed": false,
+  "wholeCase004": "INCOMPLETE_DEPTH2_AND_REMAINING_SUBCRITERIA"
+}

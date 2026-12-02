@@ -1,3 +1,7 @@
+//! Content-addressed publication from private operation staging. Preparation has no
+//! writes; callers retain their workspace authority from reservation validation through
+//! publication and downstream metadata/reference effects. Prepared identities are local
+//! to this root and publication revalidates size/hash before canonical object effects.
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -17,6 +21,21 @@ pub struct LocalContentAddressedAssetPublisher {
     root: PathBuf,
     hash_chunk_bytes: usize,
 }
+
+/// Opaque root/workspace/operation-bound staging identity; cannot be forged by callers.
+#[derive(Debug)]
+pub struct PreparedAssetPublication {
+    root: PathBuf,
+    workspace: WorkspaceId,
+    operation: AssetImportOperationId,
+    expected_size: u64,
+    asset_id: AssetId,
+}
+impl PreparedAssetPublication {
+    pub fn asset_id(&self) -> &AssetId {
+        &self.asset_id
+    }
+}
 impl LocalContentAddressedAssetPublisher {
     pub fn new(root: PathBuf, hash_chunk_bytes: usize) -> Result<Self, AssetObjectPublishError> {
         if hash_chunk_bytes == 0 {
@@ -26,6 +45,91 @@ impl LocalContentAddressedAssetPublisher {
             root,
             hash_chunk_bytes,
         })
+    }
+
+    /// Reads only operation staging. The caller can authorize the resulting identity
+    /// before any object directories/files exist. Requires private staging ownership;
+    /// shared mutation authority must span preparation and publication.
+    pub fn prepare(
+        &self,
+        workspace: &WorkspaceId,
+        operation: &AssetImportOperationId,
+        expected_size: u64,
+    ) -> Result<PreparedAssetPublication, AssetObjectPublishError> {
+        if expected_size == 0 {
+            return Err(AssetObjectPublishError::SizeMismatch);
+        }
+        let staging = staging_asset_path(&self.root, workspace, operation);
+        let metadata = fs::symlink_metadata(&staging).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                AssetObjectPublishError::StagingNotFound
+            } else {
+                AssetObjectPublishError::StorageUnavailable
+            }
+        })?;
+        if !metadata.is_file() || metadata.len() != expected_size {
+            return Err(AssetObjectPublishError::SizeMismatch);
+        }
+        let asset_id = hash_file(&staging, self.hash_chunk_bytes)?;
+        Ok(PreparedAssetPublication {
+            root: self.root.clone(),
+            workspace: workspace.clone(),
+            operation: operation.clone(),
+            expected_size,
+            asset_id,
+        })
+    }
+
+    /// Consumes the prepared identity. Changed staging or a foreign root is Conflict
+    /// before object effects; the unchanged identity is exactly the published one.
+    /// Workspace/staging ownership remains the caller's responsibility throughout.
+    pub fn publish_prepared(
+        &mut self,
+        prepared: PreparedAssetPublication,
+    ) -> Result<PublishedAssetObject, AssetObjectPublishError> {
+        if prepared.root != self.root {
+            return Err(AssetObjectPublishError::Conflict);
+        }
+        let checked = self.prepare(
+            &prepared.workspace,
+            &prepared.operation,
+            prepared.expected_size,
+        )?;
+        if checked.asset_id != prepared.asset_id {
+            return Err(AssetObjectPublishError::Conflict);
+        }
+        self.publish_checked(prepared)
+    }
+
+    fn publish_checked(
+        &self,
+        prepared: PreparedAssetPublication,
+    ) -> Result<PublishedAssetObject, AssetObjectPublishError> {
+        let staging = staging_asset_path(&self.root, &prepared.workspace, &prepared.operation);
+        let final_path = self.final_path(&prepared.workspace, &prepared.asset_id);
+        fs::create_dir_all(
+            final_path
+                .parent()
+                .ok_or(AssetObjectPublishError::StorageUnavailable)?,
+        )
+        .map_err(|_| AssetObjectPublishError::StorageUnavailable)?;
+        let outcome = match fs::hard_link(&staging, &final_path) {
+            Ok(()) => AssetObjectPublishOutcome::Created,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let existing = fs::symlink_metadata(&final_path)
+                    .map_err(|_| AssetObjectPublishError::StorageUnavailable)?;
+                if !existing.is_file()
+                    || existing.len() != prepared.expected_size
+                    || hash_file(&final_path, self.hash_chunk_bytes)? != prepared.asset_id
+                {
+                    return Err(AssetObjectPublishError::Conflict);
+                }
+                AssetObjectPublishOutcome::AlreadyPresent
+            }
+            Err(_) => return Err(AssetObjectPublishError::StorageUnavailable),
+        };
+        fs::remove_file(staging).map_err(|_| AssetObjectPublishError::StorageUnavailable)?;
+        PublishedAssetObject::new(prepared.asset_id, prepared.expected_size, outcome)
     }
     fn final_path(&self, workspace: &WorkspaceId, asset_id: &AssetId) -> PathBuf {
         self.root
@@ -43,42 +147,8 @@ impl AssetObjectPublisher for LocalContentAddressedAssetPublisher {
         operation: &AssetImportOperationId,
         expected_size: u64,
     ) -> Result<PublishedAssetObject, AssetObjectPublishError> {
-        if expected_size == 0 {
-            return Err(AssetObjectPublishError::SizeMismatch);
-        }
-        let staging = staging_asset_path(&self.root, workspace, operation);
-        let metadata = fs::metadata(&staging).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                AssetObjectPublishError::StagingNotFound
-            } else {
-                AssetObjectPublishError::StorageUnavailable
-            }
-        })?;
-        if metadata.len() != expected_size {
-            return Err(AssetObjectPublishError::SizeMismatch);
-        }
-        let asset_id = hash_file(&staging, self.hash_chunk_bytes)?;
-        let final_path = self.final_path(workspace, &asset_id);
-        fs::create_dir_all(
-            final_path
-                .parent()
-                .ok_or(AssetObjectPublishError::StorageUnavailable)?,
-        )
-        .map_err(|_| AssetObjectPublishError::StorageUnavailable)?;
-        let outcome = match fs::hard_link(&staging, &final_path) {
-            Ok(()) => AssetObjectPublishOutcome::Created,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                let existing = fs::metadata(&final_path)
-                    .map_err(|_| AssetObjectPublishError::StorageUnavailable)?;
-                if existing.len() != expected_size {
-                    return Err(AssetObjectPublishError::Conflict);
-                }
-                AssetObjectPublishOutcome::AlreadyPresent
-            }
-            Err(_) => return Err(AssetObjectPublishError::StorageUnavailable),
-        };
-        fs::remove_file(staging).map_err(|_| AssetObjectPublishError::StorageUnavailable)?;
-        PublishedAssetObject::new(asset_id, expected_size, outcome)
+        let prepared = self.prepare(workspace, operation, expected_size)?;
+        self.publish_prepared(prepared)
     }
 }
 

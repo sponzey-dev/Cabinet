@@ -57,6 +57,42 @@ test("asset import transport invokes typed path-free command and validates compl
   assert.equal(JSON.stringify(received).includes("path"), false);
 });
 
+test("asset import transport invokes typed inline image command without exposing local paths", async () => {
+  let received: unknown;
+  const client = createTauriAssetImportTransport(async (commandName, request) => {
+    received = { commandName, request };
+    return { ok: true, operationId: "asset-import-2", assetId: "b".repeat(64), state: "completed", retryable: false };
+  });
+
+  const result = await client.importInlineImage({
+    workspaceId: "workspace-1",
+    documentId: "doc-1",
+    fileName: "첨부 이미지.png",
+    mediaType: "image/png",
+    dataBase64: "AQID",
+    label: "첨부 이미지",
+    attachmentOperationId: "attachment-import-2",
+    expectedCurrentVersionToken: "version-current",
+  });
+
+  assert.equal(result.state, "completed");
+  assert.deepEqual(received, {
+    commandName: "import_desktop_inline_image_asset",
+    request: { request: {
+      workspaceId: "workspace-1",
+      documentId: "doc-1",
+      fileName: "첨부 이미지.png",
+      mediaType: "image/png",
+      dataBase64: "AQID",
+      label: "첨부 이미지",
+      attachmentOperationId: "attachment-import-2",
+      expectedCurrentVersionToken: "version-current",
+    } },
+  });
+  assert.equal(JSON.stringify(received).includes("path"), false);
+  assert.equal(JSON.stringify(received).includes("/Users/"), false);
+});
+
 test("asset import transport preserves immediate recovery-required result", async () => {
   const client = createTauriAssetImportTransport(async () => ({
     ok: true,
@@ -81,6 +117,32 @@ test("asset import transport preserves immediate recovery-required result", asyn
   assert.equal(result.repairRequired, true);
   assert.equal(result.retryable, true);
   assert.equal(result.errorCode, "asset_graph_reindex.repository_unavailable");
+});
+
+test("asset import transport preserves deferred metadata-cleanup state", async () => {
+  const client = createTauriAssetImportTransport(async () => ({
+    ok: true,
+    operationId: "asset-import-cleanup-1",
+    assetId: "c".repeat(64),
+    state: "metadata_cleanup_required",
+    errorCode: "asset.import.metadata_cleanup_required",
+    retryable: true,
+    repairRequired: false,
+  }));
+
+  const result = await client.importFile({
+    workspaceId: "workspace-1",
+    documentId: "doc-1",
+    handle: "picker:cleanup",
+    label: "Cleanup",
+    attachmentOperationId: "attachment-cleanup-1",
+    expectedCurrentVersionToken: "version-current",
+  });
+
+  assert.equal(result.state, "metadata_cleanup_required");
+  assert.equal(result.retryable, true);
+  assert.equal(result.repairRequired, false);
+  assert.equal(result.errorCode, "asset.import.metadata_cleanup_required");
 });
 
 test("asset import transport rejects malformed and native failure responses safely", async () => {

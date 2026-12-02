@@ -1,0 +1,45 @@
+✔ Milkdown adapter exposes Cabinet syntax presentation from explicit dependencies (4.705334ms)
+✔ Milkdown adapter delegates Cabinet syntax actions to the bridge callbacks (1.000542ms)
+✔ Milkdown adapter rejects Cabinet syntax actions when dependencies are not configured (0.27975ms)
+✔ Milkdown adapter Cabinet syntax composition has no hidden provider configuration logging or I/O (7.358291ms)
+✔ Milkdown Cabinet plugin skeletons expose stable names token kinds and actions (1.268125ms)
+✔ Milkdown Cabinet action bridge dispatches chip actions through explicit callbacks (2.339042ms)
+✔ Milkdown Cabinet action bridge rejects mismatched or uncertain action payloads (0.97225ms)
+✔ Milkdown Cabinet plugin bridge source files do not perform hidden I/O configuration or logging (11.023542ms)
+✔ Milkdown Cabinet syntax contract renders wikilinks as safe chips while preserving source (4.033875ms)
+✔ Milkdown Cabinet syntax contract restores escaped wikilink source from editor export (0.674166ms)
+✔ Milkdown Cabinet syntax contract rejects unstable blob image sources from editor export (0.092375ms)
+✔ Milkdown Cabinet syntax contract rejects incomplete image upload placeholders from editor export (0.075ms)
+✔ Milkdown Cabinet syntax contract presents image assets as data URL images and restores canonical source (0.443792ms)
+✔ Milkdown Cabinet syntax contract restores legacy title markers without exposing them again (0.115791ms)
+✔ Milkdown Cabinet syntax contract avoids broken editor images when preview is unavailable (0.477125ms)
+✔ unavailable inline asset preview gives connection guidance without claiming an active load (0.2515ms)
+✔ Milkdown Cabinet syntax contract restores registry-backed images without exposing asset identity (0.231458ms)
+✔ Milkdown Cabinet syntax contract hides asset IDs from general UI while preserving Markdown identity (0.578ms)
+✔ Milkdown Cabinet syntax contract routes unsafe source to explicit source edit fallback (0.36575ms)
+✔ Milkdown Cabinet syntax contract routes code and blockquote blocks to safe source fallbacks (0.168917ms)
+✔ Milkdown Cabinet syntax contract has no hidden configuration logging or external I/O (41.471375ms)
+✔ Milkdown round-trip preserves Cabinet core CommonMark and GFM fixtures semantically (366.566167ms)
+✔ Milkdown round-trip keeps first physical line title source visible (136.83175ms)
+✔ Milkdown round-trip policy classifies Cabinet-specific syntax before custom plugins exist (0.672875ms)
+✔ Milkdown round-trip routes code and ordinary quote blocks to exact source fallback (0.399542ms)
+✔ Milkdown round-trip policy sends raw HTML to source fallback instead of safe save (0.096ms)
+✔ Milkdown round-trip helper does not read environment or log document content (1.67275ms)
+✔ CodeMirror source modal is explicit, accessible, and does not serialize raw source into surrounding UI (3.934417ms)
+✔ CodeMirror source modal keeps edits draft-only until apply and discards them on cancel (52.625584ms)
+✔ React Milkdown surface host renders adapter state without exposing source chips or internal IDs (0.6805ms)
+✔ React Milkdown surface host routes unsupported syntax to the explicit source editor (0.326167ms)
+✔ React Milkdown surface host renders safe export failure recovery (0.445583ms)
+✔ React Milkdown surface host remounts when the adapter changes (5.761375ms)
+✔ React Milkdown surface host removes stale runtime DOM before mounting a replacement (4.843334ms)
+✔ React Milkdown surface host applies body updates without remounting the adapter (5.579375ms)
+✔ React Milkdown surface host reflects read-only and destroyed lifecycle explicitly (0.399292ms)
+✔ React Milkdown surface host has no hidden provider configuration logging or external I/O (1.170667ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7012.2635

@@ -1,6 +1,7 @@
 export type DesktopBackupDataClass =
   | "current_documents" | "version_history" | "canvas_records"
   | "asset_metadata" | "asset_objects" | "asset_associations"
+  | "capture_inbox_metadata"
   | "graph_rebuild_metadata" | "search_rebuild_metadata";
 
 export interface DesktopBackupManifestEntry {
@@ -62,7 +63,7 @@ export interface DesktopBackupOperationStatus {
   readonly retryable?: boolean;
 }
 
-export type DesktopRestoreOperationState = "Staging" | "Applying" | "Reopening"
+export type DesktopRestoreOperationState = "Staging" | "Applying" | "Reopening" | "RebuildingProjections"
   | "RollbackRequired" | "RecoveryRequired" | "Completed" | "RolledBack" | "CleanupRequired"
   | "Cancelled" | "Failed";
 
@@ -307,7 +308,7 @@ export async function confirmDesktopRestore(
 }
 
 export async function cancelDesktopRestore(client: DesktopBackupClient, snapshot: DesktopBackupRecoverySnapshot): Promise<DesktopBackupRecoverySnapshot> {
-  if (!snapshot.operationId || !["Applying", "CleanupRequired"].includes(snapshot.state)) return snapshot;
+  if (!snapshot.operationId || snapshot.state !== "Applying" || snapshot.restoreOperationState !== "Staging") return snapshot;
   try {
     const result = await client.cancelRestore({ workspaceId: snapshot.workspaceId, operationId: snapshot.operationId });
     return Object.freeze({ ...snapshot, state: result.state, restoreOperationState: result.state, errorCode: result.errorCode });
@@ -326,6 +327,12 @@ export function dismissDesktopRestoreConfirmation(
 export async function recoverDesktopBackupStartup(client: DesktopBackupClient, snapshot: DesktopBackupRecoverySnapshot): Promise<DesktopBackupRecoverySnapshot> {
   try {
     const recovery = await client.recoverStartup({ workspaceId: snapshot.workspaceId });
+    if (snapshot.operationId && recovery.cleanupRequiredOperationIds.length === 0
+      && recovery.rolledBackOperationIds.length === 0) {
+      const result = await client.getRestoreOperationStatus({ workspaceId: snapshot.workspaceId, operationId: snapshot.operationId });
+      if (result.operationId !== snapshot.operationId) return failed(snapshot, { code: "RESTORE_OPERATION_ID_MISMATCH", retryable: false });
+      return restoreOperationSnapshot({ ...snapshot, recovery }, result);
+    }
     return Object.freeze({
       ...snapshot,
       generation: snapshot.generation + 1,
@@ -372,7 +379,7 @@ function restoreOperationSnapshot(
   snapshot: DesktopBackupRecoverySnapshot,
   result: DesktopRestoreOperationStatus,
 ): DesktopBackupRecoverySnapshot {
-  const state: DesktopBackupRecoveryState = ["Staging", "Applying", "Reopening", "RollbackRequired"].includes(result.state)
+  const state: DesktopBackupRecoveryState = ["Staging", "Applying", "Reopening", "RebuildingProjections", "RollbackRequired"].includes(result.state)
     ? "Applying"
     : result.state;
   return Object.freeze({

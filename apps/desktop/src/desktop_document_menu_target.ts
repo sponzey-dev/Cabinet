@@ -11,7 +11,7 @@ export function resolveDesktopDocumentMenuTarget(
     recentDocumentIds.map(normalizeDocumentId).filter((documentId): documentId is string => documentId !== undefined),
   )];
   const lastAuthoring = normalizeDocumentId(lastAuthoringDocumentId);
-  if (lastAuthoring && currentDocumentIds.includes(lastAuthoring)) {
+  if (lastAuthoring) {
     return { kind: "LastDocument", documentId: lastAuthoring };
   }
   const recentDocument = currentDocumentIds[0];

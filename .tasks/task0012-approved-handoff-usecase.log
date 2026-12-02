@@ -1,0 +1,20 @@
+
+running 12 tests
+test cancel_usecase_delegates_to_staging_operation_and_logs_cancelled ... ok
+test confirmation_is_required_before_any_restore_io ... ok
+test confirmed_restore_uses_validated_order_and_completes_only_after_reopen ... ok
+test confirmed_start_validates_package_and_registers_durable_staging_operation ... ok
+test failed_handoff_preserves_recovery_required_without_finalization ... ok
+test failed_reopen_does_not_enqueue_restore_handoff ... ok
+test handoff_is_durable_before_projection_rebuild_state ... ok
+test handoff_recovery_publication_failure_never_emits_completion ... ok
+test rejected_confirmation_does_not_invoke_handoff_or_storage ... ok
+test reopen_failure_rolls_back_and_never_finalizes ... ok
+test restore_status_reads_durable_snapshot_through_port ... ok
+test rollback_failure_is_recorded_as_recovery_required_and_never_finalizes ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.77s
+     Running tests/confirmed_backup_restore_tests.rs (target/debug/deps/confirmed_backup_restore_tests-07585ed69a69a5c4)

@@ -1,0 +1,27 @@
+✔ authoring transport maps create current and revision save to tagged native requests (1.123959ms)
+✔ desktop composite transport routes guarded delete and runs projection synchronization (0.229625ms)
+✔ authoring transport preserves safe native failure and rejects malformed response (0.118458ms)
+✔ authoring transport maps rename metadata without body and verifies renamed response (0.106584ms)
+✔ rename resolves only after the projection worker finishes its synchronization attempt (0.118792ms)
+✔ desktop composite transport routes authoring commands and triggers projection without payload (0.118125ms)
+✔ projection trigger failure never changes a verified durable save result (0.100459ms)
+✔ authoring transport maps history version preview and guarded restore commands (1.282833ms)
+✔ diff transport maps current target and preserves semantic hunks (1.20375ms)
+✔ diff transport maps too-large and rejects malformed body-bearing data (0.184917ms)
+✔ desktop composite routes compare command through the diff boundary (0.19225ms)
+✔ navigator transport maps client query to dedicated snake case Tauri request (0.846458ms)
+✔ navigator transport maps asset search query to dedicated snake case Tauri request (0.156417ms)
+✔ desktop composite transport routes asset search through the navigator boundary (0.177667ms)
+✔ navigator transport maps document search query to dedicated snake case Tauri request (0.135458ms)
+✔ navigator transport rejects wrong commands and malformed native responses (0.0975ms)
+✔ document delete confirmation follows explicit request confirm and success states (0.437708ms)
+✔ document delete confirmation supports cancel failure and retry without losing identity (0.083041ms)
+✔ document delete confirmation rejects invalid and stale completion events (0.072875ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 335.942542

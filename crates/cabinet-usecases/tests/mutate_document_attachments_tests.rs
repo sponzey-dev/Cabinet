@@ -294,6 +294,64 @@ fn identical_link_is_no_change_only_when_expected_pointer_is_current() {
 }
 
 #[test]
+fn legacy_unchanged_references_append_a_known_snapshot_instead_of_skipping_metadata() {
+    for baseline in [Vec::new(), vec![reference('a', "A")]] {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let sources = Sources { calls };
+        let records = reader(AttachmentSnapshotState::legacy_unknown());
+        let current = pointer("version-1");
+        let mut commit = CommitFake::default();
+        let mut journal = JournalFake::default();
+        let input = if baseline.is_empty() {
+            MutateDocumentAttachmentsInput::unlink(
+                "operation-promote-empty",
+                "workspace-1",
+                "doc-1",
+                "version-1",
+                asset_id('a').as_str(),
+                "local-user",
+                "Known empty metadata",
+            )
+        } else {
+            link_input("operation-promote-existing", asset_id('a'), "A")
+        }
+        .with_legacy_attachment_baseline(baseline.clone());
+        let result = MutateDocumentAttachmentsUsecase::new()
+            .execute(
+                input,
+                &records,
+                &current,
+                &sources,
+                &sources,
+                &sources,
+                &sources,
+                &sources,
+                &mut commit,
+                &mut journal,
+            )
+            .unwrap();
+        assert_eq!(result.kind(), MutateDocumentAttachmentsOutcomeKind::Fresh);
+        assert_eq!(result.delta(), AttachmentSnapshotDelta::Unchanged);
+        assert_eq!(result.version_id().as_str(), "version-2");
+        assert_eq!(commit.requests.len(), 1);
+        assert_eq!(
+            commit.requests[0]
+                .record()
+                .snapshot()
+                .attachment_state()
+                .references(),
+            Some(baseline.as_slice())
+        );
+        assert!(
+            records.records["version-1"]
+                .snapshot()
+                .attachment_state()
+                .is_legacy_unknown()
+        );
+    }
+}
+
+#[test]
 fn legacy_unknown_is_never_treated_as_empty() {
     let calls = Rc::new(RefCell::new(Vec::new()));
     let sources = Sources { calls };

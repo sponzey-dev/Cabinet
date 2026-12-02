@@ -1,0 +1,27 @@
+✖ quick capture handoff diagnostic distinguishes focus and navigation without exposing content (4.520125ms)
+✔ document creation focus diagnostic distinguishes inactive window and target without content (3.538875ms)
+✔ attachment open failure uses the existing opt-in progress and capture boundaries (4.01475ms)
+✔ document attachment opening reports bounded panel and action states without document data (1.843959ms)
+✔ attachment failure reason is bounded and does not print an arbitrary exception (0.871708ms)
+✔ attachment timeout distinguishes a background document from a focused inspector (0.859958ms)
+✔ Canvas note revision failure diagnoses bounded surface and action states (0.913667ms)
+✔ graph attachment opening diagnoses only bounded graph and renderer states (0.908292ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 570.002917
+
+✖ failing tests:
+
+test at apps/desktop/tests/packaged_graph_attachment_open_diagnostic_tests.ts:8:1
+✖ quick capture handoff diagnostic distinguishes focus and navigation without exposing content (4.520125ms)
+  TypeError: diagnose is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/packaged_graph_attachment_open_diagnostic_tests.ts:12:18)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17)

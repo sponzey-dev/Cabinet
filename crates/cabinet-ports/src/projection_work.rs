@@ -14,6 +14,21 @@ pub trait ProjectionWorkRepository {
         work: ProjectionWork,
     ) -> Result<ProjectionEnqueueOutcome, ProjectionWorkRepositoryError>;
 
+    /// Publish one bounded producer batch (up to Search/Links/Graph). Outcomes keep
+    /// input order. Success certifies every record; an error may leave a published
+    /// prefix, which must remain idempotently retryable. This is not an atomic batch.
+    /// Implementations may share a directory durability barrier but must retain
+    /// file durability and exact readback for every new or existing record.
+    fn enqueue_batch(
+        &mut self,
+        works: Vec<ProjectionWork>,
+    ) -> Result<Vec<ProjectionEnqueueOutcome>, ProjectionWorkRepositoryError> {
+        if works.is_empty() || works.len() > 3 {
+            return Err(ProjectionWorkRepositoryError::InvalidLimit);
+        }
+        works.into_iter().map(|work| self.enqueue(work)).collect()
+    }
+
     fn get(
         &self,
         identity: &ProjectionWorkIdentity,

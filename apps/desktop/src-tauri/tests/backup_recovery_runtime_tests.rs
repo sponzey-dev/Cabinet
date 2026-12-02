@@ -12,6 +12,80 @@ use cabinet_domain::projection_work::ProjectionChangeKind;
 use cabinet_ports::projection_work::ProjectionWorkRepository;
 
 #[test]
+fn confirmed_restore_preserves_current_asset_bytes_when_workspace_is_busy() {
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_domain::workspace::WorkspaceId;
+    use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+    let root = temp_root("restore-busy");
+    seed_workspace(&root, "workspace-1");
+    let runtime = runtime(root.clone());
+    assert!(
+        runtime
+            .create(DesktopBackupPackageRequestDto {
+                workspace_id: "workspace-1".into(),
+                package_id: "before-change".into(),
+            })
+            .ok
+    );
+    let object_root = root.join("assets/objects").join(hex("workspace-1"));
+    let object = fs::read_dir(&object_root)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(&object, b"newer canonical object bytes").unwrap();
+    let claims = LocalWorkspaceMutationClaim::new(root.clone());
+    let lease = claims
+        .acquire(&WorkspaceId::new("workspace-1").unwrap())
+        .unwrap();
+    let result = runtime.confirm(DesktopRestoreConfirmRequestDto {
+        workspace_id: "workspace-1".into(),
+        package_id: "before-change".into(),
+        operation_id: "busy-restore".into(),
+        confirmed: true,
+    });
+    assert_eq!(
+        fs::read(&object).unwrap(),
+        b"newer canonical object bytes",
+        "restore must not replace canonical bytes under another writer: {result:?}"
+    );
+    assert!(
+        !result.ok || result.state != "Completed",
+        "busy restore cannot certify completion: {result:?}"
+    );
+    assert!(result.retryable, "contention must permit retry: {result:?}");
+    assert!(
+        !root.join("restore-operations").exists(),
+        "busy restore must not stage an operation"
+    );
+    let unconfirmed = runtime.confirm(DesktopRestoreConfirmRequestDto {
+        workspace_id: "workspace-1".into(),
+        package_id: "before-change".into(),
+        operation_id: "not-confirmed".into(),
+        confirmed: false,
+    });
+    assert_eq!(
+        unconfirmed.error_code.as_deref(),
+        Some("RESTORE_CONFIRMATION_REQUIRED")
+    );
+    drop(lease);
+    let retried = runtime.confirm(DesktopRestoreConfirmRequestDto {
+        workspace_id: "workspace-1".into(),
+        package_id: "before-change".into(),
+        operation_id: "busy-restore".into(),
+        confirmed: true,
+    });
+    assert!(
+        retried.ok,
+        "released authority must permit the same request: {retried:?}"
+    );
+    assert_eq!(retried.state, "Completed");
+    assert_eq!(fs::read(&object).unwrap(), b"assets/objects-data");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn native_runtime_creates_and_previews_ui_safe_complete_manifest() {
     let root = temp_root("create-preview");
     seed_workspace(&root, "workspace-1");
@@ -30,9 +104,11 @@ fn native_runtime_creates_and_previews_ui_safe_complete_manifest() {
     assert_eq!(created.state, "Ready");
     let manifest = created.manifest.expect("manifest");
     assert!(manifest.created_at_epoch_ms.is_some_and(|value| value > 0));
-    assert_eq!(manifest.entries.len(), 8);
+    assert_eq!(manifest.entries.len(), 9);
     assert_eq!(manifest.entries[0].data_class, "current_documents");
-    assert_eq!(manifest.entries[6].data_class, "graph_rebuild_metadata");
+    assert_eq!(manifest.entries[6].data_class, "capture_inbox_metadata");
+    assert_eq!(manifest.entries[7].data_class, "graph_rebuild_metadata");
+    assert_eq!(manifest.entries[8].data_class, "search_rebuild_metadata");
     assert!(preview.ok);
     assert_eq!(preview.state, "AwaitingConfirmation");
     assert_eq!(preview.confirmation_ready, Some(true));
@@ -223,7 +299,6 @@ fn seed_workspace(root: &Path, workspace: &str) {
     fs::write(pointer_directory.join("record.data"), "pointer-data").unwrap();
     for relative in [
         "canvases",
-        "assets/metadata",
         "assets/objects",
         "assets/associations",
     ] {
@@ -231,6 +306,14 @@ fn seed_workspace(root: &Path, workspace: &str) {
         fs::create_dir_all(&directory).unwrap();
         fs::write(directory.join("record.data"), format!("{relative}-data")).unwrap();
     }
+    use cabinet_adapters::durable_asset_metadata_catalog::DurableAssetMetadataCatalog;
+    use cabinet_domain::asset::{AssetCatalogRecord, AssetExtractionStatus, AssetFileName, AssetId, AssetMediaType, AssetMetadata, AssetPreviewCapability};
+    use cabinet_domain::workspace::WorkspaceId;
+    use cabinet_ports::asset_metadata_catalog::AssetMetadataCatalog;
+    let asset = AssetCatalogRecord::new(AssetMetadata::new(AssetId::from_sha256_hex(&"a".repeat(64)).unwrap(),
+        AssetFileName::new("synthetic.pdf").unwrap(), AssetMediaType::new("application/pdf").unwrap(), 19).unwrap(),
+        1, AssetPreviewCapability::Pdf, AssetExtractionStatus::NotRequested).unwrap();
+    DurableAssetMetadataCatalog::new(root.to_path_buf()).put(&WorkspaceId::new(workspace).unwrap(), asset).unwrap();
 }
 
 fn hex(value: &str) -> String {

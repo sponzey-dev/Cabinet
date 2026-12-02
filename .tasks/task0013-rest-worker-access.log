@@ -1,0 +1,20 @@
+
+running 5 tests
+test desktop_and_rest_search_return_the_same_current_document_candidates ... ok
+test desktop_owned_worker_serves_a_client_then_disables_the_actual_loopback_socket ... ok
+test worker_returns_a_bearer_only_from_the_explicit_enable_result ... ok
+test worker_rotation_revokes_the_previous_bearer_without_changing_the_endpoint ... ok
+test worker_shutdown_on_app_quit_closes_the_socket_and_a_restart_starts_disabled ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+
+
+running 1 test
+test desktop_v2_current_read_serializes_only_safe_fields ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.39s
+     Running tests/local_rest_request_worker_tests.rs (target/debug/deps/local_rest_request_worker_tests-d2ff936fcb47d488)
+     Running tests/v2_knowledge_access_runtime_tests.rs (target/debug/deps/v2_knowledge_access_runtime_tests-e383b07cb771dda0)

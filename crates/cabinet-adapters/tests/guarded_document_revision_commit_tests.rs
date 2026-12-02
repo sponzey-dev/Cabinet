@@ -2,13 +2,14 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use cabinet_adapters::guarded_document_revision_commit::GuardedDocumentRevisionCommit;
+use cabinet_domain::asset::{AssetId, AssetReference};
 use cabinet_domain::document::{DocumentBody, DocumentBodyPolicy, DocumentId};
 use cabinet_domain::document_revision::{
     DocumentExpectedCurrentVersion, DocumentMutationKind, DocumentOperationId,
     DocumentOperationIdentity,
 };
 use cabinet_domain::version::{
-    DocumentRevisionNumber, DocumentSnapshotRef, VersionAuthor, VersionEntry, VersionId,
+    AttachmentSnapshotState, DocumentRevisionNumber, DocumentSnapshotRef, VersionAuthor, VersionEntry, VersionId,
     VersionSummary,
 };
 use cabinet_domain::workspace::WorkspaceId;
@@ -140,6 +141,63 @@ fn successful_update_prepares_compares_and_publishes_in_order() {
         *expected_values.borrow(),
         vec![Some("version-1".to_string())]
     );
+}
+
+#[test]
+fn unsupported_attachment_envelopes_do_not_prepare_or_mutate_current() {
+    for (count, label_bytes) in [(1, 16 * 1024), (150, 7500)] {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let expected_values = Rc::new(RefCell::new(Vec::new()));
+        let mut versions = lifecycle(Rc::clone(&calls), None, Ok(published("version-2", 2)));
+        let mut pointer = pointer(Rc::clone(&calls), Rc::clone(&expected_values), Some("version-1"), None);
+        let base = request(false);
+        let snapshot = base.record().snapshot();
+        let references = (0..count).map(|index| AssetReference::new(
+            AssetId::from_sha256_hex(&format!("{index:064x}")).unwrap(),
+            &"L".repeat(label_bytes),
+        ).unwrap()).collect();
+        let oversized = VersionRecord::new(
+            base.record().entry().clone(),
+            VersionSnapshot::with_attachment_state(
+                snapshot.document_id().clone(), snapshot.snapshot_ref().clone(),
+                snapshot.body().clone(), AttachmentSnapshotState::known(references).unwrap(),
+            ),
+        ).unwrap();
+        let request = DocumentRevisionCommitRequest::new(base.identity().clone(), oversized).unwrap();
+        assert_eq!(
+            GuardedDocumentRevisionCommit::new(&mut versions, &mut pointer)
+                .commit_revision(request).unwrap_err(),
+            DocumentRevisionCommitError::IdentityMismatch,
+        );
+        assert!(calls.borrow().is_empty(), "no prepare, CAS, publish, discard or pointer read");
+        assert!(expected_values.borrow().is_empty());
+        assert_eq!(pointer.current.unwrap().as_str(), "version-1");
+    }
+}
+
+#[test]
+fn oversized_current_version_identity_does_not_prepare_or_mutate_pointer() {
+    for bytes in [2034, 2500] {
+        let oversized = "v".repeat(bytes);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let expected_values = Rc::new(RefCell::new(Vec::new()));
+        let mut versions = lifecycle(Rc::clone(&calls), None, Ok(published(&oversized, 2)));
+        let mut pointer = pointer(Rc::clone(&calls), Rc::clone(&expected_values), Some("version-1"), None);
+        let base = request(false);
+        let entry = VersionEntry::new(
+            VersionId::new(&oversized).unwrap(), base.record().document_id().clone(),
+            base.record().entry().snapshot_ref().clone(), VersionAuthor::new("writer").unwrap(),
+            VersionSummary::new("Updated").unwrap(),
+        ).unwrap().with_created_at_epoch_ms(200).unwrap()
+            .with_revision_number(DocumentRevisionNumber::new(2).unwrap()).unwrap();
+        let record = VersionRecord::new(entry, base.record().snapshot().clone()).unwrap();
+        let request = DocumentRevisionCommitRequest::new(base.identity().clone(), record).unwrap();
+        let result = GuardedDocumentRevisionCommit::new(&mut versions, &mut pointer).commit_revision(request);
+        assert_eq!(result.err(), Some(DocumentRevisionCommitError::IdentityMismatch));
+        assert!(calls.borrow().is_empty());
+        assert!(expected_values.borrow().is_empty());
+        assert_eq!(pointer.current.unwrap().as_str(), "version-1");
+    }
 }
 
 #[test]

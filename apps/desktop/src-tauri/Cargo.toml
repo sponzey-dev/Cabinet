@@ -12,21 +12,28 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "0.22"
 cabinet-adapters = { path = "../../../crates/cabinet-adapters" }
+cabinet-core = { path = "../../../crates/cabinet-core" }
 cabinet-domain = { path = "../../../crates/cabinet-domain" }
 cabinet-platform = { path = "../../../crates/cabinet-platform" }
 cabinet-ports = { path = "../../../crates/cabinet-ports" }
+cabinet-server = { path = "../../../crates/cabinet-server" }
 cabinet-usecases = { path = "../../../crates/cabinet-usecases" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+rusqlite = { version = "0.40.2", features = ["bundled"] }
 sha2 = "0.10"
 image = { version = "0.25", default-features = false, features = ["png"] }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = "0.3"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSBitmapImageRep", "NSImage", "NSImageRep"] }
+objc2-foundation = "0.3"
+objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKSnapshotConfiguration", "WKWebView", "block2"] }
+tauri-plugin-global-shortcut = "=2.3.2"
 
 [dev-dependencies]
-cabinet-core = { path = "../../../crates/cabinet-core" }
 cabinet-domain = { path = "../../../crates/cabinet-domain" }
 cabinet-ports = { path = "../../../crates/cabinet-ports" }

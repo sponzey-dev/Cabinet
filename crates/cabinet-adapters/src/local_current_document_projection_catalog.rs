@@ -1,3 +1,6 @@
+//! Complete bounded current-document identities for queue reconciliation.
+//! Catalog and pointer ancestors/files must not redirect to another namespace. Callers retain
+//! workspace mutation authority throughout snapshot use and subsequent effects.
 use std::fs;
 use std::path::PathBuf;
 
@@ -11,14 +14,23 @@ use cabinet_ports::current_document_version::CurrentDocumentVersionPointerPort;
 
 use crate::local_create_document_revision_runtime::LOCAL_DOCUMENT_POINTER_ROOT;
 use crate::local_current_document_version_pointer::LocalCurrentDocumentVersionPointer;
+use crate::local_reference_snapshot_io::{validate_directories, validate_regular_file};
 
 #[derive(Debug, Clone)]
 pub struct LocalCurrentDocumentProjectionCatalog {
     app_data_root: PathBuf,
+    pointer_root: String,
 }
 impl LocalCurrentDocumentProjectionCatalog {
     pub fn new(app_data_root: PathBuf) -> Self {
-        Self { app_data_root }
+        Self::with_pointer_root(app_data_root, LOCAL_DOCUMENT_POINTER_ROOT)
+    }
+
+    pub fn with_pointer_root(app_data_root: PathBuf, pointer_root: &str) -> Self {
+        Self {
+            app_data_root,
+            pointer_root: pointer_root.to_string(),
+        }
     }
 }
 
@@ -36,6 +48,13 @@ impl CurrentDocumentProjectionCatalog for LocalCurrentDocumentProjectionCatalog 
             .join("authoring-current")
             .join(encode_document_segment(workspace_id.as_str()))
             .join("documents/by-id");
+        validate_directories(&self.app_data_root, &root).map_err(|error| {
+            if error == cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError::StorageUnavailable {
+                CurrentDocumentProjectionCatalogError::StorageUnavailable
+            } else {
+                CurrentDocumentProjectionCatalogError::CorruptedRecord
+            }
+        })?;
         let entries = match fs::read_dir(root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -58,17 +77,30 @@ impl CurrentDocumentProjectionCatalog for LocalCurrentDocumentProjectionCatalog 
                 DocumentId::new(&decode_document_segment(&encoded)?)
                     .map_err(|_| CurrentDocumentProjectionCatalogError::CorruptedRecord)?,
             );
+            if documents.len() > limit {
+                return Err(CurrentDocumentProjectionCatalogError::LimitExceeded);
+            }
         }
         documents.sort_by(|left, right| left.as_str().cmp(right.as_str()));
-        if documents.len() > limit {
-            return Err(CurrentDocumentProjectionCatalogError::LimitExceeded);
-        }
-        let pointers = LocalCurrentDocumentVersionPointer::new(
-            self.app_data_root.join(LOCAL_DOCUMENT_POINTER_ROOT),
-        );
+        let pointers =
+            LocalCurrentDocumentVersionPointer::new(self.app_data_root.join(&self.pointer_root));
         documents
             .into_iter()
             .map(|document_id| {
+                use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError as ReferenceError;
+                let pointer_path = self.app_data_root.join(&self.pointer_root)
+                    .join(encode_pointer_segment(workspace_id.as_str()))
+                    .join(encode_pointer_segment(document_id.as_str())).join("current.pointer");
+                let map_error = |error| {
+                    if error == ReferenceError::StorageUnavailable {
+                        CurrentDocumentProjectionCatalogError::StorageUnavailable
+                    } else {
+                        CurrentDocumentProjectionCatalogError::CorruptedRecord
+                    }
+                };
+                validate_directories(&self.app_data_root, pointer_path.parent().expect("pointer parent"))
+                    .map_err(map_error)?;
+                validate_regular_file(&pointer_path, ReferenceError::CorruptedSource).map_err(map_error)?;
                 let version_id = pointers
                     .load_current_version(workspace_id, &document_id)
                     .map_err(|_| CurrentDocumentProjectionCatalogError::CorruptedRecord)?
@@ -80,6 +112,10 @@ impl CurrentDocumentProjectionCatalog for LocalCurrentDocumentProjectionCatalog 
             })
             .collect()
     }
+}
+
+fn encode_pointer_segment(value: &str) -> String {
+    value.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 fn encode_document_segment(value: &str) -> String {
@@ -94,7 +130,9 @@ fn encode_document_segment(value: &str) -> String {
     }
     encoded
 }
-fn decode_document_segment(value: &str) -> Result<String, CurrentDocumentProjectionCatalogError> {
+pub(crate) fn decode_document_segment(
+    value: &str,
+) -> Result<String, CurrentDocumentProjectionCatalogError> {
     let mut bytes = Vec::new();
     let raw = value.as_bytes();
     let mut index = 0;

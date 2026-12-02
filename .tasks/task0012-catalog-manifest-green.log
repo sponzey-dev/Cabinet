@@ -1,0 +1,26 @@
+
+running 18 tests
+test backup_after_asset_deletion_omits_bytes_and_preserves_existing_export ... ok
+test catalog_pages_newest_first_and_survives_adapter_restart ... ok
+test catalog_rejects_noncanonical_cursor_and_corrupt_package_entry ... ok
+test catalog_rejects_redirected_manifest ... ok
+test catalog_rejects_redirected_workspace_directory ... ok
+test catalog_rejects_symlink_package_without_following_it ... ok
+test package_build_covers_authoritative_data_and_validates_after_restart ... ok
+test package_build_rejects_symlink_in_authoritative_source ... ok
+test package_creation_time_is_injected_persisted_and_legacy_compatible ... ok
+test package_discard_rejects_symlink_package_root_without_following_it ... ok
+test package_discard_removes_published_package_and_is_idempotent ... ok
+test package_publish_rejects_existing_identity_without_overwrite ... ok
+test package_validation_detects_asset_object_tampering ... ok
+test schema_one_package_without_capture_metadata_remains_valid ... ok
+test snapshot_build_rejects_busy_authority_and_admitted_view_requires_exact_origin ... ok
+test snapshot_build_rejects_redirected_source_parent_and_package_parent ... ok
+test snapshot_build_rejects_related_reservation_or_corrupt_journal_but_allows_unrelated_workspace ... ok
+test unsupported_future_manifest_fails_closed_without_mutating_authoritative_workspace ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.47s
+
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.57s
+     Running tests/durable_backup_package_store_tests.rs (target/debug/deps/durable_backup_package_store_tests-911482a6cc69d103)

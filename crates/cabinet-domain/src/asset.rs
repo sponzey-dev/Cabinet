@@ -160,6 +160,7 @@ pub struct AssetCatalogRecord {
     version: u32,
     preview: AssetPreviewCapability,
     extraction: AssetExtractionStatus,
+    lifecycle: AssetLifecycleState,
 }
 impl AssetCatalogRecord {
     pub fn new(
@@ -179,6 +180,7 @@ impl AssetCatalogRecord {
             version,
             preview,
             extraction,
+            lifecycle: AssetLifecycleState::Registered,
         })
     }
     pub fn metadata(&self) -> &AssetMetadata {
@@ -192,6 +194,27 @@ impl AssetCatalogRecord {
     }
     pub fn extraction(&self) -> AssetExtractionStatus {
         self.extraction
+    }
+
+    pub const fn lifecycle(&self) -> AssetLifecycleState {
+        self.lifecycle
+    }
+
+    /// Applies one valid lifecycle transition while preserving immutable metadata and version.
+    pub fn with_lifecycle(mut self, lifecycle: AssetLifecycleState) -> Result<Self, AssetError> {
+        if self.lifecycle == lifecycle {
+            return Ok(self);
+        }
+        let event = match lifecycle {
+            AssetLifecycleState::Archived => AssetLifecycleEvent::Archive,
+            AssetLifecycleState::Restored => AssetLifecycleEvent::Restore,
+            AssetLifecycleState::Missing => AssetLifecycleEvent::MarkMissing,
+            AssetLifecycleState::Linked => AssetLifecycleEvent::Link,
+            AssetLifecycleState::Unlinked => AssetLifecycleEvent::Unlink,
+            AssetLifecycleState::Registered => AssetLifecycleEvent::Register,
+        };
+        self.lifecycle = transition_asset_lifecycle(self.lifecycle, event)?.next_state;
+        Ok(self)
     }
 }
 
@@ -343,6 +366,40 @@ impl AssetReference {
 
     pub fn label(&self) -> &str {
         &self.label
+    }
+}
+
+/// Complete counts of current Document and Canvas references to one asset.
+///
+/// Historical version references are intentionally excluded by the approved deletion policy.
+/// Callers must obtain both counts from complete, current-authority reads; query failure and
+/// incomplete projection handling belong to the usecase/adapter boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CurrentAssetReferenceCounts {
+    document_references: u64,
+    canvas_references: u64,
+}
+
+impl CurrentAssetReferenceCounts {
+    /// Creates a snapshot from complete current Document and Canvas reference counts.
+    pub const fn new(document_references: u64, canvas_references: u64) -> Self {
+        Self {
+            document_references,
+            canvas_references,
+        }
+    }
+
+    pub const fn document_references(self) -> u64 {
+        self.document_references
+    }
+
+    pub const fn canvas_references(self) -> u64 {
+        self.canvas_references
+    }
+
+    /// Allows deletion only when neither current surface references the asset.
+    pub const fn allows_original_deletion(self) -> bool {
+        self.document_references == 0 && self.canvas_references == 0
     }
 }
 

@@ -114,6 +114,48 @@ impl LocalVersionStore {
         }
     }
 
+    /// Admission for reservation-authorized snapshot reads under caller-owned Root→Doc.
+    /// Rejects redirected/non-file sources and metadata over 1MiB before allocating them;
+    /// body uses the immutable body policy. Missing attachment sidecars remain explicitly
+    /// LegacyUnknown; this does not change ordinary VersionStore query compatibility.
+    pub(crate) fn get_guarded_version_snapshot(
+        &self,
+        workspace_id: &WorkspaceId,
+        document_id: &DocumentId,
+        version_id: &VersionId,
+    ) -> Result<Option<VersionSnapshot>, VersionStoreError> {
+        let directory = self.version_dir(workspace_id, document_id, version_id);
+        crate::local_reference_snapshot_io::validate_directories(
+            &self.version_store_root,
+            &directory,
+        )
+        .map_err(|_| VersionStoreError::CorruptedHistory)?;
+        match fs::symlink_metadata(&directory) {
+            Ok(_) => {}
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(VersionStoreError::StorageUnavailable),
+        }
+        for (name, max_bytes, optional) in [
+            (VERSION_ENTRY_FILE, 1_048_576, false),
+            (
+                VERSION_BODY_FILE,
+                self.body_policy.max_bytes() as u64,
+                false,
+            ),
+            (VERSION_ATTACHMENTS_FILE, 1_048_576, true),
+        ] {
+            match fs::symlink_metadata(directory.join(name)) {
+                Ok(metadata)
+                    if metadata.is_file()
+                        && !metadata.file_type().is_symlink()
+                        && metadata.len() <= max_bytes => {}
+                Err(error) if optional && error.kind() == ErrorKind::NotFound => {}
+                _ => return Err(VersionStoreError::CorruptedHistory),
+            }
+        }
+        self.get_version_snapshot(workspace_id, document_id, version_id)
+    }
+
     pub fn with_body_policy_and_clock(
         version_store_root: PathBuf,
         body_policy: DocumentBodyPolicy,
@@ -192,11 +234,16 @@ impl LocalVersionStore {
                 seen_version_ids.push(raw_version_id.to_string());
                 let version_id = VersionId::new(raw_version_id)
                     .map_err(|_| VersionStoreError::CorruptedHistory)?;
-                let entry_path = document_dir
+                let snapshot_dir = document_dir
                     .join(VERSION_SNAPSHOTS_DIR)
-                    .join(encode_path_segment(version_id.as_str()))
-                    .join(VERSION_ENTRY_FILE);
+                    .join(encode_path_segment(version_id.as_str()));
+                let entry_path = snapshot_dir.join(VERSION_ENTRY_FILE);
                 let entry = read_entry(&entry_path)?;
+                let body_metadata = fs::symlink_metadata(snapshot_dir.join(VERSION_BODY_FILE))
+                    .map_err(|_| VersionStoreError::CorruptedHistory)?;
+                if !body_metadata.is_file() {
+                    return Err(VersionStoreError::CorruptedHistory);
+                }
                 let document_dir_name = document_dir
                     .file_name()
                     .and_then(|value| value.to_str())
@@ -856,18 +903,130 @@ fn write_version_record_payload(
     directory: &Path,
     record: &VersionRecord,
 ) -> Result<(), VersionStoreError> {
-    write_file_atomically(
+    write_version_record_payload_with_writer(directory, record, write_file_atomically)
+}
+
+fn write_version_record_payload_with_writer(
+    directory: &Path,
+    record: &VersionRecord,
+    writer: impl Fn(PathBuf, String) -> Result<(), VersionStoreError> + Sync,
+) -> Result<(), VersionStoreError> {
+    let mut payloads = vec![(
         directory.join(VERSION_ENTRY_FILE),
         entry_content(record.entry(), record.entry().created_at_epoch_ms()),
-    )?;
-    write_file_atomically(
+    ), (
         directory.join(VERSION_BODY_FILE),
-        record.snapshot().body().as_str(),
-    )?;
+        record.snapshot().body().as_str().to_string(),
+    )];
     if let Some(content) = attachment_sidecar_content(record.snapshot().attachment_state())? {
-        write_file_atomically(directory.join(VERSION_ATTACHMENTS_FILE), content)?;
+        payloads.push((directory.join(VERSION_ATTACHMENTS_FILE), content));
     }
-    Ok(())
+    // At most three independent staging leaves. Retain every file-sync and
+    // join all writers before callers can rename or clean up this directory.
+    // No worker owns authority or outlives the caller's Root→Doc leases.
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(payloads.len());
+        let mut first_error = None;
+        for (path, content) in payloads {
+            let writer = &writer;
+            match std::thread::Builder::new().spawn_scoped(scope, move || writer(path, content)) {
+                Ok(handle) => handles.push(handle),
+                Err(_) => { first_error = Some(VersionStoreError::StorageUnavailable); }
+            }
+        }
+        for handle in handles {
+            let result = handle.join().unwrap_or(Err(VersionStoreError::StorageUnavailable));
+            if let Err(error) = result {
+                if first_error.is_none() { first_error = Some(error); }
+            }
+        }
+        match first_error { Some(error) => Err(error), None => Ok(()) }
+    })
+}
+
+#[cfg(test)]
+mod payload_publication_tests {
+    use super::*;
+    use std::sync::{Condvar, Mutex};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    fn record() -> VersionRecord {
+        record_with_state(AttachmentSnapshotState::known(vec![]).unwrap())
+    }
+
+    fn record_with_state(attachment_state: AttachmentSnapshotState) -> VersionRecord {
+        let document = DocumentId::new("payload-document").unwrap();
+        let snapshot = DocumentSnapshotRef::new("payload-snapshot").unwrap();
+        let entry = VersionEntry::new(
+            VersionId::new("payload-version").unwrap(), document.clone(), snapshot.clone(),
+            VersionAuthor::new("test").unwrap(), VersionSummary::new("test").unwrap(),
+        ).unwrap().with_created_at_epoch_ms(1).unwrap()
+            .with_revision_number(DocumentRevisionNumber::new(1).unwrap()).unwrap();
+        VersionRecord::new(entry, VersionSnapshot::with_attachment_state(
+            document, snapshot, DocumentBody::new("payload", DocumentBodyPolicy::new(1024).unwrap()).unwrap(),
+            attachment_state,
+        )).unwrap()
+    }
+
+    #[test]
+    fn payload_publication_overlaps_only_three_independent_files_and_joins_all() {
+        let started = Mutex::new(0usize);
+        let ready = Condvar::new();
+        let finished = AtomicUsize::new(0);
+        let result = write_version_record_payload_with_writer(Path::new("staging"), &record(), |path, _| {
+            assert_eq!(path.parent(), Some(Path::new("staging")));
+            let mut count = started.lock().unwrap();
+            *count += 1;
+            ready.notify_all();
+            let (count, _) = ready.wait_timeout_while(count, Duration::from_secs(2), |count| *count < 3).unwrap();
+            if *count != 3 { return Err(VersionStoreError::StorageUnavailable); }
+            finished.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        });
+        assert_eq!(result, Ok(()), "all staging writes must begin before waiting for each sync");
+        assert_eq!(*started.lock().unwrap(), 3);
+        assert_eq!(finished.load(Ordering::SeqCst), 3, "no detached publication after return");
+    }
+
+    #[test]
+    fn payload_publication_write_error_still_joins_every_started_file() {
+        let finished = AtomicUsize::new(0);
+        let result = write_version_record_payload_with_writer(Path::new("staging"), &record(), |path, _| {
+            finished.fetch_add(1, Ordering::SeqCst);
+            if path.file_name().unwrap() == VERSION_ENTRY_FILE {
+                Err(VersionStoreError::StorageUnavailable)
+            } else { Ok(()) }
+        });
+        assert_eq!(result, Err(VersionStoreError::StorageUnavailable));
+        assert_eq!(finished.load(Ordering::SeqCst), 3, "join siblings before staging cleanup");
+    }
+
+    #[test]
+    fn payload_publication_legacy_unknown_keeps_only_two_files() {
+        let paths = Mutex::new(Vec::new());
+        write_version_record_payload_with_writer(Path::new("staging"),
+            &record_with_state(AttachmentSnapshotState::legacy_unknown()), |path, _| {
+                paths.lock().unwrap().push(path);
+                Ok(())
+            }).unwrap();
+        let mut paths = paths.into_inner().unwrap();
+        paths.sort();
+        assert_eq!(paths, vec![Path::new("staging").join(VERSION_BODY_FILE),
+            Path::new("staging").join(VERSION_ENTRY_FILE)]);
+    }
+
+    #[test]
+    fn payload_publication_worker_panic_is_error_after_siblings_finish() {
+        let finished = AtomicUsize::new(0);
+        let result = write_version_record_payload_with_writer(Path::new("staging"), &record(), |path, _| {
+            finished.fetch_add(1, Ordering::SeqCst);
+            assert_ne!(path.file_name().unwrap(), VERSION_BODY_FILE, "controlled test worker panic");
+            Ok(())
+        });
+        assert_eq!(result, Err(VersionStoreError::StorageUnavailable));
+        assert_eq!(finished.load(Ordering::SeqCst), 3);
+    }
 }
 
 fn read_prepared_record(

@@ -1,0 +1,39 @@
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✔ Crepe selection maps an unfinished wikilink to an absolute editor range (2.128583ms)
+✔ Crepe selection rejects code non-caret read-only completed asset and escaped contexts (0.21775ms)
+✔ commit is produced only for the current ready selectable range (0.162583ms)
+✔ popup renders accessible safe candidates and pointer commit without moving editor focus (11.906041ms)
+✔ bounded recommendation windows explain that the title must be narrowed (2.118125ms)
+✔ duplicate title guidance explains why suggestions cannot be selected (2.492208ms)
+✔ Crepe runtime mounts and destroys one injected suggestion popup without querying on inactive text (496.413333ms)
+✔ Crepe runtime registers the shared Milkdown replacement input port (318.475209ms)
+✔ Crepe runtime commits one keyboard-selected candidate as canonical wikilink Markdown (237.329041ms)
+✔ Crepe runtime keeps Korean composition suggestions visible but prevents premature commit (236.632583ms)
+✔ Crepe runtime coalesces resize and scroll popup reposition without requerying (76.0515ms)
+✔ Milkdown adapter exposes Cabinet syntax presentation from explicit dependencies (3.246875ms)
+✔ Milkdown adapter delegates Cabinet syntax actions to the bridge callbacks (1.985583ms)
+✔ Milkdown adapter rejects Cabinet syntax actions when dependencies are not configured (0.629916ms)
+✔ Milkdown adapter Cabinet syntax composition has no hidden provider configuration logging or I/O (5.6285ms)
+✔ indexed provider uses an explicit bounded workspace query and maps safe title candidates (3.760583ms)
+✔ bounded title windows cannot commit candidates with unverified duplicates beyond the page (3.703416ms)
+✔ indexed title queries include NFC and NFD matches before checking duplicate titles (0.722291ms)
+✔ oversized title query is explicit invalid input and long NFC titles do not send an oversized NFD query (1.547625ms)
+✔ indexed provider reports a complete window and stable failures without leaking query text (0.701458ms)
+✔ indexed provider exposes explicit invalidation without polling or hidden global events (0.116417ms)
+✔ controller ignores stale query completion and accepts only the current generation and range (0.727125ms)
+✔ controller refreshes an active query after catalog invalidation and rejects pre-mutation completion (2.357709ms)
+✔ controller waits for composition end and close invalidates an outstanding request (0.196708ms)
+✔ composition prefix queries remain non-committable and ignore stale responses (0.530917ms)
+✔ removing an active prefix during composition clears stale candidates without ending composition (0.239833ms)
+✔ controller maps provider rejection to a stable failed state (0.153916ms)
+✔ controller selection navigation skips ambiguous candidates and remains bounded (0.362709ms)
+✔ provider and controller source contain no hidden environment DOM transport or logging access (7.247541ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5205.678291

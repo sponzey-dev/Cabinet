@@ -1,0 +1,24 @@
+
+running 3 tests
+test native_backlinks_distinguish_empty_missing_target_invalid_and_corrupt_projection ... ok
+test native_backlinks_reject_stale_source_graph_then_exclude_removed_current_relation ... FAILED
+test native_backlinks_return_current_title_once_and_omit_deleted_sources_after_reopen ... ok
+
+failures:
+
+---- native_backlinks_reject_stale_source_graph_then_exclude_removed_current_relation stdout ----
+
+thread 'native_backlinks_reject_stale_source_graph_then_exclude_removed_current_relation' (22016578) panicked at apps/desktop/src-tauri/tests/document_backlinks_runtime_tests.rs:109:5:
+a stale graph must not prove a current backlink
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    native_backlinks_reject_stale_source_graph_then_exclude_removed_current_relation
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.25s
+     Running tests/document_backlinks_runtime_tests.rs (target/debug/deps/document_backlinks_runtime_tests-a05d4106fdaca1fc)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --test document_backlinks_runtime_tests`

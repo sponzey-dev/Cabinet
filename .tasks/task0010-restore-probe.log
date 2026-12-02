@@ -1,0 +1,6 @@
+isolated_worker=DesktopProjectionRunResponse { ok: true, ready_count: 6, retry_scheduled_count: 0, failed_count: 0, error_code: None, retryable: false }
+isolated_reconcile=DesktopProjectionReconcileResponse { ok: true, document_count: 2, ready_document_count: 2, enqueued_count: 0, reset_count: 0, already_active_count: 0, error_code: None, retryable: false }
+start=Staging code=None
+run=Completed ok=true code=None
+end_graph_records= 0
+restored_job_counts= Counter({('graph', 'ready'): 2, ('links', 'ready'): 2, ('search', 'ready'): 2})

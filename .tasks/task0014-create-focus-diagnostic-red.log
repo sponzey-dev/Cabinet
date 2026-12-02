@@ -1,0 +1,26 @@
+✖ document creation focus diagnostic distinguishes inactive window and target without content (3.6145ms)
+✔ attachment open failure uses the existing opt-in progress and capture boundaries (4.557666ms)
+✔ document attachment opening reports bounded panel and action states without document data (3.737917ms)
+✔ attachment failure reason is bounded and does not print an arbitrary exception (0.946625ms)
+✔ attachment timeout distinguishes a background document from a focused inspector (1.21ms)
+✔ Canvas note revision failure diagnoses bounded surface and action states (1.000333ms)
+✔ graph attachment opening diagnoses only bounded graph and renderer states (0.943167ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 547.183667
+
+✖ failing tests:
+
+test at apps/desktop/tests/packaged_graph_attachment_open_diagnostic_tests.ts:8:1
+✖ document creation focus diagnostic distinguishes inactive window and target without content (3.6145ms)
+  TypeError: smoke.packagedDocumentCreateFocusDiagnostic is not a function
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/packaged_graph_attachment_open_diagnostic_tests.ts:11:24)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17)

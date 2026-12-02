@@ -9,6 +9,14 @@ import { createDesktopBackupRecoveryElement } from "../src/react_backup_recovery
 
 const backupSource = await readFile(new URL("../src/react_backup_recovery.ts", import.meta.url), "utf8");
 
+test("backup retains shared sidebar controls", () => {
+  const html = renderToStaticMarkup(createDesktopBackupRecoveryElement(
+    createDesktopBackupRecoverySnapshot("workspace-1"), callbacks(),
+    { sidebarAfterDocumentTree: React.createElement("button", { "data-action": "shared-control" }, "공통 제어") },
+  ));
+  assert.match(html, /data-action="shared-control"/);
+});
+
 test("backup surface renders accessible confirmation only for validated preview", () => {
   const snapshot = {
     ...createDesktopBackupRecoverySnapshot("workspace-1"),
@@ -93,12 +101,13 @@ test("retryable backup failure exposes retry while terminal failure does not", (
   assert.doesNotMatch(terminal, /data-action="retry-backup-recovery"/);
 });
 
-test("cleanup-required state exposes retry and cancel without confirm", () => {
+test("cleanup-required state exposes recovery without an unsupported cancel", () => {
   const snapshot = { ...createDesktopBackupRecoverySnapshot("workspace-1"), state: "CleanupRequired" as const, errorCode: "RESTORE_CLEANUP_REQUIRED" };
   const markup = renderToStaticMarkup(createDesktopBackupRecoveryElement(snapshot, callbacks()));
   assert.match(markup, /정리가 필요합니다/);
   assert.match(markup, /복구 다시 시도/);
-  assert.match(markup, /작업 취소/);
+  assert.doesNotMatch(markup, /작업 취소/);
+  assert.doesNotMatch(markup, /data-action="cancel-backup-restore"/);
   assert.match(markup, /data-action="retry-backup-recovery"/);
   assert.doesNotMatch(markup, /RESTORE_CLEANUP_REQUIRED/);
 });

@@ -1,0 +1,12 @@
+{
+  "stage": "restart",
+  "pid": 24824,
+  "docHash": "f1102a569d6ef84db83e0c3742f5dfa9dc9d599aeaff9490a1446e41931778b3",
+  "historyHash": "dc5da6f1dc947d565e279fde2bad94724a6e860fa9f0ef5fbdb656710ed53efe",
+  "backupHash": "fe7bc0a329cd51091cb602773d47630f571b4419df242469068f679baa12873b",
+  "originalsHash": "b108489a0bd8ebc22fb4d4a1f776c557a6b42c50053dad0924c6e726c922fae8",
+  "backupContainsBodyAndOriginals": true,
+  "currentPresent": false,
+  "pointerPresent": false,
+  "ftsRows": 0
+}

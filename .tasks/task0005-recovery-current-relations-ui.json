@@ -1,0 +1,16 @@
+{
+  "appDigest": "25ae21808caf2edfc2235c6d6bca358ee6efa59d82c8dd8c9c82124678e1e513",
+  "profileGeneration": "new-owned-fixture-after-missing-old-root",
+  "method": "actual-native-app-via-cua-plus-read-only-storage",
+  "targetIncomingDepth1": { "nodes": 2, "edges": 1 },
+  "targetIncomingDepth2": { "nodes": 3, "edges": 2 },
+  "localNodeClickMode": "ACTIVATE_AS_EXISTING_CAPABILITY_CONTRACT",
+  "activatedSecondHopDocumentCorrect": true,
+  "activationNoWrite": true,
+  "renamedSource": { "latestTitleInSidebarGraphAndBacklink": true, "backlinkOpensCurrentDocument": true, "historyCount": 3 },
+  "removedSourceLink": { "backlinkAbsent": true, "sourceMissingFromTargetNeighborhood": true, "otherExistingEdgePreserved": true, "historyCount": 4 },
+  "initialChainSnapshotsPreserved": true,
+  "otherTwoDocumentsUnchanged": true,
+  "currentCommittedPointerHistorySearchGraphExact": true,
+  "wholeCase004": "INCOMPLETE_DUPLICATE_TITLE_RECOMMENDATIONS_CANVAS_SELECTION_AND_FILTERS"
+}

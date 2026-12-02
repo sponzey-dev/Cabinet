@@ -4,12 +4,12 @@ import test from "node:test";
 import type { CurrentDocumentView, DocumentHistoryPage } from "../../../packages/client-core/src/index.ts";
 import { createDesktopDocumentAuthoringWorkspace } from "../src/index.ts";
 
-test("desktop document authoring smoke exposes WYSIWYG authoring and plain text source entry", () => {
+test("desktop document authoring smoke exposes a single WYSIWYG authoring surface", () => {
   const workspace = createDesktopDocumentAuthoringWorkspace(currentDocument(), historyPage());
 
   assert.equal(workspace.mode, "document-authoring-workspace");
   assert.equal(workspace.editorSurface, "wysiwyg");
-  assert.equal(workspace.sourceEntry, "plain-text-modal");
+  assert.equal("sourceEntry" in workspace, false);
   assert.equal("viewMode" in workspace, false);
   assert.equal("availableModes" in workspace, false);
   assert.equal(workspace.current.queryName, "get-current-document");

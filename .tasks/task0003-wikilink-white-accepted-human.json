@@ -1,0 +1,12 @@
+{
+  "appDigest": "fb326c9d8bbb33826fd7fae71027622867051cc71e652442f73bf601c3c17f96",
+  "sourceFingerprint": "b052ba6a474f0feb7fb963c2682ae416722e001862ebc11e605e85a7a6960977",
+  "userAnswer": "메뉴와 본문 정상, 입력 내용도 보임",
+  "actualWhiteScreenRecovery": "PASS",
+  "actualSavedInputVisible": "PASS",
+  "method": "real-user-reopen-of-saved-document-in-fixed-app",
+  "agentNativeUiObservation": "UNAVAILABLE_NATIVE_PIPE_AND_BROWSER_HOST",
+  "actualSuggestionSelection": "NOT_ASSESSED",
+  "newKoreanComposition": "NOT_ASSESSED",
+  "wholeCase002": "INCOMPLETE"
+}

@@ -1,0 +1,27 @@
+✔ backup catalog loads independently and selects only a loaded package (1.537916ms)
+✔ durable backup start remains creating until completed status is validated (0.904459ms)
+✔ completed backup keeps the native nine-class manifest when its catalog is loaded (0.196625ms)
+✔ durable backup cancellation maps abandoned operation to cancelled UI state (0.151167ms)
+✔ confirmed restore starts durable staging and polls only to native terminal state (0.201541ms)
+✔ restore remains in progress while projections rebuild (1.001875ms)
+✔ restore confirmation cannot call client before validated preview (0.179292ms)
+✔ validated preview exposes all backup classes and confirmation state (0.111875ms)
+✔ reopen rollback is explicit and does not become completed (0.136834ms)
+✔ rollback failure remains recovery required and retryable (0.129334ms)
+✔ dismiss closes only a validated confirmation without native I/O (0.129292ms)
+✔ restore status accepts the nonterminal projection rebuild state (0.525292ms)
+✔ backup transport maps all commands and returns immutable typed results (0.94425ms)
+✔ failed durable restore handoff is never returned as a completed transport result (0.774667ms)
+✔ backup transport rejects native failure, malformed classes, and sensitive fields (0.293916ms)
+✔ backup transport accepts the current native manifest with capture inbox metadata (0.145584ms)
+✔ backup transport accepts legacy manifest without creation time (0.08325ms)
+✔ backup transport preserves explicit restore recovery-required state (0.087917ms)
+✔ backup catalog transport rejects duplicate, unsorted, and sensitive records (0.223959ms)
+ℹ tests 19
+ℹ suites 0
+ℹ pass 19
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 189.642875

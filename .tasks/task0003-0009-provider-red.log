@@ -1,0 +1,92 @@
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✔ Crepe selection maps an unfinished wikilink to an absolute editor range (1.232709ms)
+✔ Crepe selection rejects code non-caret read-only completed asset and escaped contexts (0.156834ms)
+✔ commit is produced only for the current ready selectable range (0.132125ms)
+✔ popup renders accessible safe candidates and pointer commit without moving editor focus (8.85625ms)
+✖ bounded recommendation windows explain that the title must be narrowed (1.839084ms)
+✔ Crepe runtime mounts and destroys one injected suggestion popup without querying on inactive text (466.688667ms)
+✔ Crepe runtime registers the shared Milkdown replacement input port (302.48125ms)
+✔ Crepe runtime commits one keyboard-selected candidate as canonical wikilink Markdown (225.3225ms)
+✔ Crepe runtime waits for Korean composition end and pointer-commits one canonical wikilink (219.916ms)
+✔ Crepe runtime coalesces resize and scroll popup reposition without requerying (58.255625ms)
+✔ indexed provider uses an explicit bounded workspace query and maps safe title candidates (1.653083ms)
+✖ bounded title windows cannot commit candidates with unverified duplicates beyond the page (7.623042ms)
+✖ indexed title queries include NFC and NFD matches before checking duplicate titles (0.576541ms)
+✔ indexed provider reports a complete window and stable failures without leaking query text (0.301916ms)
+✔ indexed provider exposes explicit invalidation without polling or hidden global events (0.090875ms)
+✔ controller ignores stale query completion and accepts only the current generation and range (0.482583ms)
+✔ controller refreshes an active query after catalog invalidation and rejects pre-mutation completion (0.154792ms)
+✔ controller waits for composition end and close invalidates an outstanding request (0.193166ms)
+✔ controller maps provider rejection to a stable failed state (0.134916ms)
+✔ controller selection navigation skips ambiguous candidates and remains bounded (0.277542ms)
+✔ provider and controller source contain no hidden environment DOM transport or logging access (4.269541ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 18
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4810.034459
+
+✖ failing tests:
+
+test at apps/desktop/tests/crepe_wikilink_suggestion_plugin_tests.ts:118:1
+✖ bounded recommendation windows explain that the title must be narrowed (1.839084ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /제목을 더 입력/u. Input:
+  
+  '캐비닛 설계같은 제목의 문서가 여러 개 있습니다중복 제목같은 제목의 문서가 여러 개 있습니다'
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/crepe_wikilink_suggestion_plugin_tests.ts:126:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '캐비닛 설계같은 제목의 문서가 여러 개 있습니다중복 제목같은 제목의 문서가 여러 개 있습니다',
+    expected: /제목을 더 입력/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at apps/desktop/tests/document_link_suggestion_controller_tests.ts:80:1
+✖ bounded title windows cannot commit candidates with unverified duplicates beyond the page (7.623042ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(result.candidates.every(candidate => candidate.availability === "Ambiguous" && candidate.insertionText === undefined))
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/document_link_suggestion_controller_tests.ts:90:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at apps/desktop/tests/document_link_suggestion_controller_tests.ts:93:1
+✖ indexed title queries include NFC and NFD matches before checking duplicate titles (0.576541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  -   '캐',
+      '캐'
+    ]
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/document_link_suggestion_controller_tests.ts:107:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '캐' ],
+    expected: [ '캐', '캐' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

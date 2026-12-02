@@ -1,0 +1,58 @@
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✔ Crepe selection maps an unfinished wikilink to an absolute editor range (4.463416ms)
+✔ Crepe selection rejects code non-caret read-only completed asset and escaped contexts (0.188ms)
+✔ commit is produced only for the current ready selectable range (0.12775ms)
+✔ popup renders accessible safe candidates and pointer commit without moving editor focus (9.666917ms)
+✔ Crepe runtime mounts and destroys one injected suggestion popup without querying on inactive text (365.298084ms)
+✔ Crepe runtime registers the shared Milkdown replacement input port (300.239ms)
+✔ Crepe runtime commits one keyboard-selected candidate as canonical wikilink Markdown (222.593ms)
+✔ Crepe runtime waits for Korean composition end and pointer-commits one canonical wikilink (220.101459ms)
+✔ Crepe runtime coalesces resize and scroll popup reposition without requerying (57.222292ms)
+✔ built desktop CSS contains real attachment inspector media without obscuring metadata or actions (1276.705125ms)
+✔ macOS document save shortcut accepts only Command+S without conflicting modifiers (0.342167ms)
+✔ desktop entry owns the only save shortcut and routes it through manual save (2.465084ms)
+✔ desktop editor surface contract is a runtime-independent presentation boundary (1.922667ms)
+✔ desktop workbench renders the current Milkdown surface through the default surface contract (11.046791ms)
+✔ plain text source surface is not mounted from the default document workbench (3.699167ms)
+✔ common editor package remains free of desktop editor runtime imports (1.919208ms)
+✔ desktop workbench does not use hidden runtime editor provider switches (0.965709ms)
+✔ Milkdown adapter exposes Cabinet syntax presentation from explicit dependencies (1.947ms)
+✔ Milkdown adapter delegates Cabinet syntax actions to the bridge callbacks (0.872333ms)
+✔ Milkdown adapter rejects Cabinet syntax actions when dependencies are not configured (0.275542ms)
+✔ Milkdown adapter Cabinet syntax composition has no hidden provider configuration logging or I/O (2.283958ms)
+✔ Milkdown adapter mounts runtime into an explicit DOM root and exports markdown (24.474417ms)
+✔ Milkdown adapter does not expose Cabinet asset identity in mounted image UI (7.718208ms)
+✔ Milkdown adapter applies external markdown to mounted runtime without hidden config (267.643042ms)
+✔ Milkdown runtime replacement event follows the user-input change boundary (266.927333ms)
+✔ Milkdown replacement accepts a structurally valid cross-realm event (266.257375ms)
+✔ Milkdown adapter safely ignores mount and update after destroy (1.177625ms)
+✔ Milkdown adapter executes mounted formatting commands and reports unmounted fallback (8.506416ms)
+✔ mounted Milkdown source line breaks render on distinct lines without rewriting Markdown (1453.580917ms)
+✔ Milkdown round-trip preserves Cabinet core CommonMark and GFM fixtures semantically (349.248583ms)
+✔ Milkdown round-trip keeps first physical line title source visible (105.824625ms)
+✔ Milkdown round-trip policy classifies Cabinet-specific syntax before custom plugins exist (3.635416ms)
+✔ Milkdown round-trip routes code and ordinary quote blocks to exact source fallback (0.519833ms)
+✔ Milkdown round-trip policy sends raw HTML to source fallback instead of safe save (0.545667ms)
+✔ Milkdown round-trip helper does not read environment or log document content (3.834792ms)
+✔ CodeMirror source modal is explicit, accessible, and does not serialize raw source into surrounding UI (3.551791ms)
+✔ CodeMirror source modal keeps edits draft-only until apply and discards them on cancel (47.592875ms)
+✔ React Milkdown surface host renders adapter state without exposing source chips or internal IDs (0.768542ms)
+✔ React Milkdown surface host routes unsupported syntax to the explicit source editor (0.35575ms)
+✔ React Milkdown surface host renders safe export failure recovery (0.474625ms)
+✔ React Milkdown surface host remounts when the adapter changes (6.521625ms)
+✔ React Milkdown surface host removes stale runtime DOM before mounting a replacement (4.597208ms)
+✔ React Milkdown surface host applies body updates without remounting the adapter (5.150917ms)
+✔ React Milkdown surface host reflects read-only and destroyed lifecycle explicitly (0.453125ms)
+✔ React Milkdown surface host has no hidden provider configuration logging or external I/O (1.008166ms)
+✔ editor creates markdown table insertion source command without html grid (0.962459ms)
+✔ editor applies basic Markdown formatting commands with deterministic snippets (0.122541ms)
+✔ editor source command contract does not import codemirror runtime types (2.492417ms)
+ℹ tests 48
+ℹ suites 0
+ℹ pass 48
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18910.618709

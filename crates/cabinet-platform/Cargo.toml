@@ -6,12 +6,21 @@ license.workspace = true
 publish.workspace = true
 rust-version.workspace = true
 
+[features]
+default = ["p1-fts5"]
+p1-fts5 = ["dep:rusqlite"]
+p1-candidates = ["p1-fts5", "dep:libc", "dep:tantivy", "dep:tempfile"]
+
 [dependencies]
 cabinet-adapters = { path = "../cabinet-adapters" }
 cabinet-core = { path = "../cabinet-core" }
 cabinet-domain = { path = "../cabinet-domain" }
 cabinet-ports = { path = "../cabinet-ports" }
 cabinet-usecases = { path = "../cabinet-usecases" }
+libc = { version = "0.2", optional = true }
+rusqlite = { version = "0.40.2", features = ["bundled"], optional = true }
+tantivy = { version = "0.26.1", default-features = false, features = ["mmap"], optional = true }
+tempfile = { version = "3.27.0", optional = true }
 
 [[bin]]
 name = "cabinet-local"
@@ -20,3 +29,8 @@ path = "src/bin/cabinet_local.rs"
 [[bin]]
 name = "phase012-query-benchmark"
 path = "src/bin/phase012_query_benchmark.rs"
+
+[[bin]]
+name = "p1-candidate-probe"
+path = "src/bin/p1_candidate_probe.rs"
+required-features = ["p1-candidates"]

@@ -69,6 +69,11 @@ impl UpdateDocumentRevisionInput {
     pub fn document_id(&self) -> &str {
         &self.document_id
     }
+
+    /// Exact preview/save baseline whose attachment references the update will preserve.
+    pub fn expected_current_version_id(&self) -> &str {
+        &self.expected_current_version
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -288,7 +293,8 @@ fn replay_existing(
         return Err(UpdateDocumentRevisionError::OperationConflict);
     }
     match existing.state() {
-        DocumentOperationJournalState::Claimed => {
+        DocumentOperationJournalState::Claimed
+        | DocumentOperationJournalState::RecoveryRequired => {
             Err(UpdateDocumentRevisionError::RecoveryRequired)
         }
         DocumentOperationJournalState::Committed => {

@@ -1,0 +1,24 @@
+{
+  "appDigest": "2ed4b727de9b20fbcac01480856c3bd9c44a774e336054777305819427e59739",
+  "sourceFingerprint": "8827a47f2cec6cca8701f134bc553ca6cb08a622dba0ce9882896637cd7e2b80",
+  "method": "actual-native-ui-and-owned-durable-readback",
+  "narrowWindowMethod": "Window > Move & Resize > Left",
+  "narrowScreenshotPixels": [2058, 2456],
+  "narrowInspector": "PORTRAIT_WITHIN_PANEL_ACTIONS_WRAP_AND_REMAIN_ACCESSIBLE_BY_SCROLL",
+  "imageFixturePixels": [300, 900],
+  "keyboard": {
+    "tabReachesOpenAndUnlink": true,
+    "returnOnUnlinkOpensConfirmation": true,
+    "tabReachesCancel": true,
+    "returnCancelsWithoutUnlink": true,
+    "focusReturnsToUnlink": true
+  },
+  "documentsNoWrite": "task0003-recovery-revision-shared-ui-no-write-readback.json",
+  "canvasSelection": "POINTER_ENTER_SPACE_ONLY_SELECT_NO_NAVIGATION",
+  "canvasExplicitDocumentOpen": "CORRECT_CURRENT_DOCUMENT",
+  "canvasSelectionOpenReadbacks": ["task0004-canvas-selected-readback.json", "task0004-canvas-opened-readback.json"],
+  "archivedCanvasReferencePreservedAfterAUnlink": "task0004-canvas-post-unlink-readback.json",
+  "externalOpen": "task0004-actual-open-preview.json",
+  "actualHumanKeyboardIme": "NOT_REPLACED_BY_CUA",
+  "sharedReopenAfterTheseCanvasChanges": "NOT_RUN"
+}

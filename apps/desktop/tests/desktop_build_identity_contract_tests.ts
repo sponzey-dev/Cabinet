@@ -65,9 +65,27 @@ test("current desktop builder returns exact repository source inputs for a repro
   assert.deepEqual(build.sourcePaths, [...build.sourcePaths].sort());
   assert.equal(new Set(build.sourcePaths).size, build.sourcePaths.length);
   assert.ok(build.sourcePaths.includes("apps/desktop/src/desktop_entry.ts"));
+  assert.ok(build.sourcePaths.includes("apps/desktop/src/crepe_wikilink_suggestion_plugin.ts"));
+  assert.ok(build.sourcePaths.includes("apps/desktop/src/document_link_suggestion_controller.ts"));
   assert.ok(build.sourcePaths.includes("apps/desktop/public/index.html"));
   assert.ok(build.sourcePaths.includes("apps/desktop/public/styles.css"));
+  assert.ok(build.sourcePaths.includes("apps/desktop/package.json"));
+  assert.ok(build.sourcePaths.includes("package-lock.json"));
   assert.equal(build.sourcePaths.some((path: string) => path.startsWith("/") || path.includes("node_modules")), false);
+
+  const stylesheet = await readFile(join(build.distDir, "styles.css"), "utf8");
+  assert.match(stylesheet, /--crepe-color-background/);
+  assert.match(stylesheet, /\.milkdown/);
+  assert.match(stylesheet, /\.milkdown \.milkdown-toolbar/);
+  assert.match(stylesheet, /\.milkdown \.milkdown-slash-menu/);
+  assert.match(stylesheet, /\.milkdown \.milkdown-link-edit/);
+  assert.match(stylesheet, /\.document-link-suggestion-popup/);
+  assert.match(stylesheet, /\.desktop-shell/);
+
+  const applicationBundle = await readFile(join(build.distDir, "app.bundle.js"), "utf8");
+  assert.match(applicationBundle, /cabinet-document-link-suggestions/);
+  assert.match(applicationBundle, /\\uC5F0\\uACB0\\uD560 \\uBB38\\uC11C/);
+  assert.match(applicationBundle, /DOCUMENT_LINK_SUGGESTION_FAILED/);
 
   const sourceEntries = await Promise.all(build.sourcePaths.map(async (path: string) => ({
     path,

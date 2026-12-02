@@ -11,6 +11,8 @@ import type {
 } from "@sponzey-cabinet/client-core";
 
 import type { TauriInvoke } from "./tauri_home_transport.ts";
+import { isOptionalGraphCreationTime } from "./graph_node_metadata_contract.ts";
+import { isSafeGraphTagList } from "./graph_tag_contract.ts";
 
 export function createTauriDiscoveryTransport(invoke: TauriInvoke): LocalDesktopCommandTransport {
   return async <TData>(
@@ -189,7 +191,9 @@ function isGraphNode(value: unknown): boolean {
     isNonEmptyString(value.label) &&
     typeof value.breadcrumbLabel === "string" &&
     ["available", "missing"].includes(String(value.availability)) &&
-    typeof value.canNavigate === "boolean"
+    typeof value.canNavigate === "boolean" &&
+    isSafeGraphTagList(value.tags) &&
+    isOptionalGraphCreationTime(value.createdAtEpochMs)
   );
 }
 

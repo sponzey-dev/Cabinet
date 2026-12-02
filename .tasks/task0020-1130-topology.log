@@ -1,0 +1,11 @@
+topology_scale_budget=passed
+source_fingerprint=e747092e3a9f1a5b5de4dce0bd2b63443f2e529bee589bea37b59b694e5c8886
+app_fingerprint=3c5562a6d5e1e6e742b25f68bf4f13ee3d035c9c67018bda4a8021866d648c0d
+profile_count=3
+finding_count=0
+topology_metric_columns=node_count,edge_count,sample_count,mapping_p50_ms,mapping_p95_ms,mapping_max_ms,browser_ready_ms,editor_input_delay_ms,renderer_canvas_count,browser_error_count,unhandled_rejection_count,route_cycle_count,resize_sample_count,blank_stage_count,position_drift_count,camera_drift_count,pending_timer_count,active_layout_count,active_renderer_count,query_p95_ms,initial_layout_p95_ms,hover_p95_ms,pan_p95_ms,settings_p95_ms,resize_max_task_ms,heap_sample_count,peak_heap_delta_bytes,retained_heap_delta_bytes
+topology_metric_row=1000,2000,30,1,1,1,0,0,7,0,0,20,40,0,0,0,0,0,0,1,1,2,0,1,1,272,425984,360448
+topology_metric_row=5000,10000,30,4,4,4,0,0,7,0,0,20,40,0,0,0,0,0,0,1,2,7,0,6,1,272,16384,16384
+topology_metric_row=10000,20000,30,8,9,10,0,0,7,0,0,20,40,0,0,0,0,0,0,1,4,11,0,13,0,272,16384,0
+
+topology_process_exit=0 post_receipt=passed profile_cleanup=passed

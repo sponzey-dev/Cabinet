@@ -1,0 +1,44 @@
+
+running 2 tests
+test metadata_measurement_selects_the_190th_of_200_samples ... ok
+test native_attachment_list_and_shared_metadata_detail_meet_release_p95 ... native_attachment_metadata target=document_list build=release serial=true documents=2 assets=20 shared_references=2 warmup=20 samples=200 p95_ms=2.084 budget_ms=300
+native_attachment_metadata target=shared_detail build=release serial=true documents=2 assets=20 shared_references=2 warmup=20 samples=200 p95_ms=0.347 budget_ms=300
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.91s
+
+
+running 17 tests
+test direct_asset_link_blocks_reserved_old_reference_before_reprojection ... ok
+test direct_asset_link_unlink_matches_complete_current_references_after_restart ... ok
+test direct_unlink_of_unlinked_asset_leaves_complete_empty_current_metadata ... ok
+test native_asset_claim_conflict_precedes_journal_reads_and_canonical_mutation ... ok
+test native_asset_corrupt_reservation_has_safe_error_no_write_and_releases_claim ... ok
+test native_asset_detail_and_unlink_return_capability_and_durable_readback ... ok
+test native_asset_link_and_unlink_pending_target_are_no_write_guards ... ok
+test native_asset_link_and_unlink_reindex_graph_attachment_edge_across_restart ... ok
+test native_asset_preview_rejects_content_over_runtime_bound ... ok
+test native_asset_preview_returns_bounded_matching_content_without_storage_path ... ok
+test native_asset_queries_reject_invalid_association_authority_after_reopen ... ok
+test native_asset_search_runtime_finds_metadata_without_exposing_root_path ... ok
+test native_asset_unrelated_pending_reservation_keeps_link_unlink_functional ... ok
+test native_document_assets_runtime_returns_durable_safe_metadata ... ok
+test native_document_assets_runtime_returns_empty_missing_and_corrupt_states ... ok
+test native_external_open_response_contains_no_internal_path ... ok
+test native_workspace_asset_page_and_existing_link_survive_restart ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.50s
+
+warning: unused variable: `freshness`
+    --> apps/desktop/src-tauri/src/lib.rs:2776:17
+     |
+2776 |             let freshness = projection.get_freshness(workspace_id, running.document_id().as_str());
+     |                 ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_freshness`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `cabinet-desktop-shell` (lib) generated 1 warning (run `cargo fix --lib -p cabinet-desktop-shell` to apply 1 suggestion)
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `release` profile [optimized] target(s) in 3.73s
+     Running tests/document_asset_metadata_performance_tests.rs (target/release/deps/document_asset_metadata_performance_tests-06f34d54d4f5ac19)
+     Running tests/document_assets_runtime_tests.rs (target/release/deps/document_assets_runtime_tests-50235a1dd277e901)

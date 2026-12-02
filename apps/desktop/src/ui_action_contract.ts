@@ -1,7 +1,7 @@
 import React from "react";
 
 export type UiActionAvailability = "connected" | "hidden_out_of_scope";
-export type UiActionBoundary = "route" | "view_state" | "query" | "usecase" | "native_command";
+export type UiActionBoundary = "route" | "view_state" | "query" | "usecase" | "native_command" | "browser_write";
 export type UiActionDurability = "none" | "readback" | "reopen";
 
 export interface UiActionContract {

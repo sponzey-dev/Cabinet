@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use cabinet_domain::asset::{AssetCatalogRecord, AssetId};
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_search_index::{
-    AssetSearchError, AssetSearchIndex, AssetSearchPage, AssetSearchQuery, AssetSearchResult,
+    AssetSearchError, AssetSearchIndex, AssetSearchPage, AssetSearchProjectionPresenceReader,
+    AssetSearchProjectionWriter, AssetSearchQuery, AssetSearchResult,
 };
 
 #[derive(Debug, Default)]
@@ -28,6 +29,19 @@ impl LocalAssetSearchIndex {
             workspace_id.as_str().to_string(),
             asset_id.as_str().to_string(),
         ));
+    }
+}
+
+impl AssetSearchProjectionPresenceReader for LocalAssetSearchIndex {
+    /// Exact in-memory projection identity; independent of text search and ranking.
+    fn contains_asset_projection(
+        &self,
+        workspace: &WorkspaceId,
+        asset: &AssetId,
+    ) -> Result<bool, AssetSearchError> {
+        Ok(self
+            .records
+            .contains_key(&(workspace.as_str().to_string(), asset.as_str().to_string())))
     }
 }
 
@@ -72,6 +86,26 @@ impl AssetSearchIndex for LocalAssetSearchIndex {
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(AssetSearchPage::new(results))
+    }
+}
+
+impl AssetSearchProjectionWriter for LocalAssetSearchIndex {
+    fn upsert_asset_projection(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        record: AssetCatalogRecord,
+    ) -> Result<(), AssetSearchError> {
+        self.upsert_asset(workspace_id, record);
+        Ok(())
+    }
+
+    fn delete_asset_projection(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        asset_id: &AssetId,
+    ) -> Result<(), AssetSearchError> {
+        self.delete_asset(workspace_id, asset_id);
+        Ok(())
     }
 }
 

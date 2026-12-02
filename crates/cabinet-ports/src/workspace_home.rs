@@ -9,6 +9,7 @@ const UNFINISHED_LABEL_MAX: usize = 120;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceHomeBackupStatus {
     NeverCreated,
+    Available,
     Fresh,
     Stale,
     Failed,
@@ -282,8 +283,29 @@ impl WorkspaceHomeProjection {
         self
     }
 
+    pub fn with_backup_status(mut self, backup_status: WorkspaceHomeBackupStatus) -> Self {
+        self.backup_status = backup_status;
+        self
+    }
+
     pub fn with_health_status(mut self, health_status: WorkspaceHomeHealthStatus) -> Self {
         self.health_status = health_status;
+        self
+    }
+
+    /// Drop cached references that no longer exist in the current document catalog.
+    pub fn retain_current_documents(mut self, current: &std::collections::HashSet<String>) -> Self {
+        self.recent_documents.retain(|item| current.contains(item.document_id()));
+        self.favorites.retain(|item| current.contains(item.document_id()));
+        self.recent_changes.retain(|item| current.contains(item.document_id()));
+        self.unfinished_items.retain(|item| current.contains(item.document_id()));
+        self
+    }
+
+    pub fn refresh_document_metadata(mut self, current: &std::collections::HashMap<String, WorkspaceHomeDocumentProjection>) -> Self {
+        for item in self.recent_documents.iter_mut().chain(self.favorites.iter_mut()) {
+            if let Some(latest) = current.get(item.document_id()) { *item = latest.clone(); }
+        }
         self
     }
 
@@ -378,6 +400,7 @@ pub trait WorkspaceHomeDocumentMutationPort {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkspaceHomeProjectionError {
     InvalidLimit,
+    CacheLimitExceeded,
     InvalidProjectionText,
     StorageUnavailable,
     CorruptedProjection,
@@ -387,6 +410,7 @@ impl WorkspaceHomeProjectionError {
     pub const fn code(self) -> &'static str {
         match self {
             Self::InvalidLimit => "workspace_home_projection.invalid_limit",
+            Self::CacheLimitExceeded => "workspace_home_projection.cache_limit_exceeded",
             Self::InvalidProjectionText => "workspace_home_projection.invalid_text",
             Self::StorageUnavailable => "workspace_home_projection.storage_unavailable",
             Self::CorruptedProjection => "workspace_home_projection.corrupted",

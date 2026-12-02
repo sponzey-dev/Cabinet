@@ -1,0 +1,41 @@
+✔ backup catalog loads independently and selects only a loaded package (2.31125ms)
+✔ durable backup start remains creating until completed status is validated (1.82925ms)
+✔ completed backup keeps the native nine-class manifest when its catalog is loaded (0.502292ms)
+✔ durable backup cancellation maps abandoned operation to cancelled UI state (0.165291ms)
+✔ confirmed restore starts durable staging and polls only to native terminal state (0.539625ms)
+✔ restore remains in progress while projections rebuild (1.416333ms)
+✖ successful recovery refreshes the same restore operation status (1.024334ms)
+✔ restore confirmation cannot call client before validated preview (0.108834ms)
+✔ validated preview exposes all backup classes and confirmation state (0.289416ms)
+✔ reopen rollback is explicit and does not become completed (0.199583ms)
+✔ rollback failure remains recovery required and retryable (0.334958ms)
+✔ dismiss closes only a validated confirmation without native I/O (0.084166ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 11
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 175.718084
+
+✖ failing tests:
+
+test at apps/desktop/tests/desktop_backup_recovery_controller_tests.ts:100:1
+✖ successful recovery refreshes the same restore operation status (1.024334ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'RecoveryRequired'
+  - 'Completed'
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_backup_recovery_controller_tests.ts:106:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'RecoveryRequired',
+    expected: 'Completed',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

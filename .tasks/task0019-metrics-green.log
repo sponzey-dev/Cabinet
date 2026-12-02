@@ -1,0 +1,10 @@
+✔ packaged scale smoke validates current identity and submits a passing summary (1.033208ms)
+✔ packaged scale smoke submits stale and collection failures as fail-closed findings (0.277458ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 71.10925

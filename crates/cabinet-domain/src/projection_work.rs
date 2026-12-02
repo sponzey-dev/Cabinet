@@ -51,6 +51,7 @@ pub struct ProjectionWorkIdentity {
     version_id: VersionId,
     kind: ProjectionKind,
     change_kind: ProjectionChangeKind,
+    occurred_at_epoch_ms: Option<u64>,
 }
 
 impl ProjectionWorkIdentity {
@@ -82,6 +83,7 @@ impl ProjectionWorkIdentity {
             version_id,
             kind,
             change_kind,
+            occurred_at_epoch_ms: None,
         }
     }
 
@@ -105,6 +107,22 @@ impl ProjectionWorkIdentity {
         self.change_kind
     }
 
+    /// Carries the canonical mutation time through durable projection work.
+    pub fn with_occurred_at_epoch_ms(
+        mut self,
+        occurred_at_epoch_ms: u64,
+    ) -> Result<Self, ProjectionWorkIdentityError> {
+        if occurred_at_epoch_ms == 0 {
+            return Err(ProjectionWorkIdentityError::InvalidOccurredAt);
+        }
+        self.occurred_at_epoch_ms = Some(occurred_at_epoch_ms);
+        Ok(self)
+    }
+
+    pub const fn occurred_at_epoch_ms(&self) -> Option<u64> {
+        self.occurred_at_epoch_ms
+    }
+
     pub fn idempotency_key(&self) -> String {
         let workspace = self.workspace_id.as_str();
         let document = self.document_id.as_str();
@@ -123,6 +141,11 @@ impl ProjectionWorkIdentity {
         let change = self.change_kind.as_str();
         format!("{base}{}:{change}", change.len())
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectionWorkIdentityError {
+    InvalidOccurredAt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

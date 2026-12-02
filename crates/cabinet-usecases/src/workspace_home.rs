@@ -1,7 +1,7 @@
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::workspace_home::{
     WorkspaceHomeBackupStatus, WorkspaceHomeChangeProjection, WorkspaceHomeDocumentProjection,
-    WorkspaceHomeHealthStatus, WorkspaceHomeProjection, WorkspaceHomeProjectionLimits,
+    WorkspaceHomeHealthStatus, WorkspaceHomeProjection, WorkspaceHomeProjectionError, WorkspaceHomeProjectionLimits,
     WorkspaceHomeProjectionPort, WorkspaceHomeSummaryProjection, WorkspaceHomeTagProjection,
     WorkspaceHomeUnfinishedProjection,
 };
@@ -174,6 +174,7 @@ impl GetWorkspaceHomeOutput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GetWorkspaceHomeError {
     InvalidInput,
+    CacheLimitExceeded,
     ProjectionUnavailable,
 }
 
@@ -181,6 +182,7 @@ impl GetWorkspaceHomeError {
     pub const fn code(self) -> &'static str {
         match self {
             Self::InvalidInput => "workspace_home.invalid_input",
+            Self::CacheLimitExceeded => "workspace_home.cache_limit_exceeded",
             Self::ProjectionUnavailable => "workspace_home.projection_unavailable",
         }
     }
@@ -188,7 +190,7 @@ impl GetWorkspaceHomeError {
     pub const fn product_log_event_name(self) -> Option<&'static str> {
         match self {
             Self::InvalidInput => None,
-            Self::ProjectionUnavailable => Some("workspace.home.failed"),
+            Self::ProjectionUnavailable | Self::CacheLimitExceeded => Some("workspace.home.failed"),
         }
     }
 }
@@ -225,7 +227,10 @@ impl GetWorkspaceHomeUsecase {
 
         let projection = projection_port
             .load_workspace_home(&workspace_id, limits)
-            .map_err(|_| GetWorkspaceHomeError::ProjectionUnavailable)?;
+            .map_err(|error| match error {
+                WorkspaceHomeProjectionError::CacheLimitExceeded => GetWorkspaceHomeError::CacheLimitExceeded,
+                _ => GetWorkspaceHomeError::ProjectionUnavailable,
+            })?;
         let loaded = transition_workspace_home_load(
             loading.state,
             WorkspaceHomeLoadEvent::ProjectionLoaded {

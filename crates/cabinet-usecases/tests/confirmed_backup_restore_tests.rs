@@ -10,7 +10,7 @@ use cabinet_ports::backup_package::{
 };
 use cabinet_ports::backup_restore::{
     BackupRestoreOperationSnapshot, BackupRestoreStore, BackupRestoreStoreError,
-    WorkspaceReopenError, WorkspaceReopener,
+    WorkspaceReopenError, WorkspaceReopener, WorkspaceRestoreHandoff, WorkspaceRestoreHandoffError,
 };
 use cabinet_usecases::backup_restore::{
     BackupRestoreProductEvent, BackupRestoreUsecaseLogger, CancelBackupRestoreInput,
@@ -200,11 +200,207 @@ fn cancel_usecase_delegates_to_staging_operation_and_logs_cancelled() {
     assert_eq!(logger.events[0].event_name(), "restore.cancelled");
 }
 
+#[test]
+fn handoff_is_durable_before_projection_rebuild_state() {
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let mut packages = FakePorts::new(calls.clone());
+    let mut restores = packages.clone();
+    let mut reopener = packages.clone();
+    let mut handoff = FakeHandoff {
+        calls: calls.clone(),
+        fails: false,
+    };
+    let output = ConfirmBackupRestoreUsecase::new()
+        .execute_with_handoff(
+            ConfirmBackupRestoreInput::new(
+                "user-1",
+                "workspace-1",
+                "package-1",
+                "operation-1",
+                true,
+            ),
+            &mut packages,
+            &mut restores,
+            &mut reopener,
+            &mut handoff,
+            &mut Logger::default(),
+        )
+        .expect("handoff completes before finalization");
+    assert_eq!(output.state(), RestoreState::RebuildingProjections);
+    assert_eq!(
+        calls.borrow().as_slice(),
+        [
+            "inspect", "validate", "prepare", "apply", "reopen", "handoff", "begin_projection_rebuild"
+        ]
+    );
+}
+
+#[test]
+fn failed_handoff_preserves_recovery_required_without_finalization() {
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let mut packages = FakePorts::new(calls.clone());
+    let mut restores = packages.clone();
+    let mut reopener = packages.clone();
+    let mut handoff = FakeHandoff {
+        calls: calls.clone(),
+        fails: true,
+    };
+    let mut logger = Logger::default();
+    let output = ConfirmBackupRestoreUsecase::new()
+        .execute_with_handoff(
+            ConfirmBackupRestoreInput::new(
+                "user-1",
+                "workspace-1",
+                "package-1",
+                "operation-1",
+                true,
+            ),
+            &mut packages,
+            &mut restores,
+            &mut reopener,
+            &mut handoff,
+            &mut logger,
+        )
+        .expect("recovery is durable");
+    assert_eq!(output.state(), RestoreState::RecoveryRequired);
+    assert_eq!(
+        output.error_code(),
+        Some("RESTORE_PROJECTION_HANDOFF_FAILED")
+    );
+    assert_eq!(
+        calls.borrow().as_slice(),
+        [
+            "inspect",
+            "validate",
+            "prepare",
+            "apply",
+            "reopen",
+            "handoff",
+            "mark_recovery_required"
+        ]
+    );
+    assert_eq!(
+        logger.events.last().unwrap().event_name(),
+        "restore.recovery_required"
+    );
+    assert!(
+        !logger
+            .events
+            .iter()
+            .any(|event| event.event_name() == "restore.completed")
+    );
+}
+
+#[test]
+fn rejected_confirmation_does_not_invoke_handoff_or_storage() {
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let mut packages = FakePorts::new(calls.clone());
+    let mut restores = packages.clone();
+    let mut reopener = packages.clone();
+    let mut handoff = FakeHandoff {
+        calls: calls.clone(),
+        fails: false,
+    };
+    let result = ConfirmBackupRestoreUsecase::new().execute_with_handoff(
+        ConfirmBackupRestoreInput::new("user-1", "workspace-1", "package-1", "operation-1", false),
+        &mut packages,
+        &mut restores,
+        &mut reopener,
+        &mut handoff,
+        &mut Logger::default(),
+    );
+    assert_eq!(result, Err(ConfirmBackupRestoreError::ConfirmationRequired));
+    assert!(calls.borrow().is_empty());
+}
+
+struct FakeHandoff {
+    calls: Rc<RefCell<Vec<&'static str>>>,
+    fails: bool,
+}
+
+#[test]
+fn failed_reopen_does_not_enqueue_restore_handoff() {
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let mut packages = FakePorts::new(calls.clone());
+    let mut restores = packages.clone();
+    let mut reopener = FakePorts::with_reopen_failure(calls.clone());
+    let mut handoff = FakeHandoff {
+        calls: calls.clone(),
+        fails: false,
+    };
+    let output = ConfirmBackupRestoreUsecase::new()
+        .execute_with_handoff(
+            ConfirmBackupRestoreInput::new(
+                "user-1",
+                "workspace-1",
+                "package-1",
+                "operation-1",
+                true,
+            ),
+            &mut packages,
+            &mut restores,
+            &mut reopener,
+            &mut handoff,
+            &mut Logger::default(),
+        )
+        .unwrap();
+    assert_eq!(output.state(), RestoreState::RolledBack);
+    assert!(!calls.borrow().contains(&"handoff"));
+    assert!(!calls.borrow().contains(&"finalize"));
+}
+
+#[test]
+fn handoff_recovery_publication_failure_never_emits_completion() {
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let mut packages = FakePorts::new(calls.clone());
+    let mut restores = packages.clone();
+    restores.recovery_error = Some(BackupRestoreStoreError::StorageUnavailable);
+    let mut reopener = packages.clone();
+    let mut handoff = FakeHandoff {
+        calls: calls.clone(),
+        fails: true,
+    };
+    let mut logger = Logger::default();
+    let result = ConfirmBackupRestoreUsecase::new().execute_with_handoff(
+        ConfirmBackupRestoreInput::new("user-1", "workspace-1", "package-1", "operation-1", true),
+        &mut packages,
+        &mut restores,
+        &mut reopener,
+        &mut handoff,
+        &mut logger,
+    );
+    assert_eq!(result, Err(ConfirmBackupRestoreError::StorageUnavailable));
+    assert!(!calls.borrow().contains(&"finalize"));
+    assert!(
+        !logger
+            .events
+            .iter()
+            .any(|event| event.event_name() == "restore.completed")
+    );
+}
+impl WorkspaceRestoreHandoff for FakeHandoff {
+    fn enqueue_restored_workspace(
+        &mut self,
+        workspace: &WorkspaceId,
+        operation: &BackupJobId,
+    ) -> Result<(), WorkspaceRestoreHandoffError> {
+        assert_eq!(workspace.as_str(), "workspace-1");
+        assert_eq!(operation.as_str(), "operation-1");
+        self.calls.borrow_mut().push("handoff");
+        if self.fails {
+            Err(WorkspaceRestoreHandoffError::StorageUnavailable)
+        } else {
+            Ok(())
+        }
+    }
+}
+
 #[derive(Clone)]
 struct FakePorts {
     calls: Rc<RefCell<Vec<&'static str>>>,
     reopen_fails: bool,
     rollback_fails: bool,
+    recovery_error: Option<BackupRestoreStoreError>,
 }
 impl FakePorts {
     fn new(calls: Rc<RefCell<Vec<&'static str>>>) -> Self {
@@ -212,6 +408,7 @@ impl FakePorts {
             calls,
             reopen_fails: false,
             rollback_fails: false,
+            recovery_error: None,
         }
     }
     fn with_reopen_failure(calls: Rc<RefCell<Vec<&'static str>>>) -> Self {
@@ -219,6 +416,7 @@ impl FakePorts {
             calls,
             reopen_fails: true,
             rollback_fails: false,
+            recovery_error: None,
         }
     }
     fn with_rollback_failure(calls: Rc<RefCell<Vec<&'static str>>>) -> Self {
@@ -226,6 +424,7 @@ impl FakePorts {
             calls,
             reopen_fails: false,
             rollback_fails: true,
+            recovery_error: None,
         }
     }
 }
@@ -264,6 +463,14 @@ impl BackupPackageStore for FakePorts {
     }
 }
 impl BackupRestoreStore for FakePorts {
+    fn begin_projection_rebuild(
+        &mut self,
+        _: &WorkspaceId,
+        _: &BackupJobId,
+    ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError> {
+        self.calls.borrow_mut().push("begin_projection_rebuild");
+        Ok(snapshot(RestoreState::RebuildingProjections))
+    }
     fn request_restore(
         &mut self,
         _: &WorkspaceId,
@@ -339,6 +546,9 @@ impl BackupRestoreStore for FakePorts {
         _: &BackupJobId,
     ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError> {
         self.calls.borrow_mut().push("mark_recovery_required");
+        if let Some(error) = self.recovery_error {
+            return Err(error);
+        }
         Ok(snapshot(RestoreState::RecoveryRequired))
     }
 }

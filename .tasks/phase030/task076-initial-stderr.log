@@ -1,0 +1,4 @@
+asset.original_delete.started
+asset.original_delete.recovery_required
+asset.original_delete.retry_started
+asset.original_delete.completed

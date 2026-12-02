@@ -1,0 +1,44 @@
+✔ Milkdown Cabinet syntax contract renders wikilinks as safe chips while preserving source (5.985792ms)
+✔ Milkdown Cabinet syntax contract restores escaped wikilink source from editor export (2.767625ms)
+✔ Milkdown Cabinet syntax contract rejects unstable blob image sources from editor export (0.129167ms)
+✔ Milkdown Cabinet syntax contract rejects incomplete image upload placeholders from editor export (0.074334ms)
+✔ Milkdown Cabinet syntax contract presents image assets as data URL images and restores canonical source (0.555125ms)
+✔ Milkdown Cabinet syntax contract restores legacy title markers without exposing them again (0.122334ms)
+✔ Milkdown Cabinet syntax contract avoids broken editor images when preview is unavailable (0.297958ms)
+✖ unavailable inline asset preview gives connection guidance without claiming an active load (2.074334ms)
+✔ Milkdown Cabinet syntax contract restores registry-backed images without exposing asset identity (0.170459ms)
+✔ Milkdown Cabinet syntax contract hides asset IDs from general UI while preserving Markdown identity (0.284625ms)
+✔ Milkdown Cabinet syntax contract routes unsafe source to explicit source edit fallback (0.301458ms)
+✔ Milkdown Cabinet syntax contract routes code and blockquote blocks to safe source fallbacks (0.18025ms)
+✔ Milkdown Cabinet syntax contract has no hidden configuration logging or external I/O (54.913458ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 12
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 265.035041
+
+✖ failing tests:
+
+test at apps/desktop/tests/desktop_milkdown_cabinet_syntax_contract_tests.ts:146:1
+✖ unavailable inline asset preview gives connection guidance without claiming an active load (2.074334ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /불러오는 중|로딩|loading/iu. Input:
+  
+  '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" rx="12" fill="#f8fafc"/><rect x="12" y="12" width="296" height="156" rx="10" fill="none" stroke="#cbd5e1" stroke-width="2"/><text x="160" y="84" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#0f172a">공유 &lt;이미지&gt; &amp; 자료</text><text x="160" y="112" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" fill="#64748b">미리보기를 불러오는 중</text></svg>'
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_milkdown_cabinet_syntax_contract_tests.ts:154:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180" viewBox="0 0 320 180"><rect width="320" height="180" rx="12" fill="#f8fafc"/><rect x="12" y="12" width="296" height="156" rx="10" fill="none" stroke="#cbd5e1" stroke-width="2"/><text x="160" y="84" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="#0f172a">공유 &lt;이미지&gt; &amp; 자료</text><text x="160" y="112" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" fill="#64748b">미리보기를 불러오는 중</text></svg>',
+    expected: /불러오는 중|로딩|loading/iu,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }

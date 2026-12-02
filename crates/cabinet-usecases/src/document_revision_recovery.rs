@@ -93,6 +93,9 @@ impl RecoverDocumentRevisionOperationUsecase {
                     .failure()
                     .ok_or(RecoverDocumentRevisionError::JournalUnavailable)?,
             )),
+            DocumentOperationJournalState::RecoveryRequired => {
+                Err(RecoverDocumentRevisionError::RecoveryRequired)
+            }
             DocumentOperationJournalState::Claimed => {
                 let result = match recovery.recover_revision(record.identity().clone()) {
                     Ok(result) => result,

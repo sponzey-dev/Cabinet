@@ -3,7 +3,10 @@ use cabinet_domain::asset::{
     AssetMetadata, AssetPreviewCapability,
 };
 use cabinet_domain::asset_import_operation::{
-    AssetImportEvent, AssetImportOperation, AssetImportOperationId,
+    AssetImportEvent, AssetImportOperation, AssetImportOperationId, AssetImportState,
+};
+use cabinet_domain::asset_search_projection_work::{
+    AssetMetadataDigest, AssetSearchProjectionWork,
 };
 use cabinet_domain::document::DocumentId;
 use cabinet_domain::workspace::WorkspaceId;
@@ -14,13 +17,24 @@ use cabinet_ports::asset_import_operation_repository::{
     AssetImportOperationRepository, AssetImportOperationRepositoryError,
 };
 use cabinet_ports::asset_import_source::{AssetImportSource, AssetImportSourceError};
-use cabinet_ports::asset_metadata_catalog::{AssetMetadataCatalog, AssetMetadataCatalogError};
+use cabinet_ports::asset_metadata_catalog::{
+    AssetMetadataCatalog, AssetMetadataCatalogError, AssetMetadataPutOutcome,
+};
 use cabinet_ports::asset_object_publisher::{AssetObjectPublishError, AssetObjectPublisher};
+use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReader;
+use cabinet_ports::workspace_mutation_claim::WorkspaceMutationClaimPort;
+use crate::workspace_asset_mutation_guard::{AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationScope};
+use cabinet_ports::asset_search_projection_recovery::AssetSearchProjectionRecoveryRepository;
+use cabinet_ports::asset_search_projection_work::{
+    AssetSearchProjectionEnqueueOutcome, AssetSearchProjectionWorkRepository,
+};
 use cabinet_ports::asset_staging::{AssetStagingError, AssetStagingWriter, StagedAsset};
 use cabinet_ports::document_existence::{DocumentExistenceError, DocumentExistenceReader};
 use cabinet_ports::imported_asset_document_link::{
     ImportedAssetDocumentLinkError, ImportedAssetDocumentLinkPort,
 };
+use sha2::{Digest, Sha256};
 
 pub struct StageAssetImportInput {
     workspace_id: WorkspaceId,
@@ -132,6 +146,7 @@ impl StageAssetImportError {
     }
 }
 
+#[derive(Clone)]
 pub struct ImportAssetInput {
     workspace_id: WorkspaceId,
     document_id: DocumentId,
@@ -252,9 +267,90 @@ impl ImportAssetUsecase {
             descriptor.byte_size(),
         )
         .map_err(|_| ImportAssetError::InvalidInput)?;
-        operations
+        match operations
             .create(operation.clone())
-            .map_err(ImportAssetError::Repository)?;
+            .map_err(ImportAssetError::Repository)?
+        {
+            cabinet_ports::asset_import_operation_repository::AssetImportOperationCreateOutcome::Created => {}
+            cabinet_ports::asset_import_operation_repository::AssetImportOperationCreateOutcome::AlreadyExists => {
+                let existing = operations
+                    .get(&input.operation_id)
+                    .map_err(ImportAssetError::Repository)?
+                    .ok_or(ImportAssetError::InvalidState)?;
+                if existing.workspace_id() != &input.workspace_id
+                    || existing.document_id() != &input.document_id
+                    || existing.total_bytes() != descriptor.byte_size()
+                {
+                    return Err(ImportAssetError::InvalidState);
+                }
+                if existing.state() == AssetImportState::Completed {
+                    return existing
+                        .asset_id()
+                        .cloned()
+                        .map(|asset_id| ImportAssetOutput {
+                            asset_id,
+                            operation_id: input.operation_id,
+                        })
+                        .ok_or(ImportAssetError::InvalidState);
+                }
+                if existing.state() == AssetImportState::RecoveryRequired {
+                    let asset_id = existing
+                        .asset_id()
+                        .cloned()
+                        .ok_or(ImportAssetError::InvalidState)?;
+                    if metadata
+                        .get(&input.workspace_id, &asset_id)
+                        .map_err(ImportAssetError::Metadata)?
+                        .is_none()
+                    {
+                        return Err(ImportAssetError::InvalidState);
+                    }
+                    operation = existing;
+                    let previous_state = operation.state();
+                    let progress = operation.completed_bytes();
+                    operation
+                        .apply(AssetImportEvent::ResumeLink, progress)
+                        .map_err(|_| ImportAssetError::InvalidState)?;
+                    operations
+                        .replace(operation.clone(), previous_state)
+                        .map_err(ImportAssetError::Repository)?;
+                    let association = AssetAssociation::new(
+                        asset_id.clone(),
+                        input.document_id.clone(),
+                        &input.label,
+                    )
+                    .map_err(|_| ImportAssetError::InvalidInput)?;
+                    if let Err(error) = associations
+                        .link_imported_asset(&input.workspace_id, association)
+                    {
+                        mark_link_recovery_required(
+                            &mut operation,
+                            error.code(),
+                            operations,
+                            logger,
+                        )?;
+                        return Err(ImportAssetError::Association(error));
+                    }
+                    advance(
+                        &mut operation,
+                        AssetImportEvent::LinkSucceeded,
+                        progress,
+                        operations,
+                    )?;
+                    logger.write_product(ImportAssetProductEvent::Completed {
+                        operation_id: input.operation_id.as_str().to_string(),
+                        document_id: input.document_id.as_str().to_string(),
+                    });
+                    return Ok(ImportAssetOutput {
+                        asset_id,
+                        operation_id: input.operation_id,
+                    });
+                }
+                if existing.state() != AssetImportState::Selected {
+                    return Err(ImportAssetError::InvalidState);
+                }
+            }
+        }
         advance(&mut operation, AssetImportEvent::Begin, 0, operations)?;
         advance(
             &mut operation,
@@ -308,10 +404,10 @@ impl ImportAssetUsecase {
                 );
             }
         };
-        advance(
+        advance_with_published_asset(
             &mut operation,
-            AssetImportEvent::ObjectPublished,
             descriptor.byte_size(),
+            published.asset_id().clone(),
             operations,
         )?;
         let asset_metadata = AssetMetadata::new(
@@ -329,16 +425,19 @@ impl ImportAssetUsecase {
         };
         let record = AssetCatalogRecord::new(asset_metadata, 1, preview, extraction)
             .map_err(|_| ImportAssetError::InvalidInput)?;
-        if let Err(error) = metadata.put(&input.workspace_id, record) {
-            return fail(
-                &mut operation,
-                AssetImportEvent::MetadataPersistFailed,
-                error.code(),
-                operations,
-                logger,
-                ImportAssetError::Metadata(error),
-            );
-        }
+        let metadata_outcome = match metadata.put_import_owned(&input.workspace_id, record, &input.operation_id) {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                return fail(
+                    &mut operation,
+                    AssetImportEvent::MetadataPersistFailed,
+                    error.code(),
+                    operations,
+                    logger,
+                    ImportAssetError::Metadata(error),
+                );
+            }
+        };
         advance(
             &mut operation,
             AssetImportEvent::MetadataPersisted,
@@ -352,6 +451,26 @@ impl ImportAssetUsecase {
         )
         .map_err(|_| ImportAssetError::InvalidInput)?;
         if let Err(error) = associations.link_imported_asset(&input.workspace_id, association) {
+            if error == ImportedAssetDocumentLinkError::RecoveryRequired {
+                mark_link_recovery_required(&mut operation, error.code(), operations, logger)?;
+                return Err(ImportAssetError::Association(error));
+            }
+            if metadata_outcome == AssetMetadataPutOutcome::Created
+                && link_failure_is_definitely_uncommitted(error)
+            {
+                if let Err(cleanup_error) =
+                    metadata.remove_import_owned(&input.workspace_id, published.asset_id(), &input.operation_id)
+                {
+                    return fail(
+                        &mut operation,
+                        AssetImportEvent::LinkCleanupFailed,
+                        "asset.import.metadata_cleanup_required",
+                        operations,
+                        logger,
+                        ImportAssetError::Metadata(cleanup_error),
+                    );
+                }
+            }
             return fail(
                 &mut operation,
                 AssetImportEvent::LinkFailed,
@@ -378,6 +497,161 @@ impl ImportAssetUsecase {
     }
 }
 
+fn mark_link_recovery_required<R: AssetImportOperationRepository, L: ImportAssetProductLogger>(
+    operation: &mut AssetImportOperation,
+    error_code: &'static str,
+    repository: &mut R,
+    logger: &mut L,
+) -> Result<(), ImportAssetError> {
+    let expected = operation.state();
+    let progress = operation.completed_bytes();
+    operation
+        .apply(AssetImportEvent::LinkRecoveryRequired, progress)
+        .map_err(|_| ImportAssetError::InvalidState)?;
+    repository
+        .replace(operation.clone(), expected)
+        .map_err(ImportAssetError::Repository)?;
+    logger.write_product(ImportAssetProductEvent::Failed {
+        operation_id: operation.operation_id().as_str().to_string(),
+        error_code,
+    });
+    Ok(())
+}
+
+fn link_failure_is_definitely_uncommitted(error: ImportedAssetDocumentLinkError) -> bool {
+    matches!(
+        error,
+        ImportedAssetDocumentLinkError::InvalidInput
+            | ImportedAssetDocumentLinkError::NotFound
+            | ImportedAssetDocumentLinkError::LegacyBaselineRequired
+            | ImportedAssetDocumentLinkError::Conflict
+            | ImportedAssetDocumentLinkError::OperationConflict
+            | ImportedAssetDocumentLinkError::CurrentConflict
+    )
+}
+
+/// Post-commit search handoff for imports. A queue failure never rolls back canonical asset data.
+pub struct ImportAssetWithSearchProjectionUsecase;
+
+impl ImportAssetWithSearchProjectionUsecase {
+    pub const fn new() -> Self {
+        Self
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute<D, S, W, P, M, A, R, L, Q, H>(
+        &self,
+        input: ImportAssetInput,
+        documents: &D,
+        source: &S,
+        writer: &mut W,
+        publisher: &mut P,
+        metadata: &mut M,
+        associations: &mut A,
+        operations: &mut R,
+        logger: &mut L,
+        projection_work: &mut Q,
+        recovery: &mut H,
+    ) -> Result<ImportAssetWithSearchProjectionOutput, ImportAssetError>
+    where
+        D: DocumentExistenceReader,
+        S: AssetImportSource,
+        W: AssetStagingWriter,
+        P: AssetObjectPublisher,
+        M: AssetMetadataCatalog,
+        A: ImportedAssetDocumentLinkPort,
+        R: AssetImportOperationRepository,
+        L: ImportAssetProductLogger,
+        Q: AssetSearchProjectionWorkRepository,
+        H: AssetSearchProjectionRecoveryRepository,
+    {
+        let workspace = input.workspace_id.clone();
+        let output = ImportAssetUsecase::new().execute(
+            input,
+            documents,
+            source,
+            writer,
+            publisher,
+            metadata,
+            associations,
+            operations,
+            logger,
+        )?;
+        let handoff = metadata
+            .get(&workspace, output.asset_id())
+            .ok()
+            .flatten()
+            .and_then(|record| {
+                asset_metadata_digest(&record)
+                    .ok()
+                    .map(|digest| (record, digest))
+            })
+            .map_or(
+                AssetSearchProjectionHandoff::RecoveryRequired,
+                |(record, digest)| {
+                    let work = AssetSearchProjectionWork::upsert(
+                        workspace,
+                        record.metadata().id().clone(),
+                        digest,
+                    );
+                    match projection_work.enqueue(work.clone()) {
+                        Ok(AssetSearchProjectionEnqueueOutcome::Enqueued) => {
+                            AssetSearchProjectionHandoff::Enqueued
+                        }
+                        Ok(AssetSearchProjectionEnqueueOutcome::AlreadyExists) => {
+                            AssetSearchProjectionHandoff::AlreadyExists
+                        }
+                        Err(_) => {
+                            let _ = recovery.record(cabinet_domain::asset_search_projection_work::AssetSearchProjectionRecovery::pending(work));
+                            AssetSearchProjectionHandoff::RecoveryRequired
+                        }
+                    }
+                },
+            );
+        Ok(ImportAssetWithSearchProjectionOutput { output, handoff })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetSearchProjectionHandoff {
+    Enqueued,
+    AlreadyExists,
+    RecoveryRequired,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportAssetWithSearchProjectionOutput {
+    output: ImportAssetOutput,
+    handoff: AssetSearchProjectionHandoff,
+}
+
+impl ImportAssetWithSearchProjectionOutput {
+    pub fn output(&self) -> &ImportAssetOutput {
+        &self.output
+    }
+
+    pub const fn handoff(&self) -> AssetSearchProjectionHandoff {
+        self.handoff
+    }
+}
+
+fn asset_metadata_digest(record: &AssetCatalogRecord) -> Result<AssetMetadataDigest, ()> {
+    let metadata = record.metadata();
+    let mut hasher = Sha256::new();
+    hasher.update(metadata.id().as_str().as_bytes());
+    hasher.update([0]);
+    hasher.update(metadata.file_name().as_str().as_bytes());
+    hasher.update([0]);
+    hasher.update(metadata.media_type().as_str().as_bytes());
+    hasher.update(metadata.byte_size().to_le_bytes());
+    let digest = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    AssetMetadataDigest::from_sha256_hex(&digest).map_err(|_| ())
+}
+
 fn advance<R: AssetImportOperationRepository>(
     operation: &mut AssetImportOperation,
     event: AssetImportEvent,
@@ -387,6 +661,24 @@ fn advance<R: AssetImportOperationRepository>(
     let expected = operation.state();
     operation
         .apply(event, progress)
+        .map_err(|_| ImportAssetError::InvalidState)?;
+    repository
+        .replace(operation.clone(), expected)
+        .map_err(ImportAssetError::Repository)
+}
+
+fn advance_with_published_asset<R: AssetImportOperationRepository>(
+    operation: &mut AssetImportOperation,
+    progress: u64,
+    asset_id: AssetId,
+    repository: &mut R,
+) -> Result<(), ImportAssetError> {
+    let expected = operation.state();
+    operation
+        .apply(AssetImportEvent::ObjectPublished, progress)
+        .map_err(|_| ImportAssetError::InvalidState)?;
+    operation
+        .record_published_asset(asset_id)
         .map_err(|_| ImportAssetError::InvalidState)?;
     repository
         .replace(operation.clone(), expected)
@@ -595,6 +887,8 @@ impl RecoverAssetImportsOutput {
     pub fn cancelled(self) -> usize {
         self.cancelled
     }
+    /// Counts deferred or unresolved items within this bounded discovery batch;
+    /// zero is not proof that the entire workspace has no remaining recovery work.
     pub fn cleanup_required(self) -> usize {
         self.cleanup_required
     }
@@ -605,16 +899,30 @@ impl RecoverAssetImportsUsecase {
     pub const fn new() -> Self {
         Self
     }
-    pub fn execute<R, W, L>(
+    /// Discovery is bounded and not authority. Each operation is reloaded under the common
+    /// workspace lease before scope validation or effects; the lease spans cleanup and journal
+    /// transition. Reserved/unknown/busy targets remain pending without blocking app startup.
+    /// Metadata removal requires complete current Document/archived Canvas counts and
+    /// exact durable import ownership; unknown or changed ownership preserves staging/intent.
+    #[allow(clippy::too_many_arguments)]
+    pub fn execute<R, W, M, Q, C, D, L>(
         &self,
         input: RecoverAssetImportsInput,
         operations: &mut R,
         staging: &mut W,
+        metadata: &mut M,
+        references: &Q,
+        claims: &C,
+        deletions: &D,
         logger: &mut L,
     ) -> Result<RecoverAssetImportsOutput, RecoverAssetImportsError>
     where
         R: AssetImportOperationRepository,
         W: AssetStagingWriter,
+        M: AssetMetadataCatalog,
+        Q: CurrentAssetReferenceReader,
+        C: WorkspaceMutationClaimPort,
+        D: AssetOriginalDeletionOperationRepository,
         L: ImportAssetProductLogger,
     {
         let active = operations
@@ -624,7 +932,105 @@ impl RecoverAssetImportsUsecase {
             cancelled: 0,
             cleanup_required: 0,
         };
-        for mut operation in active {
+        for discovered in active {
+            let lease = match AcquireWorkspaceAssetMutationGuardUsecase::new().execute(
+                &input.workspace_id,
+                WorkspaceAssetMutationScope::Targets(&[]),
+                claims,
+                deletions,
+            ) {
+                Ok(lease) => lease,
+                Err(error) => {
+                    defer_import_recovery(&mut output, logger, &discovered, error.code());
+                    continue;
+                }
+            };
+            let Some(mut operation) = operations
+                .get(discovered.operation_id())
+                .map_err(RecoverAssetImportsError::Repository)?
+            else {
+                continue;
+            };
+            if operation.operation_id() != discovered.operation_id()
+                || operation.workspace_id() != &input.workspace_id
+                || operation.document_id() != discovered.document_id()
+                || operation.total_bytes() != discovered.total_bytes()
+            {
+                return Err(RecoverAssetImportsError::InvalidState);
+            }
+            if operation.state().is_terminal() {
+                continue;
+            }
+            let targets = operation
+                .asset_id()
+                .cloned()
+                .into_iter()
+                .collect::<Vec<_>>();
+            if let Err(error) =
+                lease.authorize_scope(WorkspaceAssetMutationScope::Targets(&targets), deletions)
+            {
+                defer_import_recovery(&mut output, logger, &operation, error.code());
+                continue;
+            }
+            if operation.state() == AssetImportState::MetadataCleanupRequired {
+                let asset_id = operation
+                    .asset_id()
+                    .cloned()
+                    .ok_or(RecoverAssetImportsError::InvalidState)?;
+                let counts = match references
+                    .read_current_reference_counts(operation.workspace_id(), &asset_id)
+                {
+                    Ok(counts) => counts,
+                    Err(error) => {
+                        defer_import_recovery(&mut output, logger, &operation, error.code());
+                        continue;
+                    }
+                };
+                let has_references =
+                    counts.document_references() > 0 || counts.canvas_references() > 0;
+                let metadata_cleanup_resolved = match has_references {
+                    true => true,
+                    false => metadata.remove_import_owned(operation.workspace_id(), &asset_id, operation.operation_id()).is_ok(),
+                };
+                if !metadata_cleanup_resolved {
+                    // Unknown/changed ownership cannot authorize staging or intent writes.
+                    defer_import_recovery(&mut output, logger, &operation, "asset.import.metadata_cleanup_required");
+                    continue;
+                }
+                let staging_cleanup =
+                    staging.cleanup(operation.workspace_id(), operation.operation_id());
+                if !metadata_cleanup_resolved || staging_cleanup.is_err() {
+                    output.cleanup_required = output.cleanup_required.saturating_add(1);
+                    logger.write_product(ImportAssetProductEvent::Failed {
+                        operation_id: operation.operation_id().as_str().to_string(),
+                        error_code: "asset.import.metadata_cleanup_required",
+                    });
+                    continue;
+                }
+                let expected = operation.state();
+                operation
+                    .apply(
+                        AssetImportEvent::LinkCleanupResolved,
+                        operation.completed_bytes(),
+                    )
+                    .map_err(|_| RecoverAssetImportsError::InvalidState)?;
+                operations
+                    .replace(operation.clone(), expected)
+                    .map_err(RecoverAssetImportsError::Repository)?;
+                logger.write_product(ImportAssetProductEvent::Failed {
+                    operation_id: operation.operation_id().as_str().to_string(),
+                    error_code: "asset.import.link_failed",
+                });
+                continue;
+            }
+            if operation.state() == AssetImportState::RecoveryRequired {
+                output.cleanup_required = output.cleanup_required.saturating_add(1);
+                logger.write_product(ImportAssetProductEvent::Failed {
+                    operation_id: operation.operation_id().as_str().to_string(),
+                    error_code: "asset.import.recovery_required",
+                });
+                continue;
+            }
             let expected = operation.state();
             operation
                 .apply(
@@ -660,6 +1066,19 @@ impl RecoverAssetImportsUsecase {
         }
         Ok(output)
     }
+}
+
+fn defer_import_recovery<L: ImportAssetProductLogger>(
+    output: &mut RecoverAssetImportsOutput,
+    logger: &mut L,
+    operation: &AssetImportOperation,
+    error_code: &'static str,
+) {
+    output.cleanup_required = output.cleanup_required.saturating_add(1);
+    logger.write_product(ImportAssetProductEvent::Failed {
+        operation_id: operation.operation_id().as_str().to_string(),
+        error_code,
+    });
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -699,6 +1118,10 @@ impl CancelAssetImportUsecase {
     pub const fn new() -> Self {
         Self
     }
+    /// The caller owns operation staging exclusively for this entire transition. Durable
+    /// production callers retain the common workspace lease used by import publication;
+    /// this usecase does not acquire a nested claim. Cleanup removes staging only, never
+    /// canonical asset bytes, metadata or document associations.
     pub fn execute<R, W, L>(
         &self,
         input: CancelAssetImportInput,

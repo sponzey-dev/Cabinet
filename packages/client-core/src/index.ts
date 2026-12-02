@@ -503,6 +503,8 @@ export interface KnowledgeGraphNodeView {
   readonly breadcrumbLabel?: string;
   readonly availability?: "available" | "missing";
   readonly canNavigate?: boolean;
+  readonly tags: readonly string[];
+  readonly createdAtEpochMs?: number;
 }
 
 export interface KnowledgeGraphEdgeView {
@@ -729,6 +731,7 @@ export const PHASE009_LOCAL_DESKTOP_COMMAND_NAMES = [
   "local_workspace_home",
   "local_document_navigator",
   "create_document",
+  "delete_document",
   "rename_document",
   "save_document_revision",
   "get_current_document",
@@ -789,6 +792,9 @@ export type LocalDesktopCommandErrorCode =
   | "GRAPH_PROJECTION_NOT_FOUND"
   | "GRAPH_PROJECTION_UNAVAILABLE"
   | "GRAPH_PROJECTION_CORRUPTED"
+  | "LINK_OVERVIEW_INVALID_INPUT"
+  | "LINK_OVERVIEW_DOCUMENT_NOT_FOUND"
+  | "LINK_OVERVIEW_PROJECTION_UNAVAILABLE"
   | "ASSET_INVALID_INPUT"
   | "ASSET_SEARCH_INVALID_INPUT"
   | "ASSET_SEARCH_STORAGE_UNAVAILABLE"
@@ -870,7 +876,7 @@ export interface WorkspaceHomeResult {
   readonly tags: readonly WorkspaceHomeTagItem[];
   readonly recentChanges: readonly WorkspaceHomeChangeItem[];
   readonly unfinishedItems: readonly WorkspaceHomeUnfinishedItem[];
-  readonly backupStatus: "NeverCreated" | "Fresh" | "Stale" | "Failed";
+  readonly backupStatus: "NeverCreated" | "Available" | "Fresh" | "Stale" | "Failed";
   readonly healthStatus: "Healthy" | "Degraded" | "ReadOnlyRecovery";
   readonly documentCount: number;
   readonly assetCount: number;
@@ -942,6 +948,14 @@ export interface CreateLocalDocumentResult extends DocumentIdentity {
   readonly currentVersionId: string;
 }
 
+export interface DeleteLocalDocumentCommand extends DocumentIdentity {
+  readonly expectedVersionId: string;
+}
+
+export interface DeleteLocalDocumentResult extends DocumentIdentity {
+  readonly deletedVersionId: string;
+}
+
 export interface RenameLocalDocumentCommand extends DocumentIdentity {
   readonly currentVersionId: string;
   readonly title: string;
@@ -988,6 +1002,7 @@ export interface LocalDesktopCommandClient {
   getWorkspaceHome(query: WorkspaceHomeQuery): Promise<WorkspaceHomeResult>;
   getDocumentNavigator(query: DocumentNavigatorQuery): Promise<DocumentNavigatorResult>;
   createDocument(command: CreateLocalDocumentCommand): Promise<CreateLocalDocumentResult>;
+  deleteDocument(command: DeleteLocalDocumentCommand): Promise<DeleteLocalDocumentResult>;
   renameDocument(command: RenameLocalDocumentCommand): Promise<RenameLocalDocumentResult>;
   getCurrentDocument(query: CurrentDocumentQuery): Promise<CurrentDocumentView>;
   saveDocumentRevision(command: SaveDocumentRevisionCommand): Promise<SaveDocumentRevisionResult>;
@@ -1112,6 +1127,14 @@ export function createLocalDesktopCommandClient(
       return callLocalDesktopCommand<CreateLocalDocumentResult>(
         transport,
         "create_document",
+        command,
+      );
+    },
+
+    deleteDocument(command) {
+      return callLocalDesktopCommand<DeleteLocalDocumentResult>(
+        transport,
+        "delete_document",
         command,
       );
     },

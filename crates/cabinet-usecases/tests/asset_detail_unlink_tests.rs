@@ -1,6 +1,9 @@
 use cabinet_domain::asset::{
     AssetAssociation, AssetCatalogRecord, AssetExtractionStatus, AssetFileName, AssetId,
-    AssetMediaType, AssetMetadata, AssetPreviewCapability,
+    AssetLifecycleState, AssetMediaType, AssetMetadata, AssetPreviewCapability,
+};
+use cabinet_domain::asset_search_projection_work::{
+    AssetSearchProjectionWork, AssetSearchProjectionWorkState,
 };
 use cabinet_domain::document::DocumentId;
 use cabinet_domain::workspace::WorkspaceId;
@@ -9,13 +12,24 @@ use cabinet_ports::asset_association_catalog::{
     AssetAssociationUnlinkOutcome,
 };
 use cabinet_ports::asset_metadata_catalog::{
-    AssetMetadataCatalog, AssetMetadataCatalogError, AssetMetadataPage, AssetMetadataPutOutcome,
+    AssetMetadataArchiveOutcome, AssetMetadataCatalog, AssetMetadataCatalogError,
+    AssetMetadataPage, AssetMetadataPutOutcome, AssetMetadataRemoveOutcome,
+};
+use cabinet_ports::asset_search_projection_recovery::{
+    AssetSearchProjectionRecoveryError, AssetSearchProjectionRecoveryRecordOutcome,
+    AssetSearchProjectionRecoveryRepository,
+};
+use cabinet_ports::asset_search_projection_work::{
+    AssetSearchProjectionEnqueueOutcome, AssetSearchProjectionWorkRepository,
+    AssetSearchProjectionWorkRepositoryError,
 };
 use cabinet_ports::document_existence::{DocumentExistenceError, DocumentExistenceReader};
 use cabinet_usecases::asset_lifecycle::{
-    AssetLifecycleProductEvent, AssetLifecycleProductLogger, GetAssetDetailInput,
-    GetAssetDetailUsecase, LinkAssetInput, LinkAssetUsecase, ListWorkspaceAssetsInput,
-    ListWorkspaceAssetsUsecase, UnlinkAssetInput, UnlinkAssetUsecase,
+    ArchiveAssetMetadataInput, ArchiveAssetMetadataUsecase, AssetLifecycleProductEvent,
+    AssetLifecycleProductLogger, GetAssetDetailInput, GetAssetDetailUsecase, LinkAssetInput,
+    LinkAssetUsecase, ListWorkspaceAssetsInput, ListWorkspaceAssetsUsecase,
+    RemoveAssetMetadataInput, RemoveAssetMetadataUsecase, SearchProjectionHandoff,
+    UnlinkAssetInput, UnlinkAssetUsecase,
 };
 
 #[test]
@@ -135,17 +149,119 @@ fn unlink_is_idempotent_preserves_other_links_and_emits_safe_product_event_once(
     assert!(first.removed());
     assert!(!second.removed());
     assert_eq!(second.remaining_references(), 1);
-    assert!(
-        metadata
-            .get(&WorkspaceId::new("workspace-1").expect("workspace"), &asset)
-            .expect("metadata")
-            .is_some()
-    );
+    assert!(metadata
+        .get(&WorkspaceId::new("workspace-1").expect("workspace"), &asset)
+        .expect("metadata")
+        .is_some());
     assert_eq!(logger.events.len(), 1);
     assert!(matches!(
         logger.events[0],
         AssetLifecycleProductEvent::Unlinked { .. }
     ));
+}
+
+#[test]
+fn metadata_remove_requires_no_references_and_enqueues_a_tombstone_after_commit() {
+    let root = temp_root("remove");
+    let (mut metadata, mut associations, asset) = seed(&root);
+    associations.0.clear();
+    let mut queue = ProjectionQueue::default();
+    let output = RemoveAssetMetadataUsecase::new()
+        .execute(
+            RemoveAssetMetadataInput::new("workspace-1", asset.as_str()).unwrap(),
+            &mut metadata,
+            &associations,
+            &mut queue,
+            &mut Recovery::default(),
+        )
+        .unwrap();
+    assert!(output.removed());
+    assert_eq!(output.handoff(), SearchProjectionHandoff::Enqueued);
+    assert!(metadata.0.is_empty());
+    assert_eq!(queue.work.len(), 1);
+
+    let (mut metadata, mut associations, asset) = seed(&root);
+    associations.0.clear();
+    let output = RemoveAssetMetadataUsecase::new()
+        .execute(
+            RemoveAssetMetadataInput::new("workspace-1", asset.as_str()).unwrap(),
+            &mut metadata,
+            &associations,
+            &mut ProjectionQueue {
+                fail: true,
+                ..ProjectionQueue::default()
+            },
+            &mut Recovery::default(),
+        )
+        .unwrap();
+    assert_eq!(output.handoff(), SearchProjectionHandoff::RecoveryRequired);
+    assert!(metadata.0.is_empty());
+
+    let (mut metadata, associations, asset) = seed(&root);
+    let result = RemoveAssetMetadataUsecase::new().execute(
+        RemoveAssetMetadataInput::new("workspace-1", asset.as_str()).unwrap(),
+        &mut metadata,
+        &associations,
+        &mut ProjectionQueue::default(),
+        &mut Recovery::default(),
+    );
+    assert_eq!(
+        result.unwrap_err(),
+        cabinet_usecases::asset_lifecycle::AssetLifecycleError::AssetStillReferenced
+    );
+    assert_eq!(metadata.0.len(), 1);
+}
+
+#[test]
+fn metadata_archive_enqueues_tombstone_after_canonical_lifecycle_commit() {
+    let root = temp_root("archive");
+    let (mut metadata, associations, asset) = seed(&root);
+    let mut queue = ProjectionQueue::default();
+
+    let output = ArchiveAssetMetadataUsecase::new()
+        .execute(
+            ArchiveAssetMetadataInput::new("workspace-1", asset.as_str()).expect("input"),
+            &mut metadata,
+            &mut queue,
+            &mut Recovery::default(),
+        )
+        .expect("archive");
+
+    assert!(output.archived());
+    assert_eq!(output.handoff(), SearchProjectionHandoff::Enqueued);
+    assert_eq!(metadata.0[0].lifecycle(), AssetLifecycleState::Archived);
+    assert_eq!(queue.work.len(), 1);
+    assert_eq!(associations.0.len(), 2);
+
+    let output = ArchiveAssetMetadataUsecase::new()
+        .execute(
+            ArchiveAssetMetadataInput::new("workspace-1", asset.as_str()).expect("input"),
+            &mut metadata,
+            &mut queue,
+            &mut Recovery::default(),
+        )
+        .expect("duplicate archive");
+    assert!(!output.archived());
+    assert_eq!(output.handoff(), SearchProjectionHandoff::AlreadyExists);
+    assert_eq!(queue.work.len(), 1);
+
+    let (mut metadata, _, asset) = seed(&root);
+    let mut failed_recovery = Recovery::default();
+    let output = ArchiveAssetMetadataUsecase::new()
+        .execute(
+            ArchiveAssetMetadataInput::new("workspace-1", asset.as_str()).expect("input"),
+            &mut metadata,
+            &mut ProjectionQueue {
+                fail: true,
+                ..ProjectionQueue::default()
+            },
+            &mut failed_recovery,
+        )
+        .expect("archive recovery handoff");
+    assert!(output.archived());
+    assert_eq!(output.handoff(), SearchProjectionHandoff::RecoveryRequired);
+    assert_eq!(metadata.0[0].lifecycle(), AssetLifecycleState::Archived);
+    assert_eq!(failed_recovery.records.len(), 1);
 }
 
 struct ExistingDocument;
@@ -217,6 +333,40 @@ impl AssetMetadataCatalog for FakeMetadata {
             .find(|record| record.metadata().id() == asset)
             .cloned())
     }
+    fn remove(
+        &mut self,
+        _: &WorkspaceId,
+        asset: &AssetId,
+    ) -> Result<AssetMetadataRemoveOutcome, AssetMetadataCatalogError> {
+        let before = self.0.len();
+        self.0.retain(|record| record.metadata().id() != asset);
+        Ok(if self.0.len() == before {
+            AssetMetadataRemoveOutcome::NotPresent
+        } else {
+            AssetMetadataRemoveOutcome::Removed
+        })
+    }
+    fn archive(
+        &mut self,
+        _: &WorkspaceId,
+        asset: &AssetId,
+    ) -> Result<AssetMetadataArchiveOutcome, AssetMetadataCatalogError> {
+        let Some(index) = self
+            .0
+            .iter()
+            .position(|record| record.metadata().id() == asset)
+        else {
+            return Ok(AssetMetadataArchiveOutcome::NotPresent);
+        };
+        if self.0[index].lifecycle() == AssetLifecycleState::Archived {
+            return Ok(AssetMetadataArchiveOutcome::AlreadyArchived);
+        }
+        self.0[index] = self.0[index]
+            .clone()
+            .with_lifecycle(AssetLifecycleState::Archived)
+            .map_err(|_| AssetMetadataCatalogError::Conflict)?;
+        Ok(AssetMetadataArchiveOutcome::Archived)
+    }
     fn list(
         &self,
         _: &WorkspaceId,
@@ -228,6 +378,74 @@ impl AssetMetadataCatalog for FakeMetadata {
             self.0.clone(),
             Some("next-cursor".to_string()),
         ))
+    }
+}
+
+#[derive(Default)]
+struct ProjectionQueue {
+    work: Vec<AssetSearchProjectionWork>,
+    fail: bool,
+}
+
+#[derive(Default)]
+struct Recovery {
+    records: Vec<cabinet_domain::asset_search_projection_work::AssetSearchProjectionRecovery>,
+}
+impl AssetSearchProjectionRecoveryRepository for Recovery {
+    fn record(
+        &mut self,
+        recovery: cabinet_domain::asset_search_projection_work::AssetSearchProjectionRecovery,
+    ) -> Result<AssetSearchProjectionRecoveryRecordOutcome, AssetSearchProjectionRecoveryError>
+    {
+        self.records.push(recovery);
+        Ok(AssetSearchProjectionRecoveryRecordOutcome::Recorded)
+    }
+    fn list_pending(
+        &self,
+        _: usize,
+    ) -> Result<
+        Vec<cabinet_domain::asset_search_projection_work::AssetSearchProjectionRecovery>,
+        AssetSearchProjectionRecoveryError,
+    > {
+        Ok(Vec::new())
+    }
+    fn complete(
+        &mut self,
+        _: cabinet_domain::asset_search_projection_work::AssetSearchProjectionRecovery,
+    ) -> Result<(), AssetSearchProjectionRecoveryError> {
+        Ok(())
+    }
+}
+
+impl AssetSearchProjectionWorkRepository for ProjectionQueue {
+    fn enqueue(
+        &mut self,
+        work: AssetSearchProjectionWork,
+    ) -> Result<AssetSearchProjectionEnqueueOutcome, AssetSearchProjectionWorkRepositoryError> {
+        if self.fail {
+            return Err(AssetSearchProjectionWorkRepositoryError::StorageUnavailable);
+        }
+        self.work.push(work);
+        Ok(AssetSearchProjectionEnqueueOutcome::Enqueued)
+    }
+    fn get(
+        &self,
+        _: &AssetSearchProjectionWork,
+    ) -> Result<Option<AssetSearchProjectionWork>, AssetSearchProjectionWorkRepositoryError> {
+        Ok(None)
+    }
+    fn replace(
+        &mut self,
+        _: AssetSearchProjectionWork,
+        _: AssetSearchProjectionWorkState,
+    ) -> Result<(), AssetSearchProjectionWorkRepositoryError> {
+        unreachable!()
+    }
+    fn list_resumable(
+        &self,
+        _: usize,
+    ) -> Result<Vec<AssetSearchProjectionWork>, AssetSearchProjectionWorkRepositoryError> {
+        Ok(Vec::new())
     }
 }
 

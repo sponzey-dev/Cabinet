@@ -1,0 +1,73 @@
+{
+  "phase": "revision-guidance-restart",
+  "profileGeneration": "new-owned-fixture-after-missing-old-root",
+  "appDigest": "770a555e4b85290ea0245be7849cd0f570ff38a794211b07ba860dff8d5233aa",
+  "sourceFingerprint": "c9a32ec2471dc2e90c324f8147ae8892aa5453ae80c6f2c7eb6e63d0549c394d",
+  "currentDocuments": 3,
+  "currentCommittedHistorySearchGraphExact": true,
+  "documents": [
+    {
+      "alias": "source",
+      "bytes": 310,
+      "sha256": "e9f08838d6c1328606373f50b2de66b517afa954c48f966622f82bf56d0ffc9f",
+      "historyCount": 8,
+      "historyBodySha256": [
+        "479b076cd3a8bd35ea44eae727a30a48f00c85532e73e6a44f9a39409873b9d4",
+        "098d2af57db498e3a9c817b40e9b70069b428fb1e95773b91382749e33f6137a",
+        "098d2af57db498e3a9c817b40e9b70069b428fb1e95773b91382749e33f6137a",
+        "852f3ca834a435eee00ca433b5a220f898104a2337a1083bbd3bc991ffe94c0a",
+        "852f3ca834a435eee00ca433b5a220f898104a2337a1083bbd3bc991ffe94c0a",
+        "e9f08838d6c1328606373f50b2de66b517afa954c48f966622f82bf56d0ffc9f",
+        "e9f08838d6c1328606373f50b2de66b517afa954c48f966622f82bf56d0ffc9f",
+        "e9f08838d6c1328606373f50b2de66b517afa954c48f966622f82bf56d0ffc9f"
+      ],
+      "hasSyntheticAssociation": false,
+      "exactSource": true,
+      "exactSourceIgnoringTerminalWhitespace": true,
+      "fullFragmentPreserved": true
+    },
+    {
+      "alias": "target",
+      "bytes": 197,
+      "sha256": "09a954b57ede65a896064908ddeece5f67f3a63330d1bad13c1d8d7bb9e10838",
+      "historyCount": 5,
+      "historyBodySha256": [
+        "479b076cd3a8bd35ea44eae727a30a48f00c85532e73e6a44f9a39409873b9d4",
+        "530d0dbcf58ba6d1b7b3a1f26e12c58ea45977d547c479eb49f1763131bcb3df",
+        "530d0dbcf58ba6d1b7b3a1f26e12c58ea45977d547c479eb49f1763131bcb3df",
+        "e03c9c0036ddfc0450a580e11c5564bf6df8dfdcefd3b018a7f6c6fcf9058c0a",
+        "09a954b57ede65a896064908ddeece5f67f3a63330d1bad13c1d8d7bb9e10838"
+      ],
+      "hasSyntheticAssociation": true,
+      "exactTarget": true
+    },
+    {
+      "alias": "chain",
+      "bytes": 98,
+      "sha256": "55042cc49dbab094e262aaa82e61fb13043a52de8e73d273b25dbc89186e672f",
+      "historyCount": 6,
+      "historyBodySha256": [
+        "479b076cd3a8bd35ea44eae727a30a48f00c85532e73e6a44f9a39409873b9d4",
+        "7cf672afb9ed0f499bc576060a22975570c1d28da2901ae1d567bb9079e34d7d",
+        "1bdc413a1745774b42a55179ab05efb653bef868e22cb70773184845868ccb78",
+        "3971a53d95bd5510c53fb115dd4e113e570d3ad690c49194053dfdf948c68913",
+        "3971a53d95bd5510c53fb115dd4e113e570d3ad690c49194053dfdf948c68913",
+        "55042cc49dbab094e262aaa82e61fb13043a52de8e73d273b25dbc89186e672f"
+      ],
+      "hasSyntheticAssociation": true,
+      "exactChain": true
+    }
+  ],
+  "sourceBlockAccepted": true,
+  "oldProfileContinuity": "NOT_CLAIMED",
+  "actualHumanIme": "PRIOR_OTHER_ARTIFACT_NOT_RETESTED",
+  "readOnlyObserver": true,
+  "rawContentOrIdentitiesLogged": false,
+  "priorSnapshotsPreserved": true,
+  "originalObjectPreserved": true,
+  "assetMetadataCount": 1,
+  "assetAssociationCount": 2,
+  "revisionStageAccepted": true,
+  "exactRemainingSharedReferences": true,
+  "noWrite": true
+}

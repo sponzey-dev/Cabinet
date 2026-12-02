@@ -1,0 +1,36 @@
+✖ commit is produced only for the current ready selectable range (1.336583ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 401.069416
+
+✖ failing tests:
+
+test at apps/desktop/tests/crepe_wikilink_suggestion_plugin_tests.ts:55:1
+✖ commit is produced only for the current ready selectable range (1.336583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + {
+  +   from: 3,
+  +   insertionText: '[[캐비닛 설계]]',
+  +   to: 7
+  + }
+  - undefined
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/crepe_wikilink_suggestion_plugin_tests.ts:76:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { from: 3, to: 7, insertionText: '[[캐비닛 설계]]' },
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

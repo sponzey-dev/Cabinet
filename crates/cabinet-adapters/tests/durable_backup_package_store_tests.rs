@@ -25,6 +25,139 @@ fn newer_clock() -> u64 {
 }
 
 #[test]
+fn snapshot_build_rejects_busy_authority_and_admitted_view_requires_exact_origin() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository;
+    use cabinet_adapters::local_workspace_mutation_claim::LocalWorkspaceMutationClaim;
+    use cabinet_usecases::workspace_asset_mutation_guard::{
+        AcquireWorkspaceAssetMutationGuardUsecase, WorkspaceAssetMutationScope,
+    };
+    let fixture = Fixture::new("snapshot-admission");
+    fixture.seed_complete_workspace();
+    let claims = LocalWorkspaceMutationClaim::new(fixture.root.clone());
+    let journal = DurableAssetOriginalDeletionOperationRepository::new(fixture.root.clone());
+    let guard = AcquireWorkspaceAssetMutationGuardUsecase::new()
+        .execute(
+            &workspace(),
+            WorkspaceAssetMutationScope::WorkspaceSnapshot,
+            &claims,
+            &journal,
+        )
+        .unwrap();
+    let mut store = fixture.store();
+    assert_eq!(
+        store.build_package(&workspace(), &package()),
+        Err(BackupPackageStoreError::Conflict)
+    );
+    assert!(!fixture.root.join("backup-packages").exists());
+    let clone = LocalWorkspaceMutationClaim::new(fixture.root.clone());
+    assert!(matches!(
+        store.with_snapshot_admission(&guard, &clone),
+        Err(BackupPackageStoreError::Conflict)
+    ));
+    let foreign = Fixture::new("snapshot-foreign");
+    assert!(matches!(
+        foreign.store().with_snapshot_admission(&guard, &claims),
+        Err(BackupPackageStoreError::Conflict)
+    ));
+    let mut admitted = store.with_snapshot_admission(&guard, &claims).unwrap();
+    assert_eq!(
+        admitted.build_package(&WorkspaceId::new("workspace-other").unwrap(), &package()),
+        Err(BackupPackageStoreError::Conflict)
+    );
+    assert!(!fixture.root.join("backup-packages").exists());
+    let manifest = admitted.build_package(&workspace(), &package()).unwrap();
+    assert!(admitted
+        .validate_package(&workspace(), &package(), &manifest)
+        .unwrap()
+        .is_valid());
+    assert_eq!(
+        store.inspect_manifest(&workspace(), &package()).unwrap(),
+        manifest
+    );
+}
+
+#[test]
+fn snapshot_build_rejects_related_reservation_or_corrupt_journal_but_allows_unrelated_workspace() {
+    use cabinet_adapters::durable_asset_original_deletion_operation_repository::DurableAssetOriginalDeletionOperationRepository as Journal;
+    use cabinet_domain::{
+        asset::AssetId,
+        asset_original_deletion_operation::{
+            AssetOriginalDeletionOperation, AssetOriginalDeletionOperationId,
+            AssetOriginalDeletionState,
+        },
+    };
+    use cabinet_ports::asset_original_deletion_operation_repository::AssetOriginalDeletionOperationRepository;
+    for mode in 0..3 {
+        let fixture = Fixture::new(&format!("snapshot-reservation-{mode}"));
+        fixture.seed_complete_workspace();
+        let reserved_workspace = if mode == 1 {
+            WorkspaceId::new("workspace-other").unwrap()
+        } else {
+            workspace()
+        };
+        Journal::new(fixture.root.clone())
+            .reserve(
+                AssetOriginalDeletionOperation::restore(
+                    AssetOriginalDeletionOperationId::new("pending-delete").unwrap(),
+                    reserved_workspace,
+                    AssetId::from_sha256_hex(&"d".repeat(64)).unwrap(),
+                    1,
+                    AssetOriginalDeletionState::Reserving,
+                    None,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        if mode == 2 {
+            let root = fixture
+                .root
+                .join("operations/asset-original-deletion/records");
+            let directory = fs::read_dir(root).unwrap().next().unwrap().unwrap().path();
+            let record = fs::read_dir(directory)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path();
+            fs::write(record, b"synthetic corrupt journal").unwrap();
+        }
+        let result = fixture.store().build_package(&workspace(), &package());
+        if mode == 1 {
+            assert!(result.is_ok(), "unrelated reservation: {result:?}");
+        } else {
+            assert!(result.is_err(), "related/corrupt admission: {result:?}");
+            assert!(!fixture.root.join("backup-packages").exists());
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn snapshot_build_rejects_redirected_source_parent_and_package_parent() {
+    use std::os::unix::fs::symlink;
+    for destination in [false, true] {
+        let fixture = Fixture::new("snapshot-parent-link");
+        fixture.seed_complete_workspace();
+        let foreign = Fixture::new("snapshot-parent-target");
+        if destination {
+            symlink(&foreign.root, fixture.root.join("backup-packages")).unwrap();
+        } else {
+            let source = fixture.root.join("assets");
+            let target = foreign.root.join("moved-assets");
+            fs::rename(&source, &target).unwrap();
+            symlink(&target, &source).unwrap();
+        }
+        let entries_before = fs::read_dir(&foreign.root).unwrap().count();
+        assert_eq!(
+            fixture.store().build_package(&workspace(), &package()),
+            Err(BackupPackageStoreError::CorruptedPackage)
+        );
+        assert_eq!(fs::read_dir(&foreign.root).unwrap().count(), entries_before);
+        assert!(!fixture.package_root().exists());
+    }
+}
+
+#[test]
 fn catalog_pages_newest_first_and_survives_adapter_restart() {
     let fixture = Fixture::new("catalog-restart");
     fixture.seed_complete_workspace();
@@ -82,6 +215,43 @@ fn catalog_rejects_noncanonical_cursor_and_corrupt_package_entry() {
 
 #[cfg(unix)]
 #[test]
+fn catalog_rejects_redirected_workspace_directory() {
+    use std::os::unix::fs::symlink;
+
+    let fixture = Fixture::new("catalog-redirected-workspace");
+    let outside = fixture.root.join("outside-catalog");
+    fs::create_dir_all(&outside).unwrap();
+    let workspace_root = fixture.package_root().parent().unwrap().to_path_buf();
+    fs::create_dir_all(workspace_root.parent().unwrap()).unwrap();
+    symlink(&outside, &workspace_root).unwrap();
+
+    assert_eq!(
+        fixture.store().list_backup_packages(&workspace(), None, 1),
+        Err(BackupCatalogError::CorruptedCatalog),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn catalog_rejects_redirected_manifest() {
+    use std::os::unix::fs::symlink;
+
+    let fixture = Fixture::new("catalog-redirected-manifest");
+    fixture.seed_complete_workspace();
+    fixture.store().build_package(&workspace(), &package()).unwrap();
+    let manifest = fixture.package_root().join("manifest.tsv");
+    let outside = fixture.root.join("outside-manifest");
+    fs::rename(&manifest, &outside).unwrap();
+    symlink(&outside, &manifest).unwrap();
+
+    assert_eq!(
+        fixture.store().list_backup_packages(&workspace(), None, 1),
+        Err(BackupCatalogError::CorruptedCatalog),
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn catalog_rejects_symlink_package_without_following_it() {
     use std::os::unix::fs::symlink;
 
@@ -126,11 +296,9 @@ fn package_build_covers_authoritative_data_and_validates_after_restart() {
         );
         assert!(entry.byte_count() > 0);
     }
-    assert!(
-        package_root(&fixture)
-            .join("data/current_documents/.version-pointers/doc/current.pointer")
-            .is_file()
-    );
+    assert!(package_root(&fixture)
+        .join("data/current_documents/.version-pointers/doc/current.pointer")
+        .is_file());
     assert_eq!(fixture.source_fingerprint(), source_before);
     let package_root = fixture.package_root();
     assert!(package_root.join("manifest.tsv").is_file());
@@ -142,11 +310,70 @@ fn package_build_covers_authoritative_data_and_validates_after_restart() {
         .inspect_manifest(&workspace, &package)
         .expect("inspect after restart");
     assert_eq!(inspected, manifest);
-    assert!(
-        restarted
-            .validate_package(&workspace, &package, &inspected)
-            .expect("validate")
-            .is_valid()
+    assert!(restarted
+        .validate_package(&workspace, &package, &inspected)
+        .expect("validate")
+        .is_valid());
+}
+
+#[test]
+fn backup_after_asset_deletion_omits_bytes_and_preserves_existing_export() {
+    let fixture = Fixture::new("deleted-asset-backups");
+    fixture.seed_complete_workspace();
+    let workspace = workspace();
+    let before_delete = BackupJobId::new("backup-before-delete").expect("package id");
+    let after_delete = BackupJobId::new("backup-after-delete").expect("package id");
+    let mut store = fixture.store_with_clock(fixed_clock);
+
+    store
+        .build_package(&workspace, &before_delete)
+        .expect("initial backup");
+    let prior_export = collect_package_files(&fixture.package_root_for(&before_delete));
+
+    let workspace_hex = hex(workspace.as_str());
+    fs::remove_file(
+        fixture
+            .root
+            .join("assets/objects")
+            .join(&workspace_hex)
+            .join("aa/asset.bin"),
+    )
+    .expect("remove deleted asset bytes");
+    fs::remove_file(
+        fixture
+            .root
+            .join("assets/metadata")
+            .join(&workspace_hex)
+            .join("asset.asset"),
+    )
+    .expect("remove deleted asset metadata");
+    fs::remove_file(
+        fixture
+            .root
+            .join("assets/associations")
+            .join(&workspace_hex)
+            .join("by-asset/asset/doc.link"),
+    )
+    .expect("remove deleted asset association");
+
+    let manifest = store
+        .build_package(&workspace, &after_delete)
+        .expect("backup after deletion");
+    let asset_objects = manifest
+        .entry(BackupDataClass::AssetObjects)
+        .expect("asset objects entry");
+    assert_eq!(asset_objects.record_count(), 0);
+    assert_eq!(asset_objects.byte_count(), 0);
+    assert!(collect_package_files(
+        &fixture
+            .package_root_for(&after_delete)
+            .join("data/asset_objects")
+    )
+    .is_empty());
+    assert_eq!(
+        collect_package_files(&fixture.package_root_for(&before_delete)),
+        prior_export,
+        "a previously created export is an immutable snapshot"
     );
 }
 
@@ -192,6 +419,63 @@ fn package_creation_time_is_injected_persisted_and_legacy_compatible() {
             .created_at_epoch_ms(),
         None
     );
+}
+
+#[test]
+fn schema_one_package_without_capture_metadata_remains_valid() {
+    let fixture = Fixture::new("legacy-capture-absence");
+    fixture.seed_complete_workspace();
+    let manifest = fixture
+        .store()
+        .build_package(&workspace(), &package())
+        .expect("package");
+    let package_root = fixture.package_root();
+    fs::remove_dir_all(package_root.join("data/capture_inbox_metadata")).unwrap();
+    let manifest_path = package_root.join("manifest.tsv");
+    let manifest_text = fs::read_to_string(&manifest_path).unwrap();
+    let legacy = manifest_text
+        .replace("schema\t2\n", "schema\t1\n")
+        .lines()
+        .filter(|line| !line.contains("capture_inbox_metadata"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&manifest_path, format!("{legacy}\n")).unwrap();
+
+    let mut restarted = fixture.store();
+    let inspected = restarted
+        .inspect_manifest(&workspace(), &package())
+        .unwrap();
+    assert_eq!(inspected.schema_version(), 1);
+    assert!(inspected
+        .entry(BackupDataClass::CaptureInboxMetadata)
+        .is_none());
+    assert!(restarted
+        .validate_package(&workspace(), &package(), &inspected)
+        .unwrap()
+        .is_valid());
+    assert_eq!(manifest.schema_version(), 2);
+}
+
+#[test]
+fn unsupported_future_manifest_fails_closed_without_mutating_authoritative_workspace() {
+    let fixture = Fixture::new("future-schema");
+    fixture.seed_complete_workspace();
+    let mut store = fixture.store();
+    store
+        .build_package(&workspace(), &package())
+        .expect("build current schema package");
+    let authoritative_before = fixture.source_fingerprint();
+    let manifest_path = fixture.package_root().join("manifest.tsv");
+    let current_manifest = fs::read_to_string(&manifest_path).expect("current manifest");
+    let future_manifest = current_manifest.replacen("schema\t2\n", "schema\t3\n", 1);
+    assert_ne!(future_manifest, current_manifest);
+    fs::write(&manifest_path, &future_manifest).expect("write unsupported manifest");
+
+    let inspected = fixture.store().inspect_manifest(&workspace(), &package());
+
+    assert_eq!(inspected, Err(BackupPackageStoreError::CorruptedPackage));
+    assert_eq!(fixture.source_fingerprint(), authoritative_before);
+    assert_eq!(fs::read_to_string(manifest_path).unwrap(), future_manifest);
 }
 
 #[test]
@@ -369,6 +653,10 @@ impl Fixture {
             b"schema\t1\nassociation",
         );
         self.write(
+            &format!("capture-note/inbox/{workspace_hex}/capture.json"),
+            b"{\"schema_version\":1}",
+        );
+        self.write(
             &format!("graph-projections/{workspace_hex}/doc.snapshot"),
             b"rebuildable graph projection",
         );
@@ -385,10 +673,14 @@ impl Fixture {
     }
 
     fn package_root(&self) -> PathBuf {
+        self.package_root_for(&package())
+    }
+
+    fn package_root_for(&self, package: &BackupJobId) -> PathBuf {
         self.root
             .join("backup-packages")
             .join(hex("workspace-1"))
-            .join(hex("package-1"))
+            .join(hex(package.as_str()))
     }
 
     fn source_fingerprint(&self) -> Vec<(String, Vec<u8>)> {
@@ -408,6 +700,13 @@ impl Fixture {
 
 fn package_root(fixture: &Fixture) -> PathBuf {
     fixture.package_root()
+}
+
+fn collect_package_files(root: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut values = Vec::new();
+    collect_files(root, root, &mut values);
+    values.sort_by(|left, right| left.0.cmp(&right.0));
+    values
 }
 
 impl Drop for Fixture {

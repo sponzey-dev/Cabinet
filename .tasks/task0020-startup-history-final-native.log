@@ -1,0 +1,3 @@
+packaged_data_preservation=passed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true
+packaged_data_preservation_restart=passed fixture_fingerprint=shared-attachment-delete-restore-backup-v2 delete_current_absent=true history_preserved=true shared_asset_preserved=true projection_drained=true
+packaged_local_rest_smoke=passed fixture_fingerprint=packaged-local-rest-current-v1 operations=enable,search,read,disable external_runtime_required=false

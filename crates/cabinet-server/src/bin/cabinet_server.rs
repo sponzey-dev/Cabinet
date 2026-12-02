@@ -1,14 +1,57 @@
-use cabinet_server::adapter::{HttpMethod, ServerRequest, handle_request};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use cabinet_adapters::{
+    durable_knowledge_access_audit::DurableKnowledgeAccessAudit,
+    in_memory_knowledge_access_rate_limit::{
+        InMemoryKnowledgeAccessRateLimit, KnowledgeAccessRateLimitClock,
+        KnowledgeAccessRateLimitPolicy,
+    },
+};
+use cabinet_domain::document::DocumentBodyPolicy;
+use cabinet_platform::personal_local_knowledge_ports::PersonalLocalKnowledgePorts;
+use cabinet_server::adapter::{handle_request, HttpMethod, ServerRequest};
 use cabinet_server::bootstrap::{ProcessEnvironmentSource, ServerBootstrapReader};
 use cabinet_server::composition::build_server_composition;
 use cabinet_server::e2e_http::run_self_host_e2e_http_server;
-use cabinet_server::health::{NoopServerHealthProductLogger, build_local_dev_health_target};
+use cabinet_server::health::{build_local_dev_health_target, NoopServerHealthProductLogger};
+use cabinet_server::mcp_knowledge_access_guard::McpKnowledgeAccessGuard;
+use cabinet_server::mcp_knowledge_session::McpKnowledgeSession;
+use cabinet_server::mcp_knowledge_tool_executor::McpKnowledgePorts;
+use cabinet_server::mcp_process_configuration::McpPersonalLocalProcessConfiguration;
+use cabinet_server::mcp_stdio_runtime::{run_mcp_bootstrap_stdio, run_mcp_stdio_session};
 use cabinet_server::package_smoke::{
-    SelfHostServerPackageSmokeInput, run_self_host_server_package_smoke,
+    run_self_host_server_package_smoke, SelfHostServerPackageSmokeInput,
 };
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|argument| argument == "--mcp-stdio") {
+        match McpPersonalLocalProcessConfiguration::from_process_arguments(&args) {
+            Ok(Some(configuration)) => {
+                let result = run_personal_local_mcp_stdio(&configuration);
+                if result.is_err() {
+                    eprintln!("product_log_event=mcp_stdio.failed");
+                    eprintln!("error_code=MCP_STDIO_RUNTIME_FAILED");
+                    std::process::exit(5);
+                }
+            }
+            Ok(None) => {
+                if run_mcp_bootstrap_stdio(std::io::stdin().lock(), &mut std::io::stdout().lock())
+                    .is_err()
+                {
+                    eprintln!("product_log_event=mcp_stdio.failed");
+                    eprintln!("error_code=MCP_STDIO_RUNTIME_FAILED");
+                    std::process::exit(5);
+                }
+            }
+            Err(_) => {
+                eprintln!("product_log_event=mcp_stdio.configuration_failed");
+                eprintln!("error_code=MCP_STDIO_CONFIGURATION_INVALID");
+                std::process::exit(5);
+            }
+        }
+        return;
+    }
     let run_e2e_http_server = args.iter().any(|argument| argument == "--e2e-http-server");
     let run_package_smoke = args
         .iter()
@@ -90,4 +133,40 @@ fn main() {
 
     println!("health_status_code={}", health_response.status_code());
     println!("health_body={}", health_response.body());
+}
+
+fn run_personal_local_mcp_stdio(
+    configuration: &McpPersonalLocalProcessConfiguration,
+) -> Result<(), ()> {
+    let body_policy = DocumentBodyPolicy::new(10 * 1024 * 1024).map_err(|_| ())?;
+    let ports = PersonalLocalKnowledgePorts::open(configuration.app_data_root(), body_policy)
+        .map_err(|_| ())?;
+    let rate_limit = InMemoryKnowledgeAccessRateLimit::new(
+        KnowledgeAccessRateLimitPolicy::new(120, 60, 1).map_err(|_| ())?,
+        SystemMcpRateLimitClock,
+    );
+    let mut audit = DurableKnowledgeAccessAudit::new(configuration.app_data_root().to_path_buf());
+    let guard = McpKnowledgeAccessGuard::new(&rate_limit, &mut audit).map_err(|_| ())?;
+    let mut session = McpKnowledgeSession::with_access_guard(
+        configuration.context().clone(),
+        McpKnowledgePorts::new(&ports, &ports, &ports, &ports).with_asset_metadata(&ports),
+        guard,
+    );
+    run_mcp_stdio_session(
+        &mut session,
+        std::io::stdin().lock(),
+        &mut std::io::stdout().lock(),
+    )
+    .map_err(|_| ())
+}
+
+/// Process-local monotonic-enough epoch clock, owned only by MCP composition.
+struct SystemMcpRateLimitClock;
+impl KnowledgeAccessRateLimitClock for SystemMcpRateLimitClock {
+    fn now_seconds(&self) -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0)
+    }
 }

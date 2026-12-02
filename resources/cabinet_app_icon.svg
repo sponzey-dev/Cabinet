@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="100%" height="100%">
+  <defs>
+    <!-- Background Gradient: Deep Obsidian Slate -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="50%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#090D16" />
+    </linearGradient>
+
+    <!-- Subtle Top Rim Highlight -->
+    <linearGradient id="rimHighlight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0" />
+    </linearGradient>
+
+    <!-- Primary Cabinet Body Gradient -->
+    <linearGradient id="cabinetBody" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#334155" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+
+    <!-- Accent Drawer / Folder Tab Gradient (Electric Indigo to Cyan) -->
+    <linearGradient id="accentGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="50%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#4F46E5" />
+    </linearGradient>
+
+    <!-- Top Drawer Glass Surface -->
+    <linearGradient id="drawerFaceTop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#475569" />
+      <stop offset="100%" stop-color="#334155" />
+    </linearGradient>
+
+    <!-- Bottom Drawer Surface -->
+    <linearGradient id="drawerFaceBottom" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#334155" />
+      <stop offset="100%" stop-color="#1E293B" />
+    </linearGradient>
+
+    <!-- Handle Metallic Gradient -->
+    <linearGradient id="handleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#E2E8F0" />
+      <stop offset="50%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#CBD5E1" />
+    </linearGradient>
+
+    <!-- Drop Shadow for Cabinet -->
+    <filter id="cabinetShadow" x="-15%" y="-15%" width="130%" height="135%">
+      <feDropShadow dx="0" dy="28" stdDeviation="28" flood-color="#020617" flood-opacity="0.65" />
+    </filter>
+
+    <!-- Soft Glow behind Accent Tab -->
+    <filter id="tabGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="16" result="blur" />
+      <feComposite in="SourceGraphic" in2="blur" operator="over" />
+    </filter>
+  </defs>
+
+  <!-- macOS / iOS Squircle Base -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#bgGrad)" />
+  <rect x="34" y="34" width="956" height="956" rx="214" fill="none" stroke="url(#rimHighlight)" stroke-width="4" />
+
+  <!-- Subtle Radial Ambient Light -->
+  <circle cx="512" cy="360" r="380" fill="#38BDF8" opacity="0.06" />
+
+  <!-- Main Cabinet Group -->
+  <g filter="url(#cabinetShadow)">
+    <!-- Outer Cabinet Housing -->
+    <rect x="212" y="212" width="600" height="600" rx="92" fill="url(#cabinetBody)" stroke="#475569" stroke-width="4" />
+
+    <!-- Inner Recessed Cavity -->
+    <rect x="244" y="244" width="536" height="536" rx="68" fill="#0F172A" />
+
+    <!-- Peeking Organized File / Folder Tabs inside Top Drawer -->
+    <g transform="translate(0, -14)">
+      <!-- Back File Card -->
+      <path d="M312 310 C312 292, 326 278, 344 278 L460 278 C474 278, 484 286, 492 298 L504 310 L680 310 C698 310, 712 324, 712 342 L712 380 L312 380 Z" fill="#1E293B" stroke="#334155" stroke-width="3" />
+      <!-- Vibrant Accent File Card -->
+      <path d="M292 336 C292 318, 306 304, 324 304 L430 304 C444 304, 454 312, 462 324 L474 336 L700 336 C718 336, 732 350, 732 368 L732 410 L292 410 Z" fill="url(#accentGlow)" filter="url(#tabGlow)" />
+    </g>
+
+    <!-- Top Drawer Front -->
+    <g>
+      <rect x="268" y="356" width="488" height="192" rx="44" fill="url(#drawerFaceTop)" stroke="#64748B" stroke-width="3" />
+      <!-- Top Drawer Inner Bevel -->
+      <rect x="271" y="359" width="482" height="186" rx="41" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2" />
+      <!-- Top Drawer Pill Handle -->
+      <rect x="432" y="438" width="160" height="28" rx="14" fill="#0F172A" opacity="0.45" transform="translate(0, 6)" />
+      <rect x="432" y="438" width="160" height="28" rx="14" fill="url(#handleGrad)" />
+      <!-- Status Indicator Dot -->
+      <circle cx="704" cy="404" r="10" fill="#38BDF8" />
+    </g>
+
+    <!-- Bottom Drawer Front -->
+    <g>
+      <rect x="268" y="568" width="488" height="192" rx="44" fill="url(#drawerFaceBottom)" stroke="#475569" stroke-width="3" />
+      <!-- Bottom Drawer Inner Bevel -->
+      <rect x="271" y="571" width="482" height="186" rx="41" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="2" />
+      <!-- Bottom Drawer Pill Handle -->
+      <rect x="432" y="650" width="160" height="28" rx="14" fill="#020617" opacity="0.55" transform="translate(0, 6)" />
+      <rect x="432" y="650" width="160" height="28" rx="14" fill="url(#handleGrad)" opacity="0.9" />
+    </g>
+  </g>
+</svg>

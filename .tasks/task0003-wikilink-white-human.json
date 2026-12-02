@@ -1,0 +1,13 @@
+{
+  "appDigest": "66fa21d8122eebf0391f060d07f892dd9c9d495a7d1bed2ed3f977fa222c3e87",
+  "sourceFingerprint": "73df5e5a493f3fa9582ee940d8c2a3b8f9b61bb5e98b54c98ff354347a45e10c",
+  "userAnswer": "[[인수]] 이렇게 입력하니까 갑자기 창이 하얗게 변해버렸다",
+  "userScopeAnswer": "왼쪽 메뉴까지 창 전체가 하얘짐",
+  "actualWikilinkInput": "FAIL_WHITE_SCREEN",
+  "exactKeystrokeAndSuggestionSelectionSequence": "NOT_CONFIRMED",
+  "nativeProcessAtObservation": "ALIVE_NONTERMINAL",
+  "nativeUiObservation": "UNAVAILABLE_NATIVE_PIPE_AND_BROWSER_HOST",
+  "agentObservedWhitePixels": false,
+  "appOrOsCrashCause": "NOT_ESTABLISHED",
+  "wholeCase002": "INCOMPLETE"
+}

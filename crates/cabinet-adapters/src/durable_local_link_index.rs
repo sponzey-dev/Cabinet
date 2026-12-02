@@ -2,10 +2,12 @@ use crate::local_atomic_file::write_text_atomically;
 use cabinet_domain::document::{DocumentId, DocumentSlug, DocumentTitle};
 use cabinet_domain::link::{Backlink, DocumentLink, LinkTarget, SourceRange};
 use cabinet_domain::workspace::WorkspaceId;
+use cabinet_ports::knowledge_search::KnowledgeSourceRevision;
 use cabinet_ports::link_index::{
     BacklinkPage, BacklinkPageReader, BacklinkPageRequest, LinkIndex, LinkIndexError,
     LinkProjectionRecord,
 };
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs,
@@ -27,6 +29,65 @@ impl DurableLocalLinkIndex {
     fn path(&self, w: &WorkspaceId, d: &DocumentId) -> PathBuf {
         self.workspace_root(w)
             .join(format!("{}.snapshot", hex(d.as_str())))
+    }
+    fn revision_path(&self, w: &WorkspaceId) -> PathBuf {
+        self.root
+            .join("link-revisions")
+            .join(format!("{}.manifest", hex(w.as_str())))
+    }
+
+    /// Reads the write-side relation revision without scanning the link corpus.
+    pub fn current_relation_revision(
+        &self,
+        workspace_id: &WorkspaceId,
+    ) -> Result<KnowledgeSourceRevision, LinkIndexError> {
+        let content = fs::read_to_string(self.revision_path(workspace_id)).map_err(|error| {
+            if error.kind() == ErrorKind::NotFound {
+                LinkIndexError::CorruptedProjection
+            } else {
+                LinkIndexError::StorageUnavailable
+            }
+        })?;
+        let digest = decode_revision_manifest(&content)?;
+        KnowledgeSourceRevision::new(&format!("source-revision:v1:{digest}"))
+            .map_err(|_| LinkIndexError::CorruptedProjection)
+    }
+
+    fn replace_revision(
+        &self,
+        workspace_id: &WorkspaceId,
+        operation: &str,
+        document_id: &DocumentId,
+    ) -> Result<(), LinkIndexError> {
+        let previous = fs::read_to_string(self.revision_path(workspace_id))
+            .ok()
+            .map(|content| decode_revision_manifest(&content))
+            .transpose()?;
+        let projection_digest = self.projection_digest(workspace_id)?;
+        let mut hash = Sha256::new();
+        hash.update(b"cabinet-link-revision-v1");
+        hash.update(workspace_id.as_str().as_bytes());
+        hash.update(previous.as_deref().unwrap_or("genesis").as_bytes());
+        hash.update(operation.as_bytes());
+        hash.update(document_id.as_str().as_bytes());
+        hash.update(projection_digest.as_bytes());
+        let revision = format!("{:x}", hash.finalize());
+        let payload = format!("revision\t{revision}\nprojection_digest\t{projection_digest}\n");
+        let content = format!(
+            "{HEADER}\nchecksum\t{:016x}\n{payload}",
+            checksum(payload.as_bytes())
+        );
+        write_text_atomically(&self.revision_path(workspace_id), content)
+            .map(|_| ())
+            .map_err(|_| LinkIndexError::StorageUnavailable)
+    }
+
+    fn projection_digest(&self, workspace_id: &WorkspaceId) -> Result<String, LinkIndexError> {
+        let mut hash = Sha256::new();
+        for path in self.sorted_projection_paths(workspace_id)? {
+            hash.update(fs::read(&path).map_err(|_| LinkIndexError::StorageUnavailable)?);
+        }
+        Ok(format!("{:x}", hash.finalize()))
     }
     fn records(&self, w: &WorkspaceId) -> Result<Vec<LinkProjectionRecord>, LinkIndexError> {
         let entries = match fs::read_dir(self.workspace_root(w)) {
@@ -105,9 +166,10 @@ impl LinkIndex for DurableLocalLinkIndex {
         w: &WorkspaceId,
         r: LinkProjectionRecord,
     ) -> Result<(), LinkIndexError> {
-        write_text_atomically(&self.path(w, r.source_document_id()), encode(&r))
-            .map(|_| ())
-            .map_err(|_| LinkIndexError::StorageUnavailable)
+        let document_id = r.source_document_id().clone();
+        write_text_atomically(&self.path(w, &document_id), encode(&r))
+            .map_err(|_| LinkIndexError::StorageUnavailable)?;
+        self.replace_revision(w, "replace", &document_id)
     }
     fn delete_document_links(
         &mut self,
@@ -115,8 +177,8 @@ impl LinkIndex for DurableLocalLinkIndex {
         d: &DocumentId,
     ) -> Result<(), LinkIndexError> {
         match fs::remove_file(self.path(w, d)) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+            Ok(()) => self.replace_revision(w, "delete", d),
+            Err(e) if e.kind() == ErrorKind::NotFound => self.replace_revision(w, "delete", d),
             Err(_) => Err(LinkIndexError::StorageUnavailable),
         }
     }
@@ -248,6 +310,44 @@ fn decode(t: &str) -> Result<LinkProjectionRecord, LinkIndexError> {
         unresolved,
     )
     .map_err(|_| LinkIndexError::CorruptedProjection)
+}
+
+fn decode_revision_manifest(content: &str) -> Result<String, LinkIndexError> {
+    let mut lines = content.lines();
+    if lines.next() != Some(HEADER) {
+        return Err(LinkIndexError::CorruptedProjection);
+    }
+    let expected = lines
+        .next()
+        .and_then(|line| line.strip_prefix("checksum\t"))
+        .and_then(|value| u64::from_str_radix(value, 16).ok())
+        .ok_or(LinkIndexError::CorruptedProjection)?;
+    let remaining = lines.collect::<Vec<_>>();
+    let payload = if remaining.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", remaining.join("\n"))
+    };
+    if checksum(payload.as_bytes()) != expected {
+        return Err(LinkIndexError::CorruptedProjection);
+    }
+    let [revision, projection] = remaining.as_slice() else {
+        return Err(LinkIndexError::CorruptedProjection);
+    };
+    let Some(revision) = revision.strip_prefix("revision\t") else {
+        return Err(LinkIndexError::CorruptedProjection);
+    };
+    let Some(projection) = projection.strip_prefix("projection_digest\t") else {
+        return Err(LinkIndexError::CorruptedProjection);
+    };
+    if revision.len() != 64
+        || projection.len() != 64
+        || !revision.chars().all(|value| value.is_ascii_hexdigit())
+        || !projection.chars().all(|value| value.is_ascii_hexdigit())
+    {
+        return Err(LinkIndexError::CorruptedProjection);
+    }
+    Ok(revision.to_string())
 }
 fn range(a: &str, b: &str) -> Result<SourceRange, LinkIndexError> {
     SourceRange::new(

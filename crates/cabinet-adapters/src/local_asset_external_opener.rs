@@ -3,7 +3,9 @@ use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::asset_external_open::{AssetExternalOpenError, AssetExternalOpener};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+#[cfg(target_os = "macos")]
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 pub trait ExternalPathLauncher: Send + Sync {
     fn launch(&self, path: &Path) -> Result<(), ()>;
@@ -16,11 +18,15 @@ impl ExternalPathLauncher for MacOsExternalPathLauncher {
     fn launch(&self, path: &Path) -> Result<(), ()> {
         #[cfg(target_os = "macos")]
         {
-            Command::new("open")
+            let status = Command::new("/usr/bin/open")
                 .arg(path)
-                .spawn()
-                .map(|_| ())
-                .map_err(|_| ())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .map_err(|_| ())?;
+            // Without -W, this is the system's launch result, not the viewer's lifetime.
+            status.success().then_some(()).ok_or(())
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -34,20 +40,22 @@ impl ExternalPathLauncher for MacOsExternalPathLauncher {
 pub struct LocalAssetExternalOpener<L = MacOsExternalPathLauncher> {
     root: PathBuf,
     launcher: L,
+    publication: Arc<Mutex<()>>,
 }
 
 impl LocalAssetExternalOpener<MacOsExternalPathLauncher> {
     pub fn new(root: PathBuf) -> Self {
-        Self {
-            root,
-            launcher: MacOsExternalPathLauncher,
-        }
+        Self::with_launcher(root, MacOsExternalPathLauncher)
     }
 }
 
 impl<L: ExternalPathLauncher> LocalAssetExternalOpener<L> {
     pub fn with_launcher(root: PathBuf, launcher: L) -> Self {
-        Self { root, launcher }
+        Self {
+            root,
+            launcher,
+            publication: Arc::new(Mutex::new(())),
+        }
     }
 
     fn object_path(&self, workspace: &WorkspaceId, asset: &AssetId) -> PathBuf {
@@ -79,6 +87,12 @@ impl<L: ExternalPathLauncher> AssetExternalOpener for LocalAssetExternalOpener<L
         asset: &AssetId,
         file_name: &AssetFileName,
     ) -> Result<(), AssetExternalOpenError> {
+        // The blocking worker can receive concurrent opens. Keep the named copy
+        // stable through the launch request, as in the previous serial UI command.
+        let _publication = self
+            .publication
+            .lock()
+            .map_err(|_| AssetExternalOpenError::StorageUnavailable)?;
         let source = self.object_path(workspace, asset);
         let metadata = fs::symlink_metadata(&source).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {

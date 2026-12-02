@@ -1,0 +1,21 @@
+✖ packaged restart selects a real saved Canvas after the disabled placeholder (7.194875ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 542.472291
+
+✖ failing tests:
+
+test at apps/desktop/tests/packaged_ui_smoke_tests.ts:44:1
+✖ packaged restart selects a real saved Canvas after the disabled placeholder (7.194875ms)
+  Error: PACKAGED_UI_CANVAS_CATALOG_ENTRY_INVALID
+      at selectFirstCanvasCatalogEntry (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/src/packaged_ui_smoke.ts:3159:32)
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/packaged_ui_smoke_tests.ts:58:5)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17)

@@ -1,0 +1,11 @@
+{
+  "pid": 35904,
+  "exactOwnedProfileAndArgvValidated": true,
+  "preservedCurrentDocuments": 4,
+  "preservedReadback": "task0003-recovery-revision-recommendation-white-observed-readback.json",
+  "userFailureAndScopeReceived": true,
+  "requestedSignal": "SIGTERM",
+  "normalQuitAcceptance": "NOT_ASSESSED",
+  "profileRetained": true,
+  "personalDataAccessed": false
+}

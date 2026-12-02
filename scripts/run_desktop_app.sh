@@ -14,15 +14,29 @@ fi
 
 "$NODE_BIN" scripts/build_desktop_assets.mjs
 
-SPONZEY_CABINET_WEB_PUBLIC_DIR=apps/desktop/dist \
-SPONZEY_CABINET_RUNNER_ANNOUNCED=1 \
-SPONZEY_CABINET_REQUIRE_EXACT_PORT=1 \
-"$NODE_BIN" scripts/run_web_app.mjs "$dev_port" &
-web_pid="$!"
+web_url="http://127.0.0.1:${dev_port}/"
+web_pid=""
+
+if "$NODE_BIN" -e '
+const url = process.argv[1];
+fetch(url, { cache: "no-store" })
+  .then((response) => process.exit(response.ok ? 0 : 1))
+  .catch(() => process.exit(1));
+' "$web_url"; then
+  echo "Reusing existing Sponzey Cabinet UI server at ${web_url}"
+else
+  SPONZEY_CABINET_WEB_PUBLIC_DIR=apps/desktop/dist \
+  SPONZEY_CABINET_RUNNER_ANNOUNCED=1 \
+  SPONZEY_CABINET_REQUIRE_EXACT_PORT=1 \
+  "$NODE_BIN" scripts/run_web_app.mjs "$dev_port" &
+  web_pid="$!"
+fi
 
 cleanup() {
-  kill "$web_pid" 2>/dev/null || true
-  wait "$web_pid" 2>/dev/null || true
+  if [ -n "$web_pid" ]; then
+    kill "$web_pid" 2>/dev/null || true
+    wait "$web_pid" 2>/dev/null || true
+  fi
 }
 
 trap cleanup EXIT INT TERM
@@ -48,7 +62,7 @@ waitForServer().catch((error) => {
   console.error(error.message);
   process.exit(1);
 });
-' "http://127.0.0.1:${dev_port}/"
+' "$web_url"
 
-echo "Launching Sponzey Cabinet desktop app with UI server at http://127.0.0.1:${dev_port}"
+echo "Launching Sponzey Cabinet desktop app with UI server at ${web_url}"
 cargo run -p cabinet-desktop-shell

@@ -3,6 +3,7 @@ import { performance } from "node:perf_hooks";
 import test from "node:test";
 
 import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 import { createPersonalLocalDesktopCapabilityProfile } from "@sponzey-cabinet/client-core";
 import { createPersonalWorkspaceHomeModelFromResult } from "@sponzey-cabinet/ui";
@@ -47,7 +48,20 @@ test("Canvas bounded React tree preparation p95 remains below the Phase 012 300m
   const p95 = samples[Math.ceil(samples.length * 0.95) - 1] ?? Number.POSITIVE_INFINITY;
   console.log(`canvas_bounded_render_preparation_nodes=2000 edges=4000 samples=200 p95_ms=${p95.toFixed(3)}`);
   assert.ok(lastTree);
+  const markup = renderToStaticMarkup(lastTree);
+  assert.ok((markup.match(/data-canvas-node-id=/g)?.length ?? 0) > 0);
+  assert.ok((markup.match(/data-edge-id=/g)?.length ?? 0) > 0);
   assert.ok(p95 < 300, `bounded React tree preparation p95=${p95.toFixed(3)}ms`);
+});
+
+test("Canvas rendered viewport markup stays within its node and edge projection caps", () => {
+  const markup = renderToStaticMarkup(prepareTree(fixture(true)));
+  const renderedNodes = markup.match(/data-canvas-node-id=/g)?.length ?? 0;
+  const renderedEdges = markup.match(/data-edge-id=/g)?.length ?? 0;
+
+  assert.equal(renderedNodes, 250);
+  assert.ok(renderedEdges > 0, "populated overlap fixture must return visible edges");
+  assert.ok(renderedEdges <= 500);
 });
 
 function prepareTree(snapshot: ReturnType<typeof fixture>): React.ReactElement {
@@ -56,13 +70,13 @@ function prepareTree(snapshot: ReturnType<typeof fixture>): React.ReactElement {
   return component(element.props as Record<string, unknown>);
 }
 
-function fixture() {
+function fixture(overlap = false) {
   const nodes = Array.from({ length: 2_000 }, (_, index) => ({
     nodeId: `node-${index}`,
     targetKind: "text" as const,
     targetId: `Memo ${index}`,
-    x: (index % 50) * 360,
-    y: Math.floor(index / 50) * 240,
+    x: overlap ? 0 : (index % 50) * 360,
+    y: overlap ? 0 : Math.floor(index / 50) * 240,
     width: 320,
     height: 180,
   }));

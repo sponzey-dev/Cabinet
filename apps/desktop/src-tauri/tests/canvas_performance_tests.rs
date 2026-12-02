@@ -79,6 +79,8 @@ fn durable_canvas_query_p95_is_below_300ms_for_2000_nodes_and_4000_edges() {
             let response = runtime.execute(request());
             assert!(response.ok);
             let data = response.data.expect("data");
+            assert!(!data.nodes.is_empty(), "visible fixture nodes must be returned");
+            assert!(!data.edges.is_empty(), "visible fixture edges must be returned");
             assert!(data.nodes.len() <= 250);
             assert!(data.edges.len() <= 500);
             assert_eq!(data.total_node_count, 2_000);
@@ -90,7 +92,8 @@ fn durable_canvas_query_p95_is_below_300ms_for_2000_nodes_and_4000_edges() {
     let p95 = samples[(samples.len() * 95).div_ceil(100) - 1];
     println!("canvas_native_bounded_viewport_p95_ms={p95:.3}");
     assert!(p95 < 300.0, "durable Canvas query p95={p95:.3}ms");
-    let _ = fs::remove_dir_all(root);
+    fs::remove_dir_all(&root).expect("cleanup owned Canvas fixture");
+    assert!(!root.exists());
 }
 
 fn temp_root() -> PathBuf {

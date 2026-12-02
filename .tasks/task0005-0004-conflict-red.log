@@ -1,0 +1,24 @@
+
+running 1 test
+test conflicting_node_kinds_across_neighborhoods_return_a_typed_error ... FAILED
+
+failures:
+
+---- conflicting_node_kinds_across_neighborhoods_return_a_typed_error stdout ----
+
+thread 'conflicting_node_kinds_across_neighborhoods_return_a_typed_error' (21865556) panicked at crates/cabinet-usecases/tests/local_graph_depth_tests.rs:217:5:
+assertion `left == right` failed
+  left: Ok(GetLocalKnowledgeGraphOutput { graph: KnowledgeGraph { center_document_id: DocumentId { value: "a" }, nodes: [GraphNode { id: "a", kind: Document, document_id: Some(DocumentId { value: "a" }) }, GraphNode { id: "b", kind: Document, document_id: Some(DocumentId { value: "b" }) }, GraphNode { id: "c", kind: UnresolvedLink, document_id: None }], edges: [GraphEdge { id: "link-0", source_id: "a", target_id: "b", kind: DocumentLink }, GraphEdge { id: "unresolved", source_id: "a", target_id: "c", kind: DocumentLink }, GraphEdge { id: "incoming:1:b:link-0", source_id: "b", target_id: "c", kind: DocumentLink }], status: Clean }, candidate_count: 3, filtered_count: 0, freshness_revision: "a-v1" })
+ right: Err(CorruptedProjection)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    conflicting_node_kinds_across_neighborhoods_return_a_typed_error
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.16s
+     Running tests/local_graph_depth_tests.rs (target/debug/deps/local_graph_depth_tests-ee8327d2db3b9030)
+error: test failed, to rerun pass `-p cabinet-usecases --test local_graph_depth_tests`

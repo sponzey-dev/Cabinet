@@ -8,6 +8,8 @@ pub enum AssetImportState {
     PersistingMetadata,
     Linking,
     Completed,
+    RecoveryRequired,
+    MetadataCleanupRequired,
     ValidationFailed,
     StagingFailed,
     ObjectPublishFailed,
@@ -48,6 +50,10 @@ pub enum AssetImportEvent {
     MetadataPersistFailed,
     LinkSucceeded,
     LinkFailed,
+    LinkRecoveryRequired,
+    LinkCleanupFailed,
+    LinkCleanupResolved,
+    ResumeLink,
     CancelRequested,
     CleanupSucceeded,
     CleanupFailed,
@@ -79,6 +85,8 @@ pub struct AssetImportTransition {
 pub enum AssetImportOperationError {
     InvalidOperationId,
     InvalidProgress,
+    InvalidPublishedAssetState(AssetImportState),
+    PublishedAssetConflict,
     InvalidTransition {
         state: AssetImportState,
         event: AssetImportEvent,
@@ -94,6 +102,7 @@ pub struct AssetImportOperation {
     attempt: u32,
     completed_bytes: u64,
     total_bytes: u64,
+    asset_id: Option<AssetId>,
 }
 
 impl AssetImportOperation {
@@ -123,8 +132,44 @@ impl AssetImportOperation {
         completed_bytes: u64,
         total_bytes: u64,
     ) -> Result<Self, AssetImportOperationError> {
+        Self::restore_with_asset_id(
+            operation_id,
+            workspace_id,
+            document_id,
+            state,
+            attempt,
+            completed_bytes,
+            total_bytes,
+            None,
+        )
+    }
+
+    pub fn restore_with_asset_id(
+        operation_id: AssetImportOperationId,
+        workspace_id: WorkspaceId,
+        document_id: DocumentId,
+        state: AssetImportState,
+        attempt: u32,
+        completed_bytes: u64,
+        total_bytes: u64,
+        asset_id: Option<AssetId>,
+    ) -> Result<Self, AssetImportOperationError> {
         if total_bytes == 0 || completed_bytes > total_bytes {
             return Err(AssetImportOperationError::InvalidProgress);
+        }
+        if asset_id.is_some()
+            && !matches!(
+                state,
+                AssetImportState::PersistingMetadata
+                    | AssetImportState::Linking
+                    | AssetImportState::Completed
+                    | AssetImportState::RecoveryRequired
+                    | AssetImportState::MetadataCleanupRequired
+                    | AssetImportState::MetadataPersistFailed
+                    | AssetImportState::LinkFailed
+            )
+        {
+            return Err(AssetImportOperationError::InvalidPublishedAssetState(state));
         }
         Ok(Self {
             operation_id,
@@ -134,7 +179,37 @@ impl AssetImportOperation {
             attempt,
             completed_bytes,
             total_bytes,
+            asset_id,
         })
+    }
+
+    pub fn record_published_asset(
+        &mut self,
+        asset_id: AssetId,
+    ) -> Result<(), AssetImportOperationError> {
+        if !matches!(
+            self.state,
+            AssetImportState::PersistingMetadata
+                | AssetImportState::Linking
+                | AssetImportState::Completed
+                | AssetImportState::RecoveryRequired
+                | AssetImportState::MetadataCleanupRequired
+                | AssetImportState::MetadataPersistFailed
+                | AssetImportState::LinkFailed
+        ) {
+            return Err(AssetImportOperationError::InvalidPublishedAssetState(
+                self.state,
+            ));
+        }
+        if let Some(existing) = &self.asset_id {
+            return if existing == &asset_id {
+                Ok(())
+            } else {
+                Err(AssetImportOperationError::PublishedAssetConflict)
+            };
+        }
+        self.asset_id = Some(asset_id);
+        Ok(())
     }
 
     pub fn apply(
@@ -175,6 +250,9 @@ impl AssetImportOperation {
     pub fn total_bytes(&self) -> u64 {
         self.total_bytes
     }
+    pub fn asset_id(&self) -> Option<&AssetId> {
+        self.asset_id.as_ref()
+    }
 }
 
 pub fn transition_asset_import(
@@ -196,6 +274,22 @@ pub fn transition_asset_import(
         (S::PersistingMetadata, E::MetadataPersisted) => (S::Linking, Fx::Link, None, None),
         (S::Linking, E::LinkSucceeded) => {
             (S::Completed, Fx::None, Some("asset.import.completed"), None)
+        }
+        (S::Linking, E::LinkRecoveryRequired) => (
+            S::RecoveryRequired,
+            Fx::None,
+            Some("asset.import.recovery_required"),
+            Some("asset.import.recovery_required"),
+        ),
+        (S::RecoveryRequired, E::ResumeLink) => (S::Linking, Fx::Link, None, None),
+        (S::Linking, E::LinkCleanupFailed) => (
+            S::MetadataCleanupRequired,
+            Fx::None,
+            Some("asset.import.metadata_cleanup_required"),
+            Some("asset.import.metadata_cleanup_required"),
+        ),
+        (S::MetadataCleanupRequired, E::LinkCleanupResolved) => {
+            failure(S::LinkFailed, "asset.import.link_failed")
         }
         (S::Validating, E::ValidationFailed) => {
             failure(S::ValidationFailed, "asset.import.validation_failed")
@@ -274,5 +368,6 @@ impl AssetImportOperationId {
         &self.0
     }
 }
+use crate::asset::AssetId;
 use crate::document::DocumentId;
 use crate::workspace::WorkspaceId;

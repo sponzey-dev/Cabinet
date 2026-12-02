@@ -1,6 +1,6 @@
 import type { TauriInvoke } from "./tauri_home_transport.ts";
 
-const importStates = ["selected", "validating", "staging", "hashing", "publishing_object", "persisting_metadata", "preparing_revision", "linking", "associating", "projecting", "verifying", "completed", "validation_failed", "staging_failed", "object_publish_failed", "metadata_persist_failed", "link_failed", "cancelling", "cancelled", "conflict", "recovery_required", "cleanup_required", "failed"] as const;
+const importStates = ["selected", "validating", "staging", "hashing", "publishing_object", "persisting_metadata", "preparing_revision", "linking", "associating", "projecting", "verifying", "completed", "validation_failed", "staging_failed", "object_publish_failed", "metadata_persist_failed", "link_failed", "cancelling", "cancelled", "conflict", "recovery_required", "cleanup_required", "metadata_cleanup_required", "failed"] as const;
 export type DesktopAssetImportState = typeof importStates[number];
 
 export interface DesktopAssetImportDescriptor {
@@ -18,6 +18,7 @@ export interface DesktopAssetImportSelection {
 export interface DesktopAssetImportPickerClient {
   selectFiles(): Promise<DesktopAssetImportSelection>;
   importFile(request: DesktopAssetImportRequest): Promise<DesktopAssetImportResult>;
+  importInlineImage(request: DesktopInlineImageAssetImportRequest): Promise<DesktopAssetImportResult>;
   getImportStatus(request: DesktopAssetImportStatusRequest): Promise<DesktopAssetImportStatus>;
   cancelImport(request: DesktopAssetImportStatusRequest): Promise<DesktopAssetImportStatus>;
   getDetail(request: DesktopAssetDetailRequest): Promise<DesktopAssetDetail>;
@@ -32,6 +33,17 @@ export interface DesktopAssetImportRequest {
   readonly workspaceId: string;
   readonly documentId: string;
   readonly handle: string;
+  readonly label: string;
+  readonly attachmentOperationId: string;
+  readonly expectedCurrentVersionToken: string;
+}
+
+export interface DesktopInlineImageAssetImportRequest {
+  readonly workspaceId: string;
+  readonly documentId: string;
+  readonly fileName: string;
+  readonly mediaType: string;
+  readonly dataBase64: string;
   readonly label: string;
   readonly attachmentOperationId: string;
   readonly expectedCurrentVersionToken: string;
@@ -147,6 +159,25 @@ export function createTauriAssetImportTransport(invoke: TauriInvoke): DesktopAss
       let response: unknown;
       try {
         response = await invoke("import_desktop_asset", { request });
+      } catch {
+        throw new DesktopAssetImportTransportError("COMMAND_BRIDGE_FAILED", false);
+      }
+      if (isImportSuccess(response)) {
+        return Object.freeze({
+          operationId: response.operationId,
+          ...(response.assetId ? { assetId: response.assetId } : {}),
+          state: response.state,
+          ...(response.errorCode ? { errorCode: response.errorCode } : {}),
+          retryable: response.retryable === true,
+          repairRequired: response.repairRequired === true,
+        });
+      }
+      throw responseError(response);
+    },
+    async importInlineImage(request) {
+      let response: unknown;
+      try {
+        response = await invoke("import_desktop_inline_image_asset", { request });
       } catch {
         throw new DesktopAssetImportTransportError("COMMAND_BRIDGE_FAILED", false);
       }

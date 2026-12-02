@@ -106,6 +106,53 @@ fn registry_rejects_oversized_reads_and_detects_source_mutation() {
     );
 }
 
+#[test]
+fn registry_reads_inline_bytes_without_requiring_a_selected_file_path() {
+    let handle = AssetImportHandle::new("inline:one").expect("handle");
+    let mut source =
+        LocalAssetImportSource::new(LocalAssetImportSourceConfig::new(3).expect("config"));
+
+    let descriptor = source
+        .register_inline_bytes(
+            handle.clone(),
+            "pasted-image.png",
+            "image/png",
+            b"abcdef".to_vec(),
+        )
+        .expect("register inline");
+    let first = source.read_chunk(&handle, 0, 3).expect("first");
+    let last = source.read_chunk(&handle, 3, 3).expect("last");
+
+    assert_eq!(descriptor.file_name().as_str(), "pasted-image.png");
+    assert_eq!(descriptor.media_type().as_str(), "image/png");
+    assert_eq!(descriptor.byte_size(), 6);
+    assert_eq!(source.describe(&handle).expect("describe"), descriptor);
+    assert_eq!(first.bytes(), b"abc");
+    assert!(!first.is_eof());
+    assert_eq!(last.bytes(), b"def");
+    assert!(last.is_eof());
+    let debug_descriptor = format!("{descriptor:?}");
+    assert!(!debug_descriptor.contains(std::env::temp_dir().to_string_lossy().as_ref()));
+}
+
+#[test]
+fn registry_rejects_empty_inline_bytes() {
+    let mut source =
+        LocalAssetImportSource::new(LocalAssetImportSourceConfig::new(3).expect("config"));
+
+    assert_eq!(
+        source
+            .register_inline_bytes(
+                AssetImportHandle::new("inline:empty").expect("handle"),
+                "empty.png",
+                "image/png",
+                Vec::new(),
+            )
+            .expect_err("empty inline"),
+        AssetImportSourceError::UnsafeSource
+    );
+}
+
 struct TempRoot {
     path: PathBuf,
 }

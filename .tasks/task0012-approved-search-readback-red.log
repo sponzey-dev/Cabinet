@@ -1,0 +1,32 @@
+
+running 1 test
+test tests::restore_does_not_complete_when_ready_search_readback_is_missing ... FAILED
+
+failures:
+
+---- tests::restore_does_not_complete_when_ready_search_readback_is_missing stdout ----
+
+thread 'tests::restore_does_not_complete_when_ready_search_readback_is_missing' (32917872) panicked at apps/desktop/src-tauri/src/lib.rs:14396:9:
+assertion failed: runtime.finish_restored_projections(&request.workspace_id,
+        &request.operation_id).is_err()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::restore_does_not_complete_when_ready_search_readback_is_missing
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 42 filtered out; finished in 1.44s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+warning: unused import: `BackupRestoreStore`
+   --> apps/desktop/src-tauri/src/lib.rs:141:37
+    |
+141 | use cabinet_ports::backup_restore::{BackupRestoreStore, WorkspaceRestoreHandoff, WorkspaceRestoreHandoffError};
+    |                                     ^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: `cabinet-desktop-shell` (lib test) generated 1 warning (run `cargo fix --lib -p cabinet-desktop-shell --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.65s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_desktop_shell-357bcfa16e683f75)
+error: test failed, to rerun pass `-p cabinet-desktop-shell --lib`

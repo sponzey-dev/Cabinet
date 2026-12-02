@@ -19,3 +19,17 @@ test("unified contracts cover every literal exploration action and exclude curre
   assert.deepEqual([...new Set(literal)].filter((id) => !ids.has(id)), []);
   assert.doesNotMatch(source, /data-action": "canvas-select-mode"/);
 });
+
+test("original-delete preview, guarded confirmation and source-modal draft retain distinct boundaries", () => {
+  const contracts = [...CORE_UI_ACTION_MANIFEST, ...EXPLORATION_UI_ACTION_CONTRACTS];
+  const entry = (id: string) => contracts.find(contract => contract.actionId === id);
+  assert.equal(entry("delete-original-asset")?.target, "preview_desktop_asset_original_deletion");
+  assert.equal(entry("confirm-original-asset-delete")?.boundary, "native_command");
+  assert.equal(entry("confirm-original-asset-delete")?.durability, "reopen");
+  assert.equal(entry("refresh-original-asset-delete")?.boundary, "query");
+  assert.equal(entry("cancel-original-asset-delete")?.boundary, "view_state");
+  for (const id of ["open-markdown-source", "edit-unsupported-markdown-source", "cancel-markdown-source", "apply-markdown-source"]) {
+    assert.equal(entry(id)?.boundary, "view_state");
+    assert.equal(entry(id)?.durability, "none", "source modal only changes a draft; explicit document save owns persistence");
+  }
+});

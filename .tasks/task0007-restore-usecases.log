@@ -1,0 +1,21 @@
+
+running 4 tests
+test missing_target_stops_before_fingerprint_or_commit ... ok
+test restore_commits_target_body_and_known_attachments_with_internal_metadata ... ok
+test restore_replays_same_operation_and_maps_stale_commit_conflict ... ok
+test restore_returns_exact_recoverable_result_without_recommitting ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 3 tests
+test available_and_legacy_targets_have_distinct_success_outcomes ... ok
+test incomplete_duplicate_or_unknown_resolver_results_are_corrupted ... ok
+test known_target_reports_missing_references_without_losing_labels ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.57s
+     Running tests/restore_document_revision_tests.rs (target/debug/deps/restore_document_revision_tests-dfdd2dd8c4914a10)
+     Running tests/restore_target_asset_preflight_tests.rs (target/debug/deps/restore_target_asset_preflight_tests-7f7b64786410bbf1)

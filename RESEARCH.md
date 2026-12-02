@@ -5,9 +5,11 @@
 범위: 사내 위키, 문서 협업, AI 검색/답변, 고객지원 지식베이스, 엔지니어링 Q&A, 자체호스팅 옵션  
 주의: 가격은 공식 페이지에 노출된 공개 가격 기준이며, 지역, 연간/월간 결제, 할인, 엔터프라이즈 계약에 따라 달라질 수 있다.
 
+아래 제품 비교·가격·추천은 위 조사 시점의 기록이며 이번 문서 정리에서 최신 외부 사실을 재검증한 것이 아니다. 현재 제품 범위와 인증 상태는 [PROJECT](.docs/product/overview.md)와 [MVP_RELEASE](.docs/release/evidence.md)를 따른다.
+
 ## Sponzey Cabinet 반영 결정
 
-이 문서는 시장과 OSS 후보를 비교한 조사 기록이며, 제품 요구사항의 최종 기준은 `PROJECT.md`다. 기존 조사 결과와 프로젝트 목표는 유지하고, 참고 제품의 attachment, page history, diff와 revert 경험을 현재 macOS 개인용 로컬 제품에 다음과 같이 반영한다.
+이 문서는 시장과 OSS 후보를 비교한 조사 기록이며, 제품 요구사항의 최종 기준은 [.docs 기능 지도](.docs/product/capabilities.md)다. 기존 조사 결과와 프로젝트 목표는 유지하고, 참고 제품의 attachment, page history, diff와 revert 경험을 현재 macOS 개인용 로컬 제품에 다음과 같이 반영한다.
 
 - 사용자는 문서 화면에서 파일을 첨부한다. 파일 원본은 Markdown과 분리된 asset store에 두고 문서는 stable association으로 참조한다.
 - 사용자는 현재 문서와 과거 version 또는 두 과거 version을 문서별로 비교한다. Markdown 줄 변경과 첨부 association 변경을 구분하고 파일 bytes의 binary diff는 기본 범위에서 제외한다.

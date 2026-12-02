@@ -187,6 +187,99 @@ fn graph_fixture() -> KnowledgeGraph {
     .expect("graph")
 }
 
+#[cfg(unix)]
+#[test]
+fn durable_graph_rejects_redirected_namespace_for_every_entry_even_with_warm_cache() {
+    use cabinet_ports::graph_projection::WorkspaceGraphProjectionReader;
+    for action in ["get", "list", "replace", "delete"] {
+        let temp = TempRoot::new("namespace-redirect");
+        let foreign = TempRoot::new("foreign-namespace");
+        let workspace = WorkspaceId::new("workspace-1").unwrap();
+        let center = DocumentId::new("center-doc").unwrap();
+        let mut store = DurableLocalGraphProjectionStore::new(temp.path.clone());
+        store.replace_projection(&workspace, GraphProjectionRecord::new_with_revision(graph_fixture(), "version-1").unwrap()).unwrap();
+        assert!(store.get_projection(&workspace, &center).unwrap().is_some());
+        let original = find_snapshot(&temp.path);
+        let relative = original.strip_prefix(temp.path.join("graph-projections")).unwrap().to_path_buf();
+        let moved = foreign.path.join("moved-projections");
+        fs::rename(temp.path.join("graph-projections"), &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, temp.path.join("graph-projections")).unwrap();
+        let external_snapshot = moved.join(relative);
+        let bytes = fs::read(&external_snapshot).unwrap();
+        let result = match action {
+            "get" => store.get_projection(&workspace, &center).map(|_| ()),
+            "list" => store.list_workspace_projections(&workspace, None, 10).map(|_| ()),
+            "replace" => store.replace_projection(&workspace, GraphProjectionRecord::new_with_revision(graph_fixture(), "version-2").unwrap()),
+            "delete" => store.delete_projection(&workspace, &center),
+            _ => unreachable!(),
+        };
+        assert_eq!(result, Err(GraphProjectionError::CorruptedProjection), "{action} must reject redirected namespace before cache or I/O");
+        assert_eq!(fs::read(&external_snapshot).unwrap(), bytes, "{action} preserves external bytes");
+        assert!(fs::symlink_metadata(temp.path.join("graph-projections")).unwrap().file_type().is_symlink());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn durable_graph_rejects_redirected_snapshot_for_every_entry_even_with_warm_cache() {
+    use cabinet_ports::graph_projection::WorkspaceGraphProjectionReader;
+    for action in ["get", "list", "replace", "delete"] {
+        let temp = TempRoot::new("leaf-redirect");
+        let foreign = TempRoot::new("foreign-leaf");
+        let workspace = WorkspaceId::new("workspace-1").unwrap();
+        let center = DocumentId::new("center-doc").unwrap();
+        let mut store = DurableLocalGraphProjectionStore::new(temp.path.clone());
+        store.replace_projection(&workspace, GraphProjectionRecord::new_with_revision(graph_fixture(), "version-1").unwrap()).unwrap();
+        assert!(store.get_projection(&workspace, &center).unwrap().is_some());
+        let snapshot = find_snapshot(&temp.path);
+        let moved = foreign.path.join("moved.snapshot");
+        fs::rename(&snapshot, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &snapshot).unwrap();
+        let bytes = fs::read(&moved).unwrap();
+        let result = match action {
+            "get" => store.get_projection(&workspace, &center).map(|_| ()),
+            "list" => store.list_workspace_projections(&workspace, None, 10).map(|_| ()),
+            "replace" => store.replace_projection(&workspace, GraphProjectionRecord::new_with_revision(graph_fixture(), "version-2").unwrap()),
+            "delete" => store.delete_projection(&workspace, &center),
+            _ => unreachable!(),
+        };
+        assert_eq!(result, Err(GraphProjectionError::CorruptedProjection), "{action} must reject redirected leaf before warm cache or mutation");
+        assert_eq!(fs::read(&moved).unwrap(), bytes);
+        assert!(fs::symlink_metadata(&snapshot).unwrap().file_type().is_symlink(), "failed action preserves owned leaf");
+    }
+}
+
+#[test]
+fn durable_graph_rejects_directory_occupied_snapshot_for_every_entry_with_warm_cache() {
+    use cabinet_ports::graph_projection::WorkspaceGraphProjectionReader;
+    for action in ["get", "list", "replace", "delete"] {
+        let temp = TempRoot::new("occupied-leaf");
+        let workspace = WorkspaceId::new("workspace-1").unwrap();
+        let center = DocumentId::new("center-doc").unwrap();
+        let mut store = DurableLocalGraphProjectionStore::new(temp.path.clone());
+        store.replace_projection(&workspace, GraphProjectionRecord::new_with_revision(graph_fixture(), "version-1").unwrap()).unwrap();
+        assert!(store.get_projection(&workspace, &center).unwrap().is_some());
+        let snapshot = find_snapshot(&temp.path);
+        let preserved = temp.path.join("preserved.snapshot");
+        let bytes = fs::read(&snapshot).unwrap();
+        fs::rename(&snapshot, &preserved).unwrap();
+        fs::create_dir(&snapshot).unwrap();
+        let marker = snapshot.join("preserve.txt");
+        fs::write(&marker, b"occupied-leaf-content").unwrap();
+        let result = match action {
+            "get" => store.get_projection(&workspace, &center).map(|_| ()),
+            "list" => store.list_workspace_projections(&workspace, None, 10).map(|_| ()),
+            "replace" => store.replace_projection(&workspace, GraphProjectionRecord::new_with_revision(graph_fixture(), "version-2").unwrap()),
+            "delete" => store.delete_projection(&workspace, &center),
+            _ => unreachable!(),
+        };
+        assert_eq!(result, Err(GraphProjectionError::CorruptedProjection), "{action} must reject an occupied snapshot, including a warm-cache read");
+        assert!(fs::symlink_metadata(&snapshot).unwrap().is_dir());
+        assert_eq!(fs::read(&marker).unwrap(), b"occupied-leaf-content");
+        assert_eq!(fs::read(&preserved).unwrap(), bytes);
+    }
+}
+
 fn find_snapshot(root: &PathBuf) -> PathBuf {
     let workspace_dir = fs::read_dir(root.join("graph-projections"))
         .expect("graph root")

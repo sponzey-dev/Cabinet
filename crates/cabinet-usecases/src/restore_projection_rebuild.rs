@@ -121,14 +121,20 @@ impl RebuildRestoreProjectionsUsecase {
                     else {
                         continue;
                     };
-                    if existing.state() != ProjectionWorkState::Failed {
+                    // Restoring the package invalidates projections even when the
+                    // same version's previous restore already finished indexing.
+                    let previous_state = existing.state();
+                    if previous_state != ProjectionWorkState::Failed
+                        && !(change_kind == ProjectionChangeKind::Restored
+                            && previous_state == ProjectionWorkState::Ready)
+                    {
                         continue;
                     }
                     let reset = existing
                         .transition(ProjectionWorkEvent::ReindexRequested)
                         .map_err(|_| RebuildRestoreProjectionsError::RepositoryCorrupted)?;
                     repository
-                        .replace(reset, ProjectionWorkState::Failed)
+                        .replace(reset, previous_state)
                         .map_err(map_repository_error)?;
                     reset_count += 1;
                 }

@@ -1,0 +1,32 @@
+✖ editing another paragraph preserves the callout marker without converting escaped quotes (1.702375ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 92.425625
+
+✖ failing tests:
+
+test at apps/desktop/tests/desktop_milkdown_cabinet_syntax_contract_tests.ts:174:1
+✖ editing another paragraph preserves the callout marker without converting escaped quotes (1.702375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '일반 문단 편집\n\n> \\[!NOTE]\n> 원문 폴백 검증\n\n> \\[!NOTE]\n> 원문 폴백 검증'
+  - '일반 문단 편집\n\n> [!NOTE]\n> 원문 폴백 검증\n\n> \\[!NOTE]\n> 원문 폴백 검증'
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_milkdown_cabinet_syntax_contract_tests.ts:179:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '일반 문단 편집\n\n> \\[!NOTE]\n> 원문 폴백 검증\n\n> \\[!NOTE]\n> 원문 폴백 검증',
+    expected: '일반 문단 편집\n\n> [!NOTE]\n> 원문 폴백 검증\n\n> \\[!NOTE]\n> 원문 폴백 검증',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

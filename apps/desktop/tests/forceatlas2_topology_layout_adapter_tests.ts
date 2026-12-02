@@ -3,11 +3,70 @@ import test from "node:test";
 
 import {
   ForceAtlas2TopologyLayoutAdapter,
+  mapTopologyForcesToForceAtlas2,
   type ForceAtlas2Supervisor,
   type ForceAtlas2SupervisorFactory,
   type LayoutScheduler,
 } from "../src/forceatlas2_topology_layout_adapter.ts";
 import type { TopologyLayoutRequest } from "../src/topology_renderer_port.ts";
+
+test("force mapper gives each bounded slider one deterministic layout meaning", () => {
+  assert.deepEqual(mapTopologyForcesToForceAtlas2(undefined), {
+    gravity: 1,
+    scalingRatio: 1,
+    edgeWeight: 1,
+    slowDown: 5,
+    seedDistanceScale: 1,
+  });
+  assert.deepEqual(mapTopologyForcesToForceAtlas2({
+    centerStrengthPercent: 0,
+    repelStrengthPercent: 0,
+    linkStrengthPercent: 0,
+    linkDistancePercent: 25,
+  }), {
+    gravity: 0.01,
+    scalingRatio: 0.01,
+    edgeWeight: 0.01,
+    slowDown: 50,
+    seedDistanceScale: 0.25,
+  });
+  assert.deepEqual(mapTopologyForcesToForceAtlas2({
+    centerStrengthPercent: 200,
+    repelStrengthPercent: 200,
+    linkStrengthPercent: 200,
+    linkDistancePercent: 300,
+  }), {
+    gravity: 2,
+    scalingRatio: 2,
+    edgeWeight: 2 / 3,
+    slowDown: 2.5,
+    seedDistanceScale: 3,
+  });
+});
+
+test("force mapper weakens attraction as requested link distance grows and fails safe", () => {
+  const short = mapTopologyForcesToForceAtlas2({
+    centerStrengthPercent: 100, repelStrengthPercent: 100,
+    linkStrengthPercent: 100, linkDistancePercent: 50,
+  });
+  const long = mapTopologyForcesToForceAtlas2({
+    centerStrengthPercent: 100, repelStrengthPercent: 100,
+    linkStrengthPercent: 100, linkDistancePercent: 200,
+  });
+  assert.ok(short.edgeWeight > long.edgeWeight);
+  assert.deepEqual(mapTopologyForcesToForceAtlas2({
+    centerStrengthPercent: Number.NaN,
+    repelStrengthPercent: -100,
+    linkStrengthPercent: 999,
+    linkDistancePercent: 0,
+  }), {
+    gravity: 1,
+    scalingRatio: 1,
+    edgeWeight: 1,
+    slowDown: 5,
+    seedDistanceScale: 1,
+  });
+});
 
 test("ForceAtlas2 adapter settles one bounded worker result and releases resources", async () => {
   const factory = new FakeSupervisorFactory();

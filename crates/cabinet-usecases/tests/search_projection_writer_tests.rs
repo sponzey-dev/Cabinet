@@ -10,7 +10,7 @@ use cabinet_ports::current_document_version::{
 use cabinet_ports::document_repository::{
     CurrentDocumentRecord, DocumentRepository, DocumentRepositoryError,
 };
-use cabinet_ports::markdown_parser::ParsedMarkdown;
+use cabinet_ports::markdown_parser::{MarkdownTag, ParsedMarkdown};
 use cabinet_ports::projection_writer::{ProjectionWriteError, VersionedProjectionWriter};
 use cabinet_ports::search_index::{
     SearchDocumentRecord, SearchIndex, SearchIndexError, SearchPage, SearchQuery,
@@ -29,7 +29,11 @@ fn writer_indexes_current_metadata_with_exact_version_body_once() {
         writer.write(
             &identity(ProjectionKind::Search, "v2"),
             &exact_body,
-            &ParsedMarkdown::new(vec![], vec![], vec![]),
+            &ParsedMarkdown::new(vec![], vec![], vec![]).with_tags(vec![
+                MarkdownTag::new("#Research").unwrap(),
+                MarkdownTag::new("project/search").unwrap(),
+                MarkdownTag::new("research").unwrap(),
+            ]),
         ),
         Ok(())
     );
@@ -38,6 +42,14 @@ fn writer_indexes_current_metadata_with_exact_version_body_once() {
     assert_eq!(indexed.title().as_str(), "Searchable Document");
     assert_eq!(indexed.path().as_str(), "notes/searchable.md");
     assert_eq!(indexed.body().as_str(), "exact version body needle");
+    assert_eq!(
+        indexed
+            .tags()
+            .iter()
+            .map(|tag| tag.as_str())
+            .collect::<Vec<_>>(),
+        vec!["research", "project/search"]
+    );
     assert_eq!(index.write_count, 1);
 }
 

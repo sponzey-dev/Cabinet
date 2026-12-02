@@ -1,16 +1,36 @@
 export interface TopologyRendererModel {
   readonly nodes: readonly TopologyRendererNode[];
   readonly edges: readonly TopologyRendererEdge[];
+  readonly appearance?: TopologyRendererAppearance;
+  readonly forces?: TopologyLayoutForces;
 }
+
+export interface TopologyRendererAppearance {
+  readonly arrows: boolean;
+  readonly labelFadePercent: number;
+  readonly nodeScalePercent: number;
+  readonly linkThicknessPercent: number;
+}
+
+export interface TopologyLayoutForces {
+  readonly centerStrengthPercent: number;
+  readonly repelStrengthPercent: number;
+  readonly linkStrengthPercent: number;
+  readonly linkDistancePercent: number;
+}
+
+export type TopologyNodeColorToken = "teal" | "blue" | "amber" | "rose" | "gray" | "violet";
 
 export interface TopologyRendererNode {
   readonly key: string;
   readonly title: string;
-  readonly kind: "document" | "unresolved_link" | "attachment" | "external_link";
+  readonly kind: "document" | "unresolved_link" | "attachment" | "external_link" | "tag";
   readonly selected: boolean;
   readonly center: boolean;
   readonly canNavigate: boolean;
   readonly emphasis: "primary" | "neighbor" | "muted" | "normal";
+  readonly groupColor?: TopologyNodeColorToken;
+  readonly hidden?: boolean;
   readonly pinned?: boolean;
   readonly position?: Readonly<{ readonly x: number; readonly y: number }>;
 }
@@ -19,8 +39,9 @@ export interface TopologyRendererEdge {
   readonly key: string;
   readonly sourceKey: string;
   readonly targetKey: string;
-  readonly kind: "document_link" | "attachment_reference" | "external_reference" | "canvas_relation";
+  readonly kind: "document_link" | "attachment_reference" | "external_reference" | "canvas_relation" | "tag_relation";
   readonly emphasis: "primary" | "muted" | "normal";
+  readonly hidden?: boolean;
 }
 
 export interface TopologyRendererViewport {
@@ -35,11 +56,84 @@ export interface TopologyRendererCamera {
   readonly ratio: number;
 }
 
+export interface TopologyRendererPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 export type TopologyRendererEvent =
   | { readonly type: "NodeSelected"; readonly key: string }
   | { readonly type: "NodeActivated"; readonly key: string }
-  | { readonly type: "NodePositionChanged"; readonly key: string; readonly position: Readonly<{ readonly x: number; readonly y: number }> }
+  | { readonly type: "NodeHovered"; readonly key: string }
+  | { readonly type: "NodeHoverCleared"; readonly key: string }
+  | { readonly type: "NodeDragStarted"; readonly key: string; readonly point: TopologyRendererPoint }
+  | { readonly type: "NodeDragCompleted"; readonly key: string; readonly point: TopologyRendererPoint }
+  | { readonly type: "NodeContextRequested"; readonly key: string; readonly point: TopologyRendererPoint }
+  | { readonly type: "BackgroundActivated"; readonly point: TopologyRendererPoint }
+  | { readonly type: "NodePositionChanged"; readonly key: string; readonly position: TopologyRendererPoint }
   | { readonly type: "CameraChanged"; readonly camera: TopologyRendererCamera };
+
+export type TopologyRendererCommand =
+  | { readonly type: "PanBy"; readonly delta: TopologyRendererPoint }
+  | { readonly type: "ZoomBy"; readonly factor: number }
+  | { readonly type: "FocusNode"; readonly key: string }
+  | { readonly type: "Fit" }
+  | { readonly type: "SetCamera"; readonly camera: TopologyRendererCamera };
+
+export interface TopologyRendererCommandPort {
+  execute(command: TopologyRendererCommand): void;
+}
+
+export function validateTopologyRendererEvent(event: TopologyRendererEvent): void {
+  if (
+    event.type === "NodeSelected"
+    || event.type === "NodeActivated"
+    || event.type === "NodeHovered"
+    || event.type === "NodeHoverCleared"
+  ) {
+    assertTopologyRendererNodeKey(event.key);
+    return;
+  }
+  if (
+    event.type === "NodeDragStarted"
+    || event.type === "NodeDragCompleted"
+    || event.type === "NodeContextRequested"
+  ) {
+    assertTopologyRendererNodeKey(event.key);
+    assertTopologyRendererPoint(event.point);
+    return;
+  }
+  if (event.type === "BackgroundActivated") {
+    assertTopologyRendererPoint(event.point);
+    return;
+  }
+  if (event.type === "NodePositionChanged") {
+    assertTopologyRendererNodeKey(event.key);
+    assertTopologyRendererPoint(event.position);
+    return;
+  }
+  assertTopologyRendererCamera(event.camera);
+}
+
+export function validateTopologyRendererCommand(command: TopologyRendererCommand): void {
+  if (command.type === "PanBy") {
+    if (!Number.isFinite(command.delta.x) || !Number.isFinite(command.delta.y)) {
+      throw new Error("TOPOLOGY_RENDERER_DELTA_INVALID");
+    }
+    return;
+  }
+  if (command.type === "ZoomBy") {
+    if (!Number.isFinite(command.factor) || command.factor <= 0) {
+      throw new Error("TOPOLOGY_RENDERER_ZOOM_INVALID");
+    }
+    return;
+  }
+  if (command.type === "FocusNode") {
+    assertTopologyRendererNodeKey(command.key);
+    return;
+  }
+  if (command.type === "SetCamera") assertTopologyRendererCamera(command.camera);
+}
 
 export interface TopologyRendererAdapter<Host = unknown> {
   mount(host: Host, model: TopologyRendererModel): Promise<void>;
@@ -48,8 +142,33 @@ export interface TopologyRendererAdapter<Host = unknown> {
   focusNode(key: string): void;
   fit(): void;
   setCamera(camera: TopologyRendererCamera): void;
+  setNeighborhoodEmphasis?(key?: string): void;
+  updateNodePositions?(
+    positions: ReadonlyMap<string, Readonly<{ x: number; y: number }>>,
+  ): void;
   subscribe(listener: (event: TopologyRendererEvent) => void): () => void;
   dispose(): void;
+}
+
+function assertTopologyRendererNodeKey(key: string): void {
+  if (!key.trim()) throw new Error("TOPOLOGY_RENDERER_NODE_KEY_INVALID");
+}
+
+function assertTopologyRendererPoint(point: TopologyRendererPoint): void {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) {
+    throw new Error("TOPOLOGY_RENDERER_POINT_INVALID");
+  }
+}
+
+function assertTopologyRendererCamera(camera: TopologyRendererCamera): void {
+  if (
+    !Number.isFinite(camera.x)
+    || !Number.isFinite(camera.y)
+    || !Number.isFinite(camera.ratio)
+    || camera.ratio <= 0
+  ) {
+    throw new Error("TOPOLOGY_RENDERER_CAMERA_INVALID");
+  }
 }
 
 export interface TopologyLayoutRequest {
@@ -60,6 +179,7 @@ export interface TopologyLayoutRequest {
   readonly reducedMotion: boolean;
   readonly iterationLimit: number;
   readonly timeoutMs: number;
+  readonly forces?: TopologyLayoutForces;
 }
 
 export interface TopologyLayoutResult {

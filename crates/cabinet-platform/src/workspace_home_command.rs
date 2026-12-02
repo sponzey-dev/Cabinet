@@ -196,12 +196,20 @@ fn map_usecase_error(error: GetWorkspaceHomeError) -> WorkspaceHomeCommandFailur
             retryable: true,
             product_log_event_name: error.product_log_event_name(),
         },
+        GetWorkspaceHomeError::CacheLimitExceeded => WorkspaceHomeCommandFailure {
+            error_code: "WORKSPACE_HOME_CACHE_LIMIT_EXCEEDED",
+            // Reading the same oversized bytes again is not recovery. An
+            // explicit valid projection replacement is required.
+            retryable: false,
+            product_log_event_name: error.product_log_event_name(),
+        },
     }
 }
 
 const fn map_backup_status(status: WorkspaceHomeBackupStatus) -> &'static str {
     match status {
         WorkspaceHomeBackupStatus::NeverCreated => "NeverCreated",
+        WorkspaceHomeBackupStatus::Available => "Available",
         WorkspaceHomeBackupStatus::Fresh => "Fresh",
         WorkspaceHomeBackupStatus::Stale => "Stale",
         WorkspaceHomeBackupStatus::Failed => "Failed",

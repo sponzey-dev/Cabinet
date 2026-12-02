@@ -1,0 +1,25 @@
+
+running 17 tests
+test authoritative_desktop_runtime_creates_and_updates_current_projection ... ok
+test authoritative_mutation_updates_home_and_enqueues_projection_work_for_each_revision ... ok
+test current_create_and_save_respect_root_authority_and_ready_readback ... ok
+test current_delete_authorizes_complete_physical_old_scope_and_allows_unrelated_reservation ... ok
+test current_delete_corrupt_reservation_namespace_is_no_write ... ok
+test current_delete_rejects_over_capacity_physical_scope_without_current_mutation ... ok
+test current_delete_rejects_unreadable_complete_association_catalog_before_mutation ... ok
+test current_delete_root_contention_preserves_current_and_pointer_until_restart_retry ... ok
+test delete_capture_inbox_cleanup_failure_is_recoverable_before_pointer_cleanup ... ok
+test delete_fanout_failure_is_recovery_required_and_retry_finishes_pointer_cleanup ... ok
+test fanout_failure_is_recovery_required_and_same_operation_retry_does_not_add_revision ... ok
+test guarded_delete_removes_capture_inbox_metadata_and_index_entry ... ok
+test guarded_delete_removes_only_current_state_and_survives_restart ... ok
+test maps_operation_conflict_and_projection_recovery_without_payload_leakage ... ok
+test mutation_request_serialization_excludes_client_generated_storage_metadata ... ok
+test tauri_main_registers_authoritative_document_mutation_command ... ok
+test title_change_updates_link_catalog_and_reindexes_authoritative_dependents ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.17s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.99s
+     Running tests/document_mutation_runtime_tests.rs (target/debug/deps/document_mutation_runtime_tests-3eb4fd57fcca0c16)

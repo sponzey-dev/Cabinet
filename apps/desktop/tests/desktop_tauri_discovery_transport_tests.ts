@@ -89,6 +89,22 @@ test("Tauri discovery transport rejects graph nodes without safe display fields"
   });
 });
 
+test("Tauri discovery transport rejects malformed local Graph tags", async () => {
+  const transport = createTauriDiscoveryTransport(async () => ({
+    ...graphResponse(),
+    data: {
+      ...graphResponse().data,
+      nodes: [{ ...graphResponse().data.nodes[0], tags: ["Bad/Tag"] }],
+    },
+  }));
+
+  assert.deepEqual(await transport(graphEnvelope()), {
+    ok: false,
+    errorCode: "COMMAND_BRIDGE_FAILED",
+    retryable: false,
+  });
+});
+
 test("Tauri discovery transport maps document asset metadata query and validates response", async () => {
   const calls: Array<{ command: string; args?: Record<string, unknown> }> = [];
   const transport = createTauriDiscoveryTransport(async (command, args) => {
@@ -166,10 +182,25 @@ function graphResponse() {
     data: {
       centerDocumentId: "doc-1",
       status: "clean",
-      nodes: [{ id: "doc-1", kind: "document", label: "문서 1", breadcrumbLabel: "설계", availability: "available", canNavigate: true }],
+      nodes: [{
+        id: "doc-1", kind: "document", label: "문서 1", breadcrumbLabel: "설계",
+        availability: "available", canNavigate: true, tags: ["cabinet"],
+        createdAtEpochMs: 1_784_064_000_000,
+      }],
       edges: [],
       stats: { candidateCount: 1, filteredCount: 0 },
       freshnessRevision: "version-2",
     },
   };
 }
+
+test("local graph transport rejects invalid optional creation timestamp", async () => {
+  const response = graphResponse();
+  response.data.nodes[0]!.createdAtEpochMs = 0;
+  const transport = createTauriDiscoveryTransport(async () => response);
+
+  const result = await transport(graphEnvelope());
+
+  assert.equal(result.ok, false);
+  if (!result.ok) assert.equal(result.errorCode, "COMMAND_BRIDGE_FAILED");
+});

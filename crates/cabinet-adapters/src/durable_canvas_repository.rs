@@ -37,6 +37,24 @@ pub struct DiscoveredCurrentCanvasRecord {
     record: CanvasRecord,
 }
 
+/// Advisory directory identity, not proof of a current record or zero references.
+/// Mutation/recovery callers must acquire the workspace lease and reload current.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredCanvasIdentity {
+    workspace_id: WorkspaceId,
+    canvas_id: CanvasId,
+}
+
+impl DiscoveredCanvasIdentity {
+    pub fn workspace_id(&self) -> &WorkspaceId {
+        &self.workspace_id
+    }
+
+    pub fn canvas_id(&self) -> &CanvasId {
+        &self.canvas_id
+    }
+}
+
 impl DiscoveredCurrentCanvasRecord {
     pub fn workspace_id(&self) -> &WorkspaceId {
         &self.workspace_id
@@ -50,6 +68,155 @@ impl DiscoveredCurrentCanvasRecord {
 impl DurableCanvasRepository {
     pub fn new(root: PathBuf) -> Self {
         Self { root }
+    }
+
+    /// Lease-owning adapters reject redirected publication directories and existing
+    /// pointer/revision aliases before reading a preimage or performing any effects.
+    pub(crate) fn validate_publication_namespace(
+        &self,
+        workspace: &WorkspaceId,
+        canvas: &CanvasId,
+        revision: CanvasRevision,
+    ) -> Result<(), CanvasRepositoryError> {
+        let base = self.canvas_root(workspace, canvas);
+        for directory in [
+            base.join("revisions"),
+            base.join("viewport")
+                .join("revisions")
+                .join(format!("{:020}", revision.value()))
+                .join("tiles"),
+        ] {
+            crate::local_reference_snapshot_io::validate_directories(&self.root, &directory)
+                .map_err(|_| CanvasRepositoryError::CorruptedCanvas)?;
+        }
+        for file in [
+            self.current_path(workspace, canvas),
+            self.revision_path(workspace, canvas, revision),
+        ] {
+            match fs::symlink_metadata(file) {
+                Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => (),
+                Ok(_) => return Err(CanvasRepositoryError::CorruptedCanvas),
+                Err(error) if error.kind() == ErrorKind::NotFound => (),
+                Err(_) => return Err(CanvasRepositoryError::StorageUnavailable),
+            }
+        }
+        Ok(())
+    }
+
+    /// Exact historical record read for a lease-owning recovery adapter. No current
+    /// pointer or viewport is changed; identity/revision mismatch fails closed.
+    pub(crate) fn read_revision_for_admission(
+        &self,
+        workspace: &WorkspaceId,
+        canvas: &CanvasId,
+        revision: CanvasRevision,
+    ) -> Result<CanvasRecord, CanvasRepositoryError> {
+        let record = read(&self.revision_path(workspace, canvas, revision))?;
+        if record.canvas().id() != canvas || record.revision() != revision {
+            return Err(CanvasRepositoryError::CorruptedCanvas);
+        }
+        Ok(record)
+    }
+
+    /// Complete workspace-only current records for an original-delete guard. Includes archived
+    /// canvases; reads only each exact current revision, never scans or recovers from history.
+    /// Bounded enumeration/read errors return no partial records. Caller holds the workspace claim.
+    pub(crate) fn current_records_for_reference_snapshot(
+        &self,
+        workspace: &WorkspaceId,
+        limit: usize,
+    ) -> Result<
+        Vec<CanvasRecord>,
+        cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError,
+    > {
+        use crate::local_reference_snapshot_io::{read_bounded_text, validate_directories};
+        use cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError as Error;
+        let root = self.root.join("canvases").join(hex(workspace.as_str()));
+        validate_directories(&self.root, &root)?;
+        let entries = match fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(_) => return Err(Error::StorageUnavailable),
+        };
+        let map_error = |error| match error {
+            CanvasRepositoryError::StorageUnavailable => Error::StorageUnavailable,
+            CanvasRepositoryError::UnsupportedSchema => Error::UnsupportedSchema,
+            _ => Error::CorruptedSource,
+        };
+        let mut result = Vec::new();
+        for entry in entries {
+            if result.len() >= limit {
+                return Err(Error::LimitExceeded);
+            }
+            let path = entry.map_err(|_| Error::StorageUnavailable)?.path();
+            validate_directories(&self.root, &path)?;
+            let canvas = decode_canvas_directory(&path).map_err(map_error)?;
+            let text = read_bounded_text(
+                &path.join("current.canvas"),
+                16 * 1024 * 1024,
+                Error::CorruptedSource,
+            )?;
+            let record = if text.lines().next() == Some(SCHEMA) {
+                decode(&text).map_err(map_error)?
+            } else {
+                let revision = decode_pointer(&text).map_err(map_error)?;
+                validate_directories(&self.root, &path.join("revisions"))?;
+                let record = decode(&read_bounded_text(
+                    &self.revision_path(workspace, &canvas, revision),
+                    16 * 1024 * 1024,
+                    Error::CorruptedSource,
+                )?)
+                .map_err(map_error)?;
+                if record.revision() != revision {
+                    return Err(Error::CorruptedSource);
+                }
+                record
+            };
+            if record.canvas().id() != &canvas {
+                return Err(Error::CorruptedSource);
+            }
+            result.push(record);
+        }
+        result.sort_by(|a, b| a.canvas().id().as_str().cmp(b.canvas().id().as_str()));
+        Ok(result)
+    }
+
+    /// Bounded advisory discovery without reading current pointers or revisions.
+    /// Missing storage is empty; malformed/redirected namespaces and overflow are
+    /// errors, never truncated success. No writes or reference certification occur.
+    pub fn discover_canvas_identities(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<DiscoveredCanvasIdentity>, CanvasRepositoryError> {
+        if limit == 0 {
+            return Err(CanvasRepositoryError::InvalidInput);
+        }
+        let root = self.root.join("canvases");
+        crate::local_reference_snapshot_io::validate_directories(&self.root, &root)
+            .map_err(|_| CanvasRepositoryError::CorruptedCanvas)?;
+        let mut workspace_paths = match sorted_directories(&root) {
+            Ok(paths) => paths,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(_) => return Err(CanvasRepositoryError::StorageUnavailable),
+        };
+        workspace_paths.sort();
+        let mut discovered = Vec::new();
+        for workspace_path in workspace_paths {
+            let workspace_id = decode_workspace_directory(&workspace_path)?;
+            let mut canvas_paths = sorted_directories(&workspace_path)
+                .map_err(|_| CanvasRepositoryError::StorageUnavailable)?;
+            canvas_paths.sort();
+            for canvas_path in canvas_paths {
+                if discovered.len() >= limit {
+                    return Err(CanvasRepositoryError::InvalidInput);
+                }
+                discovered.push(DiscoveredCanvasIdentity {
+                    workspace_id: workspace_id.clone(),
+                    canvas_id: decode_canvas_directory(&canvas_path)?,
+                });
+            }
+        }
+        Ok(discovered)
     }
 
     pub fn list_current_canvas_records(
@@ -473,6 +640,7 @@ impl CanvasViewportQueryPort for DurableCanvasRepository {
             Err(_) => return Err(CanvasViewportQueryError::StorageUnavailable),
         };
         if pointer.starts_with(SCHEMA) {
+            decode(&pointer).map_err(map_view_error)?;
             return Err(CanvasViewportQueryError::StaleProjection);
         }
         let revision = decode_pointer(&pointer).map_err(map_view_error)?;
@@ -1001,6 +1169,13 @@ fn parse_lifecycle(value: &str) -> Result<CanvasLifecycleState, CanvasRepository
 }
 
 fn read(path: &Path) -> Result<CanvasRecord, CanvasRepositoryError> {
+    // A current pointer may select a different revision than the new publication.
+    // Check that exact file too: directory/new-target validation cannot prove it.
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => (),
+        Ok(_) => return Err(CanvasRepositoryError::CorruptedCanvas),
+        Err(_) => return Err(CanvasRepositoryError::StorageUnavailable),
+    }
     fs::read_to_string(path)
         .map_err(|_| CanvasRepositoryError::StorageUnavailable)
         .and_then(|text| decode(&text))

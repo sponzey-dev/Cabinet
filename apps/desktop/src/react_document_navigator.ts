@@ -6,7 +6,7 @@ import type { DocumentNavigatorModel } from "@sponzey-cabinet/ui";
 import { createWorkspaceShellModel, type WorkspaceShellRouteKind } from "./workspace_shell_contract.ts";
 import {
   createWorkspaceShellElement,
-  type WorkspaceShellDocumentShortcut,
+  type WorkspaceShellDocumentTreeOptions,
 } from "./react_workspace_shell.ts";
 import { KO_KR_MESSAGES } from "./ko_kr_catalog.ts";
 import { mapUserFacingError } from "./user_facing_error_presenter.ts";
@@ -45,9 +45,8 @@ export interface DesktopDocumentNavigatorCallbacks {
   readonly onBackup?: () => void;
 }
 
-export interface DesktopDocumentNavigatorOptions {
+export interface DesktopDocumentNavigatorOptions extends WorkspaceShellDocumentTreeOptions {
   readonly resultWindow?: DesktopSearchResultWindow;
-  readonly documentShortcuts?: readonly WorkspaceShellDocumentShortcut[];
   readonly searchMetrics?: {
     readonly durationMs?: number;
   };
@@ -108,6 +107,11 @@ export function createDesktopDocumentNavigatorElement(
     searchAriaLabel: "문서 검색어",
     searchActionId: "navigator-search-field",
     documentShortcuts: options.documentShortcuts,
+    documentGroups: options.documentGroups,
+    onCreateDocumentGroup: options.onCreateDocumentGroup,
+    onDeleteDocumentGroup: options.onDeleteDocumentGroup,
+    onMoveDocumentToGroup: options.onMoveDocumentToGroup,
+    sidebarAfterDocumentTree: options.sidebarAfterDocumentTree,
     mainClassName: "desktop-main search-main",
     content: e(
         "section",

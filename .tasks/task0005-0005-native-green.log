@@ -1,0 +1,38 @@
+
+running 4 tests
+test native_backlinks_distinguish_empty_missing_target_invalid_and_corrupt_projection ... ok
+test native_backlinks_reject_stale_source_graph_then_exclude_removed_current_relation ... ok
+test native_backlinks_return_current_title_once_and_omit_deleted_sources_after_reopen ... ok
+test unavailable_source_authority_returns_sanitized_retryable_failure_without_writes ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+
+running 6 tests
+test native_graph_runtime_excludes_a_deleted_endpoint_and_its_edges ... ok
+test native_graph_runtime_rejects_a_missing_center_despite_retained_projection_and_pointer ... ok
+test native_graph_runtime_resolves_safe_labels_for_every_node_kind_without_recent_documents ... ok
+test native_graph_runtime_returns_bounded_camel_case_data_from_durable_projection ... ok
+test native_graph_runtime_returns_sanitized_corruption_failure ... ok
+test native_graph_runtime_returns_stable_missing_and_invalid_failures ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+
+running 3 tests
+test incoming_local_graph_excludes_deleted_or_stale_source_and_retains_noncolliding_edge_ids ... ok
+test native_depth_two_traverses_current_second_hop_without_rewriting_projections ... ok
+test target_local_graph_includes_incoming_current_source_without_mutating_its_own_projection ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+   Compiling cabinet-core v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-core)
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.73s
+     Running tests/document_backlinks_runtime_tests.rs (target/debug/deps/document_backlinks_runtime_tests-a05d4106fdaca1fc)
+     Running tests/knowledge_graph_runtime_tests.rs (target/debug/deps/knowledge_graph_runtime_tests-722382f82f1e75a6)
+     Running tests/local_graph_incoming_runtime_tests.rs (target/debug/deps/local_graph_incoming_runtime_tests-a6986529609b6780)

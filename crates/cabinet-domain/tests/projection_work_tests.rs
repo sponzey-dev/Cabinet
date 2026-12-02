@@ -121,6 +121,16 @@ fn terminal_projection_work_accepts_only_explicit_reindex_repair() {
     }
 }
 
+#[test]
+fn projection_identity_keeps_the_canonical_change_time_across_worker_handoff() {
+    let identity = identity(ProjectionKind::Search)
+        .with_occurred_at_epoch_ms(1_723_960_000_123)
+        .unwrap();
+
+    assert_eq!(identity.occurred_at_epoch_ms(), Some(1_723_960_000_123));
+    assert!(identity.with_occurred_at_epoch_ms(0).is_err());
+}
+
 fn identity(kind: ProjectionKind) -> ProjectionWorkIdentity {
     ProjectionWorkIdentity::new(
         WorkspaceId::new("workspace-1").expect("workspace"),

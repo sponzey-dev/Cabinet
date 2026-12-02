@@ -40,6 +40,9 @@ export class PackagedVisualCollectionError extends Error {
 const key = (viewport: VisualViewport): string =>
   `${viewport.width}x${viewport.height}@${viewport.zoomPercent}`
 
+/** Must cover the packaged UI route readiness bound before classifying a collection failure. */
+export const DEFAULT_PACKAGED_VISUAL_OPERATION_TIMEOUT_MS = 15_000
+
 export const collectPackagedVisualEvidence = async (input: Readonly<{
   sourceFingerprint: string
   appFingerprint: string
@@ -66,7 +69,9 @@ export const collectPackagedVisualEvidence = async (input: Readonly<{
 export const collectPackagedVisualReceipts = async (
   policy: VisualEvidencePolicy,
   port: PackagedVisualCollectionPort,
-  timing: PackagedVisualCollectionTiming = { operationTimeoutMs: 10_000 },
+  timing: PackagedVisualCollectionTiming = {
+    operationTimeoutMs: DEFAULT_PACKAGED_VISUAL_OPERATION_TIMEOUT_MS,
+  },
 ): Promise<Readonly<{
   viewportReceipts: readonly ViewportVisualReceipt[]
   rendererReceipts: readonly RendererVisualReceipt[]

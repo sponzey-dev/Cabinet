@@ -1,0 +1,28 @@
+{
+  "stage": "tag-edit-after",
+  "sourceFingerprint": "3196a1e337e8a1344b21571f0de69e1c5e230a54093bf9374d02ff289e5c1256",
+  "appDigest": "fa7ae0d8872084227471b91d7bd80efb911a153e27ec1a4ab412f953a0df98e3",
+  "pid": 72464,
+  "documents": [
+    {
+      "idHash": "38b2f8764d3601cea46aaa416bc4a1a38ded9c55493b598420871b425ee89455",
+      "titleHash": "b64e8b05b879eab0aa1133c99cfa9e541a67e275c4b65e9a74402f595181ffd3",
+      "bytes": 120,
+      "bodyHash": "3913f168db9e26a283856a352af9086db4025b3b237da82e8e2e09ae63ed3d41",
+      "historyCount": 4,
+      "historyMatches": true,
+      "snapshotMatches": true,
+      "ftsMatches": true,
+      "graphMatches": true,
+      "graphResolvedOutgoing": 0,
+      "graphUnresolvedOutgoing": 1,
+      "inboxState": null,
+      "capturedTwoLines": false,
+      "exactTagLine": true,
+      "ordinaryParagraph": true,
+      "hasAppliedMarker": true,
+      "hasLiteralTag": true,
+      "knownLinkCount": 0
+    }
+  ]
+}

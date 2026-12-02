@@ -1,0 +1,147 @@
+openapi: 3.1.0
+info:
+  title: Sponzey Cabinet Knowledge API
+  version: v1
+  description: Read-only public knowledge contract. This declaration does not provide a listener.
+paths:
+  /v1/knowledge/search:
+    get:
+      operationId: search
+      parameters:
+        - name: query
+          in: query
+          required: true
+          schema: { type: string }
+        - name: sources
+          in: query
+          required: true
+          schema:
+            type: array
+            items: { type: string }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100 }
+        - name: cursor
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Current search page
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchPage'
+        default:
+          $ref: '#/components/responses/PublicKnowledgeError'
+  /v1/knowledge/current/{resource}:
+    get:
+      operationId: read_current
+      parameters:
+        - $ref: '#/components/parameters/Resource'
+      responses:
+        '200':
+          description: Current Markdown only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentKnowledge'
+        default:
+          $ref: '#/components/responses/PublicKnowledgeError'
+  /v1/knowledge/related/{resource}:
+    get:
+      operationId: list_related
+      parameters:
+        - $ref: '#/components/parameters/Resource'
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        '200':
+          description: Authorized current relations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RelatedKnowledgePage'
+        default:
+          $ref: '#/components/responses/PublicKnowledgeError'
+components:
+  responses:
+    PublicKnowledgeError:
+      description: Stable, safe public error meaning.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PublicKnowledgeError'
+  parameters:
+    Resource:
+      name: resource
+      in: path
+      required: true
+      schema:
+        type: string
+      description: Opaque resource handle.
+  schemas:
+    PublicKnowledgeError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          enum:
+            - invalid_request
+            - access_denied
+            - not_found
+            - index_stale
+            - storage_unavailable
+            - corrupted_projection
+    SearchPage:
+      type: object
+      required: [items, source_revision]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchItem'
+        source_revision:
+          type: string
+        next_cursor:
+          type: [string, 'null']
+    SearchItem:
+      type: object
+      required: [resource, title, snippet, citation, source, source_revision]
+      properties:
+        resource: { type: string }
+        title: { type: string }
+        snippet: { type: string }
+        citation: { type: string }
+        source: { type: string }
+        source_revision: { type: string }
+    CurrentKnowledge:
+      type: object
+      required: [resource, title, markdown, source_revision]
+      properties:
+        resource: { type: string }
+        title: { type: string }
+        markdown: { type: string }
+        source_revision: { type: string }
+    RelatedKnowledgePage:
+      type: object
+      required: [items, source_revision]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RelatedKnowledgeItem'
+        source_revision: { type: string }
+    RelatedKnowledgeItem:
+      type: object
+      required: [resource, title, relation_kind]
+      properties:
+        resource: { type: string }
+        title: { type: string }
+        relation_kind:
+          type: string
+          enum: [outgoing_link, incoming_link]

@@ -8,7 +8,7 @@ test("packaged desktop registers bounded projection runtime and command", () => 
     "utf8",
   );
 
-  assert.match(source, /DesktopProjectionRuntime::new\(/);
+  assert.match(source, /DesktopProjectionRuntime::open_or_recover\(/);
   assert.match(source, /app\.manage\(projection\)/);
   assert.match(source, /fn run_desktop_projection_worker\(/);
   assert.match(source, /run_desktop_projection_worker,\s*\n/);

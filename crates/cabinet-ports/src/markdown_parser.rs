@@ -2,6 +2,9 @@ use cabinet_domain::asset::AssetId;
 use cabinet_domain::document::DocumentBody;
 use cabinet_domain::link::SourceRange;
 
+pub const MAX_PARSED_MARKDOWN_TAGS: usize = 64;
+pub const MAX_MARKDOWN_TAG_CHARS: usize = 96;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedMarkdown {
     headings: Vec<MarkdownHeading>,
@@ -9,6 +12,7 @@ pub struct ParsedMarkdown {
     asset_references: Vec<ParsedAssetReference>,
     external_links: Vec<ParsedExternalLink>,
     document_links: Vec<ParsedDocumentLink>,
+    tags: Vec<MarkdownTag>,
 }
 
 impl ParsedMarkdown {
@@ -23,6 +27,7 @@ impl ParsedMarkdown {
             asset_references,
             external_links: Vec::new(),
             document_links: Vec::new(),
+            tags: Vec::new(),
         }
     }
 
@@ -33,6 +38,11 @@ impl ParsedMarkdown {
 
     pub fn with_document_links(mut self, document_links: Vec<ParsedDocumentLink>) -> Self {
         self.document_links = document_links;
+        self
+    }
+
+    pub fn with_tags(mut self, tags: Vec<MarkdownTag>) -> Self {
+        self.tags = tags;
         self
     }
 
@@ -54,6 +64,36 @@ impl ParsedMarkdown {
 
     pub fn document_links(&self) -> &[ParsedDocumentLink] {
         &self.document_links
+    }
+
+    pub fn tags(&self) -> &[MarkdownTag] {
+        &self.tags
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MarkdownTag(String);
+
+impl MarkdownTag {
+    pub fn new(value: &str) -> Result<Self, MarkdownParserError> {
+        let normalized = value.trim().trim_start_matches('#').to_lowercase();
+        if normalized.is_empty()
+            || normalized.chars().count() > MAX_MARKDOWN_TAG_CHARS
+            || !normalized.chars().any(char::is_alphabetic)
+            || normalized.split('/').any(|segment| {
+                segment.is_empty()
+                    || segment
+                        .chars()
+                        .any(|character| !(character.is_alphanumeric() || "_-".contains(character)))
+            })
+        {
+            return Err(MarkdownParserError::InvalidTag);
+        }
+        Ok(Self(normalized))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
@@ -271,6 +311,7 @@ pub enum MarkdownParserError {
     EmptyExternalLinkLabel,
     EmptyDocumentLinkTarget,
     EmptyDocumentLinkLabel,
+    InvalidTag,
     InvalidSourceRange,
 }
 
@@ -285,6 +326,7 @@ impl MarkdownParserError {
             Self::EmptyExternalLinkLabel => "markdown_parser.empty_external_link_label",
             Self::EmptyDocumentLinkTarget => "markdown_parser.empty_document_link_target",
             Self::EmptyDocumentLinkLabel => "markdown_parser.empty_document_link_label",
+            Self::InvalidTag => "markdown_parser.invalid_tag",
             Self::InvalidSourceRange => "markdown_parser.invalid_source_range",
         }
     }

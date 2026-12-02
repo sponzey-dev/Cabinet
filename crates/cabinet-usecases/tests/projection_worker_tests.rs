@@ -13,6 +13,80 @@ use cabinet_usecases::projection_worker::{ProjectionWorkerPolicy, RunProjectionW
 use std::collections::BTreeMap;
 
 #[test]
+fn deferred_admission_preserves_pending_and_interrupted_work_without_processing() {
+    let pending = ProjectionWork::pending(identity("v1", ProjectionKind::Search));
+    let interrupted = ProjectionWork::pending(identity("v1", ProjectionKind::Graph))
+        .transition(ProjectionWorkEvent::Start)
+        .unwrap();
+    let mut repository = MemoryRepository::new([pending.clone(), interrupted.clone()]);
+    let mut processor = FakeProcessor { results: vec![] };
+    let output = RunProjectionWorkerUsecase::new(ProjectionWorkerPolicy::new(10, 2).unwrap())
+        .execute_guarded(&mut repository, &mut processor, |_| None::<()>)
+        .unwrap();
+    assert_eq!(output.deferred_count(), 2);
+    assert_eq!(output.ready_count(), 0);
+    assert_eq!(repository.get(pending.identity()).unwrap(), Some(pending));
+    assert_eq!(
+        repository.get(interrupted.identity()).unwrap(),
+        Some(interrupted)
+    );
+}
+
+#[test]
+fn admitted_lease_is_live_through_processing_and_released_after_terminal_write() {
+    use std::{cell::Cell, rc::Rc};
+    struct Lease(Rc<Cell<bool>>);
+    impl Drop for Lease {
+        fn drop(&mut self) {
+            self.0.set(false);
+        }
+    }
+    struct Processor(Rc<Cell<bool>>);
+    impl ProjectionWorkProcessor for Processor {
+        fn process(&mut self, _: &ProjectionWorkIdentity) -> ProjectionProcessorResult {
+            assert!(self.0.get());
+            ProjectionProcessorResult::Succeeded
+        }
+    }
+    let live = Rc::new(Cell::new(false));
+    let mut repository = MemoryRepository::new([ProjectionWork::pending(identity(
+        "v1",
+        ProjectionKind::Search,
+    ))]);
+    repository.required_live = Some(live.clone());
+    let output = RunProjectionWorkerUsecase::new(ProjectionWorkerPolicy::new(10, 2).unwrap())
+        .execute_guarded(&mut repository, &mut Processor(live.clone()), |_| {
+            assert!(!live.replace(true));
+            Some(Lease(live.clone()))
+        })
+        .unwrap();
+    assert_eq!(output.ready_count(), 1);
+    assert!(!live.get());
+    assert_eq!(repository.states(), vec![ProjectionWorkState::Ready]);
+}
+
+#[test]
+fn stale_discovery_cannot_restart_live_ready_work() {
+    let pending = ProjectionWork::pending(identity("v1", ProjectionKind::Search));
+    let ready = pending
+        .transition(ProjectionWorkEvent::Start)
+        .unwrap()
+        .transition(ProjectionWorkEvent::Succeeded)
+        .unwrap();
+    let mut repository = MemoryRepository::new([ready.clone()]);
+    repository.discovery = Some(vec![pending]);
+    let output = RunProjectionWorkerUsecase::new(ProjectionWorkerPolicy::new(10, 2).unwrap())
+        .execute_guarded(
+            &mut repository,
+            &mut FakeProcessor { results: vec![] },
+            |_| Some(()),
+        )
+        .unwrap();
+    assert_eq!(output.deferred_count(), 1);
+    assert_eq!(repository.get(ready.identity()).unwrap(), Some(ready));
+}
+
+#[test]
 fn worker_recovers_interrupted_and_maps_success_retry_and_exhaustion() {
     let pending = ProjectionWork::pending(identity("v1", ProjectionKind::Search));
     let interrupted = ProjectionWork::pending(identity("v1", ProjectionKind::Links))
@@ -76,10 +150,14 @@ impl ProjectionWorkProcessor for FakeProcessor {
 }
 struct MemoryRepository {
     records: BTreeMap<String, ProjectionWork>,
+    discovery: Option<Vec<ProjectionWork>>,
+    required_live: Option<std::rc::Rc<std::cell::Cell<bool>>>,
 }
 impl MemoryRepository {
     fn new<const N: usize>(works: [ProjectionWork; N]) -> Self {
         Self {
+            discovery: None,
+            required_live: None,
             records: works
                 .into_iter()
                 .map(|w| (w.identity().idempotency_key(), w))
@@ -102,6 +180,7 @@ impl ProjectionWorkRepository for MemoryRepository {
         &self,
         i: &ProjectionWorkIdentity,
     ) -> Result<Option<ProjectionWork>, ProjectionWorkRepositoryError> {
+        if let Some(live) = &self.required_live { assert!(live.get(), "queue reload/readback requires live lease"); }
         Ok(self.records.get(&i.idempotency_key()).cloned())
     }
     fn replace(
@@ -109,6 +188,7 @@ impl ProjectionWorkRepository for MemoryRepository {
         w: ProjectionWork,
         e: ProjectionWorkState,
     ) -> Result<(), ProjectionWorkRepositoryError> {
+        if let Some(live) = &self.required_live { assert!(live.get(), "queue transition requires live lease"); }
         let k = w.identity().idempotency_key();
         if self.records.get(&k).map(|x| x.state()) != Some(e) {
             return Err(ProjectionWorkRepositoryError::Conflict);
@@ -120,6 +200,9 @@ impl ProjectionWorkRepository for MemoryRepository {
         &self,
         l: usize,
     ) -> Result<Vec<ProjectionWork>, ProjectionWorkRepositoryError> {
+        if let Some(discovered) = &self.discovery {
+            return Ok(discovered.clone());
+        }
         Ok(self
             .records
             .values()

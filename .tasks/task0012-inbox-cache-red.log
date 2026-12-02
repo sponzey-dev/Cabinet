@@ -1,0 +1,22 @@
+
+running 1 test
+test restore_and_rollback_invalidate_stale_inbox_index ... FAILED
+
+failures:
+
+---- restore_and_rollback_invalidate_stale_inbox_index stdout ----
+
+thread 'restore_and_rollback_invalidate_stale_inbox_index' (33109351) panicked at crates/cabinet-adapters/tests/local_backup_restore_store_tests.rs:29:5:
+restore must not retain the previous workspace inbox cache
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    restore_and_rollback_invalidate_stale_inbox_index
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.60s
+
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.33s
+     Running tests/local_backup_restore_store_tests.rs (target/debug/deps/local_backup_restore_store_tests-9ab2aad972a6d1e8)
+error: test failed, to rerun pass `-p cabinet-adapters --test local_backup_restore_store_tests`

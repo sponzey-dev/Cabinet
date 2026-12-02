@@ -1,5 +1,73 @@
 const WORKSPACE_NAME_MAX_LEN: usize = 80;
 
+/// Product workspace mode independent of a UI, platform, transport, or storage implementation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceMode {
+    PersonalLocal,
+    Shared,
+}
+
+/// Release evidence status for a workspace mode; it never asserts runtime availability.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceReleaseStatus {
+    CurrentCertified,
+    ApprovedDeferred,
+}
+
+/// A coarse capability boundary used by composition and client adapters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceCapability {
+    EmbeddedLocalStorage,
+    SharedServer,
+    RemoteIdentity,
+    VersionedRestApi,
+    McpReadSearch,
+}
+
+/// Whether a capability is available now, intentionally absent, or approved for later delivery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CapabilityAvailability {
+    Available,
+    Unavailable,
+    Deferred,
+}
+
+/// Immutable mode policy that prevents planned shared capabilities from becoming current release claims.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkspaceModePolicy {
+    mode: WorkspaceMode,
+}
+
+impl WorkspaceModePolicy {
+    pub const fn for_mode(mode: WorkspaceMode) -> Self {
+        Self { mode }
+    }
+
+    pub const fn mode(self) -> WorkspaceMode {
+        self.mode
+    }
+
+    pub const fn release_status(self) -> WorkspaceReleaseStatus {
+        match self.mode {
+            WorkspaceMode::PersonalLocal => WorkspaceReleaseStatus::CurrentCertified,
+            WorkspaceMode::Shared => WorkspaceReleaseStatus::ApprovedDeferred,
+        }
+    }
+
+    pub const fn capability(self, capability: WorkspaceCapability) -> CapabilityAvailability {
+        match (self.mode, capability) {
+            (WorkspaceMode::PersonalLocal, WorkspaceCapability::EmbeddedLocalStorage) => {
+                CapabilityAvailability::Available
+            }
+            (WorkspaceMode::PersonalLocal, _) => CapabilityAvailability::Unavailable,
+            (WorkspaceMode::Shared, WorkspaceCapability::EmbeddedLocalStorage) => {
+                CapabilityAvailability::Unavailable
+            }
+            (WorkspaceMode::Shared, _) => CapabilityAvailability::Deferred,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Workspace {
     id: WorkspaceId,

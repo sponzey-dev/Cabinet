@@ -1,0 +1,38 @@
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+packaged_canvas_command_result ok=true error_code=none retryable=false recovery_required=false
+phase015_packaged_ui_smoke_initial=failed
+sample_count=0
+p95_ms=0
+error_count=1
+action_count=93
+durable_readback_count=44
+document_version_workflow_verified=true
+document_attachment_workflow_verified=true
+quick_capture_inbox_workflow_verified=false
+attachment_import_completed=true
+attachment_current_readback_verified=true
+attachment_document_readback_verified=true
+attachment_restart_readback_verified=false
+canvas_text_edit_readback_verified=true
+keyboard_document_workflow_verified=true
+graph_link_fixture_saved=true
+graph_local_edge_verified=true
+graph_global_edge_verified=true
+graph_safe_labels_verified=true
+failure_stage=RestoreGraph
+error_code=PHASE016_PACKAGED_UI_RESTORE_GRAPH_FAILED

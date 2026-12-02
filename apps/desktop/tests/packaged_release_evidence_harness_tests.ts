@@ -93,6 +93,7 @@ function initialOutput(): string {
     "durable_readback_count=61",
     "document_version_workflow_verified=true",
     "document_attachment_workflow_verified=true",
+    "quick_capture_inbox_workflow_verified=true",
     "attachment_import_completed=true",
     "attachment_current_readback_verified=true",
     "attachment_document_readback_verified=true",
@@ -119,6 +120,8 @@ function restartOutput(): string {
     "phase015_packaged_ui_smoke_restart=passed",
     "attachment_restart_readback_verified=true",
     "canvas_text_restart_readback_verified=true",
+    "quick_capture_document_restart_readback_verified=true",
+    "inbox_empty_restart_readback_verified=true",
     "error_count=0",
     "",
   ].join("\n");

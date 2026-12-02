@@ -1,0 +1,40 @@
+✔ timeline renderer projection preserves topology and position while applying visibility (1.017916ms)
+✔ Sigma mapper forwards hidden node and edge attributes without dropping identity (0.272958ms)
+✖ timeline projection keeps enabled presentation tags attached to visible current documents (1.116167ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 2
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 152.161625
+
+✖ failing tests:
+
+test at apps/desktop/tests/graph_timeline_renderer_projection_tests.ts:52:1
+✖ timeline projection keeps enabled presentation tags attached to visible current documents (1.116167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  -   '#공유',
+  -   '#나중',
+      '나중 문서',
+      '이전 문서'
+    ]
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/graph_timeline_renderer_projection_tests.ts:65:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ '나중 문서', '이전 문서' ],
+    expected: [ '#공유', '#나중', '나중 문서', '이전 문서' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

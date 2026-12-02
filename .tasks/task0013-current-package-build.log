@@ -1,0 +1,32 @@
+desktop_assets_built=/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/dist
+unsigned_macos_release=passed release_label=1.0.0-rc.1 bundle_version=1.0.0 target=aarch64-apple-darwin signed=false dmg_app_verified=true source_fingerprint=753a9e5b38a12bf3174bd4ba6e34d59bb6869eca6fb070021eef5ef01d328d37 source_file_count=1474 app_digest=a4eb6a9e5af0febfdeab3360e351573af2be16169ba7550a3219ea3c7425e483 dmg_digest=a77552ada82a51e2a95667adebbdc7ad6b55634b6984a771a771e11d07847d26
+        Warn --no-sign flag detected: Signing will be skipped.
+        Info Looking up installed tauri packages to check mismatched versions...
+     Running beforeBuildCommand `node ../../scripts/build_desktop_assets.mjs`
+   Compiling cabinet-domain v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-domain)
+   Compiling cabinet-ports v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-ports)
+   Compiling cabinet-usecases v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-usecases)
+   Compiling cabinet-core v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-core)
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+warning: unused variable: `freshness`
+    --> apps/desktop/src-tauri/src/lib.rs:2776:17
+     |
+2776 |             let freshness = projection.get_freshness(workspace_id, running.document_id().as_str());
+     |                 ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_freshness`
+     |
+     = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: `cabinet-desktop-shell` (lib) generated 1 warning (run `cargo fix --lib -p cabinet-desktop-shell` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 2m 49s
+       Built application at: /Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/cabinet-desktop-shell
+    Bundling Sponzey Cabinet.app (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app)
+        Warn Skipping signing due to --no-sign flag.
+    Bundling Sponzey Cabinet_1.0.0_aarch64.dmg (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/dmg/Sponzey Cabinet_1.0.0_aarch64.dmg)
+     Running bundle_dmg.sh
+    Finished 2 bundles at:
+        /Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app
+        /Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/target/aarch64-apple-darwin/release/bundle/dmg/Sponzey Cabinet_1.0.0_aarch64.dmg
+

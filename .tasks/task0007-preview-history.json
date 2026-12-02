@@ -1,0 +1,26 @@
+{
+  "versions": [
+    "10d560debb4fb2621489f21d264151d99af87b68054c155125cf1ad266e2932c",
+    "2e352a866bc95683b60892471b9446a8e651912eed7ba43e9cbec6496c44cd44",
+    "492fabc7b99551feae2a851bfdb2c4ae626b7c4d8808f90b608d5794f2035836"
+  ],
+  "snapshots": [
+    {
+      "attachments.json": "e43ebf1ad3fbcbdcfd6299ebdd471a7d3d809de3af0be8395701c8b972f4aa61",
+      "body.md": "479b076cd3a8bd35ea44eae727a30a48f00c85532e73e6a44f9a39409873b9d4",
+      "entry.txt": "7b424f3b735709bfb4f1cd96c715110944d4e7944ea9209246947af27904a2cf"
+    },
+    {
+      "attachments.json": "e43ebf1ad3fbcbdcfd6299ebdd471a7d3d809de3af0be8395701c8b972f4aa61",
+      "body.md": "a9b147180a75c82a836281ac6c593081b0ce72c87e302797df3723eaaa0f6f9f",
+      "entry.txt": "6fa8ed44e1175e7eba9a91c240cb291a1f3669cae90962a9dc7eeca405a2e272"
+    },
+    {
+      "attachments.json": "e43ebf1ad3fbcbdcfd6299ebdd471a7d3d809de3af0be8395701c8b972f4aa61",
+      "body.md": "04e671610ffb7087daf6a789ae1cee966fd885c3a02e9e0c055aaac37411f55c",
+      "entry.txt": "566988f4168425a437f5efb8ef2a2fa809d3c6df66f4d0a25b2839adcbce7d44"
+    }
+  ],
+  "document": "ac5a06f0cae5638c18b65f0e515ec1d40b662a6e152812554721e42a5a00f65e",
+  "previewNoChange": true
+}

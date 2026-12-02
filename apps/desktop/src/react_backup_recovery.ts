@@ -3,7 +3,7 @@ import type { DesktopBackupRecoverySnapshot } from "./desktop_backup_recovery_co
 import { createWorkspaceShellModel, WORKSPACE_SHELL_PRIMARY_ROUTES } from "./workspace_shell_contract.ts";
 import {
   createWorkspaceShellElement,
-  type WorkspaceShellDocumentShortcut,
+  type WorkspaceShellDocumentTreeOptions,
 } from "./react_workspace_shell.ts";
 import { KO_KR_MESSAGES } from "./ko_kr_catalog.ts";
 import { formatBytesKoKr } from "./ko_kr_catalog.ts";
@@ -34,9 +34,7 @@ export interface DesktopBackupRecoveryCallbacks {
   readonly onSelectCatalogPackage: (packageId: string) => void;
 }
 
-export interface DesktopBackupRecoveryOptions {
-  readonly documentShortcuts?: readonly WorkspaceShellDocumentShortcut[];
-}
+export interface DesktopBackupRecoveryOptions extends WorkspaceShellDocumentTreeOptions {}
 
 export function createDesktopBackupRecoveryElement(
   snapshot: DesktopBackupRecoverySnapshot,
@@ -95,11 +93,10 @@ export function createDesktopBackupRecoveryElement(
     snapshot.state === "CleanupRequired" ? e("section", { className: "recovery-actions", "aria-label": "복구 작업" },
       e("h2", null, "정리가 필요합니다"),
       e("button", { type: "button", "data-action": "retry-backup-recovery", onClick: callbacks.onRecover }, "복구 다시 시도"),
-      e("button", { type: "button", "data-action": "cancel-backup-restore", onClick: callbacks.onCancelRestore }, "작업 취소"),
     ) : null,
     snapshot.state === "RecoveryRequired" ? e("section", { className: "recovery-actions", "aria-label": "복구 작업" },
       e("h2", null, "복구가 필요합니다"),
-      e("p", null, "이전 작업 공간으로 되돌리는 중 문제가 발생했습니다. 앱의 복구 절차를 다시 실행하세요."),
+      e("p", null, "복원 작업을 마무리하지 못했습니다. 복구를 다시 시도하세요."),
       e("button", { type: "button", "data-action": "retry-backup-recovery", onClick: callbacks.onRecover }, "복구 다시 시도"),
     ) : null,
     snapshot.state === "AwaitingConfirmation" ? e("div", {
@@ -126,6 +123,11 @@ export function createDesktopBackupRecoveryElement(
     onSearchOpen: callbacks.onSearchOpen,
     onSearch: callbacks.onSearch,
     documentShortcuts: options.documentShortcuts,
+    documentGroups: options.documentGroups,
+    onCreateDocumentGroup: options.onCreateDocumentGroup,
+    onDeleteDocumentGroup: options.onDeleteDocumentGroup,
+    onMoveDocumentToGroup: options.onMoveDocumentToGroup,
+    sidebarAfterDocumentTree: options.sidebarAfterDocumentTree,
     rootClassName: "backup-shell",
     rootAttributes: observationAttributes,
     content,

@@ -1,0 +1,39 @@
+✖ desktop composite transport routes guarded delete and runs projection synchronization (1.760292ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 96.930583
+
+✖ failing tests:
+
+test at apps/desktop/tests/desktop_tauri_authoring_transport_tests.ts:82:1
+✖ desktop composite transport routes guarded delete and runs projection synchronization (1.760292ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   errorCode: 'COMMAND_BRIDGE_FAILED',
+  +   ok: false,
+  +   retryable: false
+  -   data: {
+  -     deletedVersionId: 'v1',
+  -     documentId: 'doc-1',
+  -     workspaceId: 'workspace-1'
+  -   },
+  -   ok: true
+    }
+  
+      at TestContext.<anonymous> (file:///Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey%20Family/Sponzey%20Cabinet/apps/desktop/tests/desktop_tauri_authoring_transport_tests.ts:101:10)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { ok: false, errorCode: 'COMMAND_BRIDGE_FAILED', retryable: false },
+    expected: { ok: true, data: { workspaceId: 'workspace-1', documentId: 'doc-1', deletedVersionId: 'v1' } },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

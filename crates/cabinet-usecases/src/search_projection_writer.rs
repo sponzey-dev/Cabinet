@@ -6,7 +6,9 @@ use cabinet_ports::current_document_version::{
 use cabinet_ports::document_repository::{DocumentRepository, DocumentRepositoryError};
 use cabinet_ports::markdown_parser::ParsedMarkdown;
 use cabinet_ports::projection_writer::{ProjectionWriteError, VersionedProjectionWriter};
-use cabinet_ports::search_index::{SearchDocumentRecord, SearchIndex, SearchIndexError};
+use cabinet_ports::search_index::{
+    SearchDocumentRecord, SearchIndex, SearchIndexError, SearchProjectionTag,
+};
 
 pub struct SearchProjectionWriter<'a, P, D, S> {
     pointer: &'a P,
@@ -31,7 +33,7 @@ impl<P: CurrentDocumentVersionPointerPort, D: DocumentRepository, S: SearchIndex
         &mut self,
         identity: &ProjectionWorkIdentity,
         body: &DocumentBody,
-        _: &ParsedMarkdown,
+        parsed: &ParsedMarkdown,
     ) -> Result<(), ProjectionWriteError> {
         if identity.kind() != ProjectionKind::Search {
             return Err(ProjectionWriteError::Permanent);
@@ -52,12 +54,20 @@ impl<P: CurrentDocumentVersionPointerPort, D: DocumentRepository, S: SearchIndex
         if current.document_id() != identity.document_id() {
             return Err(ProjectionWriteError::Permanent);
         }
+        let tags = parsed
+            .tags()
+            .iter()
+            .map(|tag| SearchProjectionTag::new(tag.as_str()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(map_search_error)?;
         let record = SearchDocumentRecord::new(
             current.document_id().clone(),
             current.metadata().title().clone(),
             current.path().clone(),
             body.clone(),
-        );
+        )
+        .with_tags(tags)
+        .map_err(map_search_error)?;
         self.index
             .upsert_document(identity.workspace_id(), record)
             .map_err(map_search_error)
@@ -67,25 +77,24 @@ impl<P: CurrentDocumentVersionPointerPort, D: DocumentRepository, S: SearchIndex
         if identity.kind() != ProjectionKind::Search {
             return Err(ProjectionWriteError::Permanent);
         }
-        ensure_current_version(self.pointer, identity)?;
+        ensure_deleted_or_current_version(self.pointer, identity)?;
         self.index
             .delete_document(identity.workspace_id(), identity.document_id())
             .map_err(map_search_error)
     }
 }
 
-fn ensure_current_version(
+fn ensure_deleted_or_current_version(
     pointer: &impl CurrentDocumentVersionPointerPort,
     identity: &ProjectionWorkIdentity,
 ) -> Result<(), ProjectionWriteError> {
     let current_version = pointer
         .load_current_version(identity.workspace_id(), identity.document_id())
-        .map_err(map_pointer_error)?
-        .ok_or(ProjectionWriteError::Permanent)?;
-    if &current_version == identity.version_id() {
-        Ok(())
-    } else {
-        Err(ProjectionWriteError::Permanent)
+        .map_err(map_pointer_error)?;
+    match current_version {
+        None => Ok(()),
+        Some(current) if &current == identity.version_id() => Ok(()),
+        Some(_) => Err(ProjectionWriteError::Permanent),
     }
 }
 

@@ -1,0 +1,12 @@
+
+running 4 tests
+test durable_workspace_home_runtime_counts_actual_current_stores_and_excludes_archived_canvas ... ok
+test durable_workspace_home_runtime_returns_camel_case_ready_data ... ok
+test durable_workspace_home_runtime_returns_healthy_empty_for_missing_snapshot ... ok
+test durable_workspace_home_runtime_returns_safe_invalid_and_corrupt_failures ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.24s
+     Running tests/workspace_home_runtime_tests.rs (target/debug/deps/workspace_home_runtime_tests-7da9446e470343fa)

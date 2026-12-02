@@ -1,5 +1,9 @@
+//! Durable repair journal boundary. Namespace and records cannot redirect outside the
+//! bootstrap root; bounded reads require canonical operation identity. Caller owns
+//! mutation admission and verifies acknowledged transitions by exact durable readback.
+
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use cabinet_domain::document::DocumentId;
@@ -15,6 +19,7 @@ use cabinet_ports::projection_repair::{
 use crate::local_atomic_file::write_text_atomically;
 
 const SCHEMA_HEADER: &str = "schema\t1";
+const MAX_RECORD_BYTES: u64 = 65_536;
 
 #[derive(Debug, Clone)]
 pub struct DurableProjectionRepairRepository {
@@ -28,6 +33,13 @@ impl DurableProjectionRepairRepository {
     fn records_root(&self) -> PathBuf {
         self.root.join("operations").join("projection-repair")
     }
+    fn validate_namespace(&self) -> Result<(), ProjectionRepairRepositoryError> {
+        crate::local_reference_snapshot_io::validate_directories(&self.root, &self.records_root())
+            .map_err(|error| match error {
+                cabinet_ports::current_asset_reference_reader::CurrentAssetReferenceReaderError::StorageUnavailable => ProjectionRepairRepositoryError::StorageUnavailable,
+                _ => ProjectionRepairRepositoryError::CorruptedRecord,
+            })
+    }
     fn record_path(&self, id: &ProjectionRepairOperationId) -> PathBuf {
         self.records_root()
             .join(format!("{}.repair", hex_encode(id.as_str())))
@@ -39,12 +51,9 @@ impl ProjectionRepairRepository for DurableProjectionRepairRepository {
         &mut self,
         operation: ProjectionRepairOperation,
     ) -> Result<ProjectionRepairCreateOutcome, ProjectionRepairRepositoryError> {
+        self.validate_namespace()?;
         let path = self.record_path(operation.operation_id());
-        if path.exists() {
-            read_operation(&path).map_err(|error| match error {
-                ReadError::NotFound => ProjectionRepairRepositoryError::StorageUnavailable,
-                ReadError::Repository(error) => error,
-            })?;
+        if self.get(operation.operation_id())?.is_some() {
             return Ok(ProjectionRepairCreateOutcome::AlreadyExists);
         }
         write_operation(&path, &operation)?;
@@ -55,8 +64,10 @@ impl ProjectionRepairRepository for DurableProjectionRepairRepository {
         &self,
         operation_id: &ProjectionRepairOperationId,
     ) -> Result<Option<ProjectionRepairOperation>, ProjectionRepairRepositoryError> {
+        self.validate_namespace()?;
         match read_operation(&self.record_path(operation_id)) {
-            Ok(value) => Ok(Some(value)),
+            Ok(value) if value.operation_id() == operation_id => Ok(Some(value)),
+            Ok(_) => Err(ProjectionRepairRepositoryError::CorruptedRecord),
             Err(ReadError::NotFound) => Ok(None),
             Err(ReadError::Repository(error)) => Err(error),
         }
@@ -67,13 +78,15 @@ impl ProjectionRepairRepository for DurableProjectionRepairRepository {
         operation: ProjectionRepairOperation,
         expected_state: ProjectionRepairState,
     ) -> Result<(), ProjectionRepairRepositoryError> {
+        self.validate_namespace()?;
         let path = self.record_path(operation.operation_id());
-        let current = match read_operation(&path) {
-            Ok(value) => value,
-            Err(ReadError::NotFound) => return Err(ProjectionRepairRepositoryError::NotFound),
-            Err(ReadError::Repository(error)) => return Err(error),
-        };
-        if current.state() != expected_state {
+        let current = self
+            .get(operation.operation_id())?
+            .ok_or(ProjectionRepairRepositoryError::NotFound)?;
+        if current.state() != expected_state
+            || current.workspace_id() != operation.workspace_id()
+            || current.document_id() != operation.document_id()
+        {
             return Err(ProjectionRepairRepositoryError::Conflict);
         }
         write_operation(&path, &operation)
@@ -87,6 +100,7 @@ impl ProjectionRepairRepository for DurableProjectionRepairRepository {
         if limit == 0 {
             return Err(ProjectionRepairRepositoryError::InvalidLimit);
         }
+        self.validate_namespace()?;
         let entries = match fs::read_dir(self.records_root()) {
             Ok(value) => value,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
@@ -110,6 +124,9 @@ impl ProjectionRepairRepository for DurableProjectionRepairRepository {
                 Err(ReadError::NotFound) => continue,
                 Err(ReadError::Repository(error)) => return Err(error),
             };
+            if self.record_path(operation.operation_id()) != path {
+                return Err(ProjectionRepairRepositoryError::CorruptedRecord);
+            }
             if operation.workspace_id() == workspace_id && !operation.state().is_terminal() {
                 result.push(operation);
                 if result.len() == limit {
@@ -135,13 +152,34 @@ enum ReadError {
     Repository(ProjectionRepairRepositoryError),
 }
 fn read_operation(path: &Path) -> Result<ProjectionRepairOperation, ReadError> {
-    let text = fs::read_to_string(path).map_err(|error| {
+    let metadata = fs::symlink_metadata(path).map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
             ReadError::NotFound
         } else {
             ReadError::Repository(ProjectionRepairRepositoryError::StorageUnavailable)
         }
     })?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() > MAX_RECORD_BYTES
+    {
+        return Err(ReadError::Repository(
+            ProjectionRepairRepositoryError::CorruptedRecord,
+        ));
+    }
+    let mut text = String::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(MAX_RECORD_BYTES + 1).read_to_string(&mut text))
+        .map_err(|error| {
+            ReadError::Repository(if error.kind() == ErrorKind::InvalidData {
+                ProjectionRepairRepositoryError::CorruptedRecord
+            } else {
+                ProjectionRepairRepositoryError::StorageUnavailable
+            })
+        })?;
+    if text.len() as u64 > MAX_RECORD_BYTES {
+        return Err(ReadError::Repository(
+            ProjectionRepairRepositoryError::CorruptedRecord,
+        ));
+    }
     decode(&text).map_err(ReadError::Repository)
 }
 

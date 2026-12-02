@@ -12,7 +12,7 @@ use cabinet_domain::document::{
 use cabinet_domain::version::CurrentDocumentSnapshot;
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::document_repository::{
-    CurrentDocumentRecord, DocumentRepository, DocumentRepositoryError,
+    CurrentDocumentReader, CurrentDocumentRecord, DocumentRepository, DocumentRepositoryError,
 };
 
 struct TempWorkspaceRoot {
@@ -70,6 +70,44 @@ fn local_document_repository_writes_and_reads_current_snapshot_by_id() {
 }
 
 #[test]
+fn local_document_repository_round_trips_creation_time_and_reads_legacy_unknown() {
+    let temp = TempWorkspaceRoot::new("creation-time");
+    let workspace_id = WorkspaceId::new("workspace-1").unwrap();
+    let record = current_record("doc-1", "Decision Log", "docs/decision-log.md", "Body")
+        .with_created_at_epoch_ms(1_784_064_000_000)
+        .unwrap();
+    let document_id = record.document_id().clone();
+    let mut repository = LocalDocumentRepository::new(temp.path.clone());
+
+    repository.put_current(&workspace_id, record).unwrap();
+    assert_eq!(
+        repository
+            .get_current_by_id(&workspace_id, &document_id)
+            .unwrap()
+            .unwrap()
+            .created_at_epoch_ms(),
+        Some(1_784_064_000_000)
+    );
+
+    let metadata_path = document_metadata_path(&temp, &workspace_id, &document_id);
+    let legacy = fs::read_to_string(&metadata_path)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with("created_at_epoch_ms="))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(metadata_path, format!("{legacy}\n")).unwrap();
+    assert_eq!(
+        repository
+            .get_current_by_id(&workspace_id, &document_id)
+            .unwrap()
+            .unwrap()
+            .created_at_epoch_ms(),
+        None
+    );
+}
+
+#[test]
 fn local_document_repository_reads_current_snapshot_by_path_with_direct_lookup_index() {
     let temp = TempWorkspaceRoot::new("read-by-path");
     let workspace_id = WorkspaceId::new("workspace-1").expect("workspace id");
@@ -97,6 +135,57 @@ fn local_document_repository_reads_current_snapshot_by_path_with_direct_lookup_i
             .expect("path index"),
         "doc-1\n"
     );
+}
+
+#[test]
+fn local_document_repository_lists_current_documents_without_requiring_links() {
+    let temp = TempWorkspaceRoot::new("list-current");
+    let workspace_id = WorkspaceId::new("workspace-1").expect("workspace id");
+    let mut repository = LocalDocumentRepository::new(temp.path.clone());
+    repository
+        .put_current(
+            &workspace_id,
+            current_record("doc-b", "B", "notes/b.md", "# B"),
+        )
+        .expect("put b");
+    repository
+        .put_current(
+            &workspace_id,
+            current_record("doc-a", "A", "notes/a.md", "# A"),
+        )
+        .expect("put a");
+    repository
+        .put_current(
+            &workspace_id,
+            current_record("doc-c", "C", "notes/c.md", "# C"),
+        )
+        .expect("put c");
+
+    let first = repository
+        .list_current_documents(&workspace_id, None, 2)
+        .expect("first page");
+    assert_eq!(
+        first
+            .records()
+            .iter()
+            .map(|record| record.document_id().as_str())
+            .collect::<Vec<_>>(),
+        vec!["doc-a", "doc-b"]
+    );
+    assert_eq!(first.next_cursor(), Some("doc-b"));
+
+    let second = repository
+        .list_current_documents(&workspace_id, first.next_cursor(), 2)
+        .expect("second page");
+    assert_eq!(
+        second
+            .records()
+            .iter()
+            .map(|record| record.document_id().as_str())
+            .collect::<Vec<_>>(),
+        vec!["doc-c"]
+    );
+    assert_eq!(second.next_cursor(), None);
 }
 
 #[test]

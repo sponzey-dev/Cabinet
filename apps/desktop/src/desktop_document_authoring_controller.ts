@@ -58,6 +58,18 @@ export interface DesktopDocumentMetadataReadbackResult {
   readonly errorCode?: "DOCUMENT_AUTHORING_READBACK_MISMATCH";
 }
 
+export interface DesktopDocumentAttachmentReadbackResult {
+  readonly accepted: boolean;
+  readonly snapshot: DesktopDocumentAuthoringSnapshot;
+  readonly errorCode?: "DOCUMENT_AUTHORING_READBACK_MISMATCH" | "DOCUMENT_AUTHORING_STORAGE_UNAVAILABLE";
+}
+
+export interface DesktopDocumentDeletedCloseResult {
+  readonly accepted: boolean;
+  readonly snapshot: DesktopDocumentAuthoringSnapshot;
+  readonly errorCode?: "DOCUMENT_AUTHORING_DELETE_IDENTITY_MISMATCH";
+}
+
 export class DesktopDocumentAuthoringController {
   readonly #client: DesktopDocumentAuthoringControllerOptions["client"];
   readonly #operationIdSource: () => string;
@@ -67,6 +79,7 @@ export class DesktopDocumentAuthoringController {
   #title?: string;
   #path?: string;
   #editor?: RevisionSafeEditorSession;
+  #persistedBody?: string;
   #coordinator: DocumentSaveCoordinatorSnapshot;
   #retryable?: boolean;
   #repairRequired?: boolean;
@@ -95,6 +108,7 @@ export class DesktopDocumentAuthoringController {
       body: current.body,
       versionId: current.versionId,
     });
+    this.#persistedBody = current.body;
     this.#coordinator = transitionDocumentSaveCoordinator(
       createDocumentSaveCoordinator({ autosaveDelayMs: this.#coordinator.autosaveDelayMs }),
       {
@@ -148,6 +162,44 @@ export class DesktopDocumentAuthoringController {
     }
     this.#title = current.title;
     this.#path = current.path;
+    return { accepted: true, snapshot: this.snapshot() };
+  }
+
+  /** Accepts only an attachment commit that left the persisted Markdown unchanged. */
+  async synchronizeAttachmentRevision(query: CurrentDocumentQuery): Promise<DesktopDocumentAttachmentReadbackResult> {
+    const generation = this.#openGeneration;
+    const expectedVersionId = this.#editor?.expectedVersionId;
+    const mismatch = (): DesktopDocumentAttachmentReadbackResult => ({
+      accepted: false, snapshot: this.snapshot(), errorCode: "DOCUMENT_AUTHORING_READBACK_MISMATCH",
+    });
+    if (!this.#editor || !expectedVersionId || this.#editor.inFlightRevision !== undefined
+      || query.workspaceId !== this.#workspaceId || query.documentId !== this.#editor.documentId) return mismatch();
+    let current: CurrentDocumentView;
+    try { current = await this.#client.getCurrentDocument(query); }
+    catch { return { accepted: false, snapshot: this.snapshot(), errorCode: "DOCUMENT_AUTHORING_STORAGE_UNAVAILABLE" }; }
+    if (!this.#editor || generation !== this.#openGeneration
+      || this.#workspaceId !== query.workspaceId || this.#editor.documentId !== query.documentId
+      || current.workspaceId !== query.workspaceId || current.documentId !== query.documentId
+      || this.#editor.expectedVersionId !== expectedVersionId || this.#editor.inFlightRevision !== undefined
+      || current.body !== this.#persistedBody) return mismatch();
+    if (current.versionId === expectedVersionId) {
+      this.#title = current.title;
+      this.#path = current.path;
+      return { accepted: true, snapshot: this.snapshot() };
+    }
+    const transition = transitionDocumentSaveCoordinator(this.#coordinator, {
+      type: DocumentSaveCoordinatorEvent.ExternalVersionAdvanced,
+      expectedVersionId,
+      versionId: current.versionId,
+    });
+    if (transition.ignored || transition.errorCode) return mismatch();
+    this.#coordinator = transition.snapshot;
+    this.#editor = { ...this.#editor, expectedVersionId: current.versionId, errorCode: undefined };
+    this.#title = current.title;
+    this.#path = current.path;
+    this.#retryable = undefined;
+    this.#repairRequired = undefined;
+    this.#saveOperation = undefined;
     return { accepted: true, snapshot: this.snapshot() };
   }
 
@@ -211,15 +263,35 @@ export class DesktopDocumentAuthoringController {
       type: DocumentSaveCoordinatorEvent.DiscardConfirmed,
     }).snapshot;
     if (this.#coordinator.state === DocumentSaveCoordinatorState.NoDocument) {
-      this.#workspaceId = undefined;
-      this.#title = undefined;
-      this.#path = undefined;
-      this.#editor = undefined;
-      this.#retryable = undefined;
-      this.#repairRequired = undefined;
-      this.#saveOperation = undefined;
+      this.#clearDocument();
     }
     return this.snapshot();
+  }
+
+  closeDeletedDocument(identity: {
+    readonly workspaceId: string;
+    readonly documentId: string;
+    readonly expectedVersionId: string;
+  }): DesktopDocumentDeletedCloseResult {
+    if (
+      !this.#editor
+      || this.#workspaceId !== identity.workspaceId
+      || this.#editor.documentId !== identity.documentId
+      || this.#editor.expectedVersionId !== identity.expectedVersionId
+      || ![
+        DocumentSaveCoordinatorState.Clean,
+        DocumentSaveCoordinatorState.Saved,
+      ].includes(this.#coordinator.state)
+    ) {
+      return {
+        accepted: false,
+        snapshot: this.snapshot(),
+        errorCode: "DOCUMENT_AUTHORING_DELETE_IDENTITY_MISMATCH",
+      };
+    }
+    this.#openGeneration += 1;
+    this.#clearDocument();
+    return { accepted: true, snapshot: this.snapshot() };
   }
 
   snapshot(): DesktopDocumentAuthoringSnapshot {
@@ -237,6 +309,20 @@ export class DesktopDocumentAuthoringController {
       retryable: this.#retryable,
       repairRequired: this.#repairRequired,
     };
+  }
+
+  #clearDocument(): void {
+    this.#workspaceId = undefined;
+    this.#title = undefined;
+    this.#path = undefined;
+    this.#editor = undefined;
+    this.#persistedBody = undefined;
+    this.#coordinator = createDocumentSaveCoordinator({
+      autosaveDelayMs: this.#coordinator.autosaveDelayMs,
+    });
+    this.#retryable = undefined;
+    this.#repairRequired = undefined;
+    this.#saveOperation = undefined;
   }
 
   async #executeSideEffect(
@@ -280,6 +366,7 @@ export class DesktopDocumentAuthoringController {
         }
         this.#title = persisted.title;
         this.#path = persisted.path;
+        this.#persistedBody = persisted.body;
       }
       const editorCompletion = completeRevisionSafeEditorSave(this.#editor, {
         revision: result.revision,

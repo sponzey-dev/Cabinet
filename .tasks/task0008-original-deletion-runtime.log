@@ -1,0 +1,31 @@
+
+running 23 tests
+test active_and_archived_canvas_references_both_block_original_deletion ... ok
+test assets_command_uses_guarded_runtime_and_reports_replayed_completion ... ok
+test assets_failure_responses_preserve_guards_and_resume_partial_failure ... ok
+test assets_preview_exposes_backend_eligibility_without_internal_identity_or_paths ... ok
+test assets_tauri_commands_are_registered_with_bootstrap_owned_runtime ... ok
+test backup_after_original_deletion_excludes_bytes_and_preserves_old_export_and_independent_asset ... ok
+test busy_root_is_checked_before_opening_a_missing_search_index ... ok
+test busy_workspace_blocks_preview_and_command_then_retries_after_release ... ok
+test completed_operation_replay_preserves_re_registered_same_hash_original ... ok
+test current_document_reference_blocks_original_deletion_and_preserves_document ... ok
+test deleted_original_blocks_historical_attachment_restore_without_current_or_history_writes ... ok
+test empty_startup_is_complete_without_initializing_search_and_rejects_invalid_limit ... ok
+test main_bootstrap_calls_original_recovery_before_migration_and_projection ... ok
+test metadata_version_changed_after_preview_rejects_delete_without_canonical_effects ... ok
+test redirected_original_is_preserved_and_exact_operation_retries_after_namespace_repair ... ok
+test search_failure_after_object_and_metadata_removal_is_recovery_required_and_resumes_after_reopen ... ok
+test startup_recovery_discovers_all_journal_only_workspaces_after_originals_are_removed ... ok
+test startup_recovery_rejects_redirected_journal_without_touching_foreign_bytes ... ok
+test unused_asset_delete_removes_actual_publisher_bytes_catalog_and_search_after_reopen ... ok
+test unused_asset_preview_reads_current_catalog_and_complete_reference_counts ... ok
+test workspace_recovery_busy_admission_precedes_missing_search_index ... ok
+test workspace_recovery_limit_and_corrupt_journal_preserve_all_canonical_assets ... ok
+test workspace_recovery_resumes_multiple_interrupted_operations_without_manual_retry ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.43s
+
+   Compiling cabinet-desktop-shell v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/apps/desktop/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.01s
+     Running tests/asset_original_deletion_runtime_tests.rs (target/debug/deps/asset_original_deletion_runtime_tests-4cc8cc77cbd43efa)

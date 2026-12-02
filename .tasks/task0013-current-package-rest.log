@@ -1,0 +1,2 @@
+packaged_local_rest_smoke=passed fixture_fingerprint=packaged-local-rest-current-v1 operations=enable,search,read,disable external_runtime_required=false
+exit_code=0

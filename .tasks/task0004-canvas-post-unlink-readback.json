@@ -1,0 +1,46 @@
+{
+  "phase": "post-unlink",
+  "appDigest": "2ed4b727de9b20fbcac01480856c3bd9c44a774e336054777305819427e59739",
+  "revision": 4,
+  "lifecycle": "archived",
+  "currentPointerSha256": "b1b163e6817355b0581f3e1fdad943445c9b7a3b180669f704dfcd891e5539f2",
+  "currentSnapshotSha256": "e7b12390728455f3a0842ef832f264237ab75114bb0449ff6cbc0946f830425b",
+  "nodeCount": 2,
+  "edgeCount": 0,
+  "attachmentReferencesToS": 1,
+  "documentReferencesToA": 1,
+  "geometry": [
+    {
+      "kind": "attachment",
+      "positionAndSize": [
+        440,
+        80,
+        320,
+        180
+      ]
+    },
+    {
+      "kind": "document",
+      "positionAndSize": [
+        80,
+        80,
+        320,
+        180
+      ]
+    }
+  ],
+  "viewport": [
+    0,
+    0,
+    100
+  ],
+  "documentAssociations": {
+    "A": false,
+    "B": true,
+    "C": true
+  },
+  "originalObjectMatches": true,
+  "readOnlyObserver": true,
+  "rawContentOrIdentitiesLogged": false,
+  "archivedCanvasUnchanged": true
+}

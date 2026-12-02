@@ -1,0 +1,24 @@
+✔ archived Canvas selection opens an exact route without durable active selection (0.462208ms)
+✔ Canvas catalog refresh observes identity title and lifecycle but not geometry revision (0.258792ms)
+✔ Canvas menu can reopen the last displayed archived Canvas in the current session (0.091584ms)
+✔ Canvas menu falls back to the displayed archived Canvas when the ready catalog has no active selection (0.105167ms)
+✔ canvas catalog controller loads last-used data and represents an explicit empty catalog (0.6905ms)
+✔ canvas catalog controller preserves stable failure and rejects stale load results (0.154791ms)
+✔ canvas catalog controller selects only active entries and keeps failure retryable (0.183875ms)
+✔ Canvas catalog picker renders titles and lifecycle without visible identities (6.803667ms)
+✔ Canvas catalog empty and failed states expose create and retry actions (2.93075ms)
+✔ archived-only Canvas catalog starts with an explicit empty picker selection (10.263958ms)
+✔ archived-only Canvas catalog distinguishes preserved entries from an empty workspace (1.757291ms)
+✔ Canvas smoke selects the exact document and waits for the existing action to become enabled (18.021375ms)
+✔ canvas catalog transport maps bounded query and persists an exact selection (0.910542ms)
+✔ canvas catalog transport accepts the explicit empty state (0.098292ms)
+✔ canvas catalog transport rejects malformed or storage-revealing DTOs (0.326834ms)
+✔ canvas catalog transport preserves stable native failures (0.082875ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1004.439333

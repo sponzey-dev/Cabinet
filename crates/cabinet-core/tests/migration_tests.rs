@@ -263,6 +263,32 @@ fn migration_runner_is_idempotent_when_initial_version_is_already_recorded() {
 }
 
 #[test]
+fn migration_runner_rejects_a_future_applied_version_without_recording_or_overwrite() {
+    let mut store = FakeMigrationStore::with_applied(MigrationVersion::new(999));
+    let runner = MigrationRunner::new(MigrationPlan::initial());
+
+    let outcome = runner.run(&mut store);
+
+    assert_eq!(
+        outcome.final_state,
+        MigrationState::Failed {
+            error_code: MigrationErrorCode::UnsupportedVersion,
+            retryable: true,
+        }
+    );
+    assert_eq!(
+        outcome.product_event,
+        MigrationProductEvent::MigrationFailed {
+            error_code: MigrationErrorCode::UnsupportedVersion,
+        }
+    );
+    assert!(outcome.applied_versions.is_empty());
+    assert!(store.recorded_versions.is_empty());
+    assert_eq!(store.applied_versions, vec![MigrationVersion::new(999)]);
+    assert!(store.lock_released);
+}
+
+#[test]
 fn phase002_self_host_fixture_contains_required_runtime_data_categories() {
     let fixture = Phase002MigrationFixture::self_host_sample();
 

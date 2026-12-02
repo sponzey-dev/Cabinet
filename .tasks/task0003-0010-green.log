@@ -1,0 +1,49 @@
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✔ Crepe selection maps an unfinished wikilink to an absolute editor range (1.258916ms)
+✔ Crepe selection rejects code non-caret read-only completed asset and escaped contexts (0.1525ms)
+✔ commit is produced only for the current ready selectable range (0.207375ms)
+✔ popup renders accessible safe candidates and pointer commit without moving editor focus (8.26775ms)
+✔ bounded recommendation windows explain that the title must be narrowed (1.454708ms)
+✔ Crepe runtime mounts and destroys one injected suggestion popup without querying on inactive text (397.286209ms)
+✔ Crepe runtime registers the shared Milkdown replacement input port (304.019208ms)
+✔ Crepe runtime commits one keyboard-selected candidate as canonical wikilink Markdown (227.683ms)
+✔ Crepe runtime waits for Korean composition end and pointer-commits one canonical wikilink (221.104708ms)
+✔ Crepe runtime coalesces resize and scroll popup reposition without requerying (58.130083ms)
+✔ Milkdown adapter exposes Cabinet syntax presentation from explicit dependencies (1.905416ms)
+✔ Milkdown adapter delegates Cabinet syntax actions to the bridge callbacks (0.796667ms)
+✔ Milkdown adapter rejects Cabinet syntax actions when dependencies are not configured (0.26725ms)
+✔ Milkdown adapter Cabinet syntax composition has no hidden provider configuration logging or I/O (4.339834ms)
+✔ Milkdown Cabinet syntax contract renders wikilinks as safe chips while preserving source (2.973875ms)
+✔ Milkdown Cabinet syntax contract restores escaped wikilink source from editor export (0.597625ms)
+✔ Milkdown Cabinet syntax contract rejects unstable blob image sources from editor export (0.081875ms)
+✔ Milkdown Cabinet syntax contract rejects incomplete image upload placeholders from editor export (0.068042ms)
+✔ Milkdown Cabinet syntax contract presents image assets as data URL images and restores canonical source (0.458416ms)
+✔ Milkdown Cabinet syntax contract restores legacy title markers without exposing them again (0.108833ms)
+✔ Milkdown Cabinet syntax contract avoids broken editor images when preview is unavailable (0.2825ms)
+✔ unavailable inline asset preview gives connection guidance without claiming an active load (0.174708ms)
+✔ canonical export preserves unchanged leading hashtag and escaped literal paragraph lines (1.279834ms)
+✔ Milkdown Cabinet syntax contract restores registry-backed images without exposing asset identity (0.148166ms)
+✔ Milkdown Cabinet syntax contract hides asset IDs from general UI while preserving Markdown identity (0.151583ms)
+✔ Milkdown Cabinet syntax contract routes unsafe source to explicit source edit fallback (0.279459ms)
+✔ Milkdown Cabinet syntax contract routes code and blockquote blocks to safe source fallbacks (0.128625ms)
+✔ Milkdown Cabinet syntax contract has no hidden configuration logging or external I/O (6.1885ms)
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+Warning: KaTeX doesn't work in quirks mode. Make sure your website has a suitable doctype.
+✔ default-crepe export and formatting preserve unchanged leading tags and explicit escaped literals (446.639792ms)
+✔ milkdown-core export and formatting preserve unchanged leading tags and explicit escaped literals (269.398084ms)
+✔ Milkdown adapter mounts runtime into an explicit DOM root and exports markdown (4.954167ms)
+✔ Milkdown adapter does not expose Cabinet asset identity in mounted image UI (6.001292ms)
+✔ Milkdown adapter applies external markdown to mounted runtime without hidden config (266.850458ms)
+✔ Milkdown runtime replacement event follows the user-input change boundary (266.602583ms)
+✔ Milkdown replacement accepts a structurally valid cross-realm event (267.166959ms)
+✔ Milkdown adapter safely ignores mount and update after destroy (1.338459ms)
+✔ Milkdown adapter executes mounted formatting commands and reports unmounted fallback (6.395417ms)
+ℹ tests 37
+ℹ suites 0
+ℹ pass 37
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9797.566959

@@ -35,6 +35,14 @@ pub trait BackupRestoreStore {
         operation_id: &BackupJobId,
     ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError>;
 
+    /// Persist the commit to roll forward only after validating all applied slots.
+    /// Derived work must already be durably enqueued under the same workspace lease.
+    fn begin_projection_rebuild(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        operation_id: &BackupJobId,
+    ) -> Result<BackupRestoreOperationSnapshot, BackupRestoreStoreError>;
+
     fn cancel_restore(
         &mut self,
         workspace_id: &WorkspaceId,
@@ -62,6 +70,24 @@ pub trait BackupRestoreStore {
 
 pub trait WorkspaceReopener {
     fn reopen_workspace(&mut self, workspace_id: &WorkspaceId) -> Result<(), WorkspaceReopenError>;
+}
+
+/// Durable derived-work handoff for the exact restore operation, before finalization.
+/// Implementations must preserve idempotent workspace/operation identity and may not
+/// report success until the required work is durably published and read back.
+/// Caller-owned mutation authority remains live through this call; worker execution
+/// is separate and must not recursively acquire the same workspace lease here.
+pub trait WorkspaceRestoreHandoff {
+    fn enqueue_restored_workspace(
+        &mut self,
+        workspace_id: &WorkspaceId,
+        operation_id: &BackupJobId,
+    ) -> Result<(), WorkspaceRestoreHandoffError>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceRestoreHandoffError {
+    StorageUnavailable,
 }
 
 pub trait BackupRecoveryStore {

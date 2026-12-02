@@ -1,0 +1,17 @@
+{
+  "appDigest": "2ed4b727de9b20fbcac01480856c3bd9c44a774e336054777305819427e59739",
+  "method": "actual-native-ui-and-owned-cache-readback",
+  "widePreview": "VISIBLE_WITHIN_PANEL_WITH_SCROLL",
+  "narrowPreview": "NOT_RUN",
+  "selectingExistingAssetOpensPreview": true,
+  "externalOpenUiMessage": "SUCCESS",
+  "previewApplicationImageWindow": "OWNED_SYNTHETIC_PNG_CONFIRMED",
+  "ownedPreviewWindowClosed": true,
+  "automaticPreviewOpenPanelCancelled": true,
+  "cacheBytes": 2294,
+  "cacheMatchesOriginal": true,
+  "materializedCacheReadOnly": true,
+  "originalUserFilesOpened": false,
+  "unlinkedInlinePreviewHint": "OBSERVED_LOADING_PENDING_DIAGNOSIS",
+  "wholeCase003": "INCOMPLETE_ARCHIVED_CANVAS_NARROW_KEYBOARD_RESTART"
+}

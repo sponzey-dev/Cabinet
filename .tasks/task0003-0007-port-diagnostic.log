@@ -1,0 +1,33 @@
+
+running 1 test
+test local_capture_note_execution_runtime::capture_port_diagnostics::usecase_port_stage_diagnostic ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 169 filtered out; finished in 57.87s
+
+   Compiling proc-macro2 v1.0.106
+   Compiling quote v1.0.46
+   Compiling serde_core v1.0.228
+   Compiling syn v2.0.118
+   Compiling serde_json v1.0.150
+   Compiling serde v1.0.228
+   Compiling bitflags v2.13.0
+   Compiling serde_derive v1.0.228
+   Compiling pulldown-cmark v0.13.4
+   Compiling security-framework v3.7.0
+   Compiling uuid v1.23.3
+   Compiling cabinet-adapters v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-adapters)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 33.06s
+     Running unittests src/lib.rs (target/debug/deps/cabinet_adapters-bebbac7e2a88108f)
+DEV capture.port group=commit median_us=92485 p95_us=292287 max_us=796561 samples=200 warmup=20 diagnostic_only=true
+DEV capture.port group=handoff median_us=35128 p95_us=98849 max_us=226793 samples=200 warmup=20 diagnostic_only=true
+DEV capture.port group=journal median_us=5240 p95_us=15859 max_us=68754 samples=200 warmup=20 diagnostic_only=true
+DEV capture.port group=lifecycle median_us=27448 p95_us=80889 max_us=205287 samples=200 warmup=20 diagnostic_only=true
+DEV capture.port group=metadata median_us=30783 p95_us=76129 max_us=114572 samples=200 warmup=20 diagnostic_only=true
+DEV capture.port group=readback median_us=702 p95_us=2266 max_us=93369 samples=200 warmup=20 diagnostic_only=true
+DEV capture.port group=total median_us=193652 p95_us=582351 max_us=903450 samples=200 warmup=20 diagnostic_only=true
+DEV capture.port.calls group=commit min=1 max=1 samples=200
+DEV capture.port.calls group=handoff min=1 max=1 samples=200
+DEV capture.port.calls group=journal min=1 max=1 samples=200
+DEV capture.port.calls group=lifecycle min=10 max=10 samples=200
+DEV capture.port.calls group=metadata min=1 max=1 samples=200
+DEV capture.port.calls group=readback min=1 max=1 samples=200

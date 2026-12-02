@@ -2,7 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use cabinet_adapters::durable_local_search_index::DurableLocalSearchIndex;
+use cabinet_adapters::durable_local_link_index::DurableLocalLinkIndex;
 use cabinet_desktop_shell::{
     DesktopAssetDetailRequestDto, DesktopAssetImportRequestDto, DesktopAssetImportSelectionRuntime,
     DesktopCanvasRequestDto, DesktopCanvasRuntime, DesktopDocumentAssetsRuntime,
@@ -10,7 +10,10 @@ use cabinet_desktop_shell::{
     DesktopKnowledgeGraphRuntime, DesktopLocalCommandPayloadDto, DesktopLocalCommandRequestDto,
     DesktopProjectionRuntime,
 };
-use cabinet_domain::document::DocumentBodyPolicy;
+use cabinet_domain::document::DocumentId;
+use cabinet_domain::workspace::WorkspaceId;
+use cabinet_platform::fts5_search_index::Fts5SearchIndex;
+use cabinet_ports::link_index::LinkIndex;
 use cabinet_usecases::search::{SearchDocumentsInput, SearchDocumentsUsecase};
 
 const WORKSPACE_ID: &str = "workspace-1";
@@ -67,6 +70,7 @@ fn native_create_edit_projection_asset_canvas_flow_survives_runtime_restart() {
         assert_eq!(freshness.state.as_deref(), Some("ready"));
         assert_eq!(freshness.current_version_id.as_deref(), Some("source-v2"));
         assert_search_result(&root.path, "source-doc");
+        assert_resolved_document_link(&root.path);
         assert_graph_edges(&root.path, false);
 
         let source_path = root.path.join("fixture-asset.txt");
@@ -158,6 +162,7 @@ fn native_create_edit_projection_asset_canvas_flow_survives_runtime_restart() {
     );
     assert_eq!(projection.run_once().ready_count, 0);
     assert_search_result(&root.path, "source-doc");
+    assert_resolved_document_link(&root.path);
     assert_graph_edges(&root.path, true);
 
     let assets =
@@ -211,10 +216,8 @@ fn native_create_edit_projection_asset_canvas_flow_survives_runtime_restart() {
 }
 
 fn assert_search_result(root: &PathBuf, expected_document_id: &str) {
-    let search = DurableLocalSearchIndex::new(
-        root.clone(),
-        DocumentBodyPolicy::new(BODY_LIMIT).expect("body policy"),
-    );
+    let search = Fts5SearchIndex::open(&root.join("search-projection.sqlite"))
+        .expect("selected search projection");
     let output = SearchDocumentsUsecase::new()
         .execute(
             SearchDocumentsInput::new(WORKSPACE_ID, "phase012needle", 10),
@@ -246,7 +249,11 @@ fn assert_graph_edges(root: &PathBuf, include_asset: bool) {
     assert!(response.ok, "graph={response:?}");
     let graph = response.data.expect("graph data");
     assert_eq!(graph.freshness_revision, "source-v2");
-    assert!(graph.edges.iter().any(|edge| edge.kind == "document_link"));
+    assert!(graph.edges.iter().any(|edge| {
+        edge.kind == "document_link"
+            && edge.source_id == "source-doc"
+            && edge.target_id == "target-doc"
+    }));
     assert_eq!(
         graph
             .edges
@@ -254,6 +261,25 @@ fn assert_graph_edges(root: &PathBuf, include_asset: bool) {
             .any(|edge| edge.kind == "attachment_reference"),
         include_asset
     );
+}
+
+fn assert_resolved_document_link(root: &PathBuf) {
+    let workspace = WorkspaceId::new(WORKSPACE_ID).expect("workspace");
+    let source = DocumentId::new("source-doc").expect("source");
+    let links = DurableLocalLinkIndex::new(root.clone())
+        .get_document_links(&workspace, &source)
+        .expect("link index")
+        .expect("source link projection");
+    assert_eq!(links.backlinks().len(), 1);
+    assert_eq!(
+        links.backlinks()[0].source_document_id().as_str(),
+        "source-doc"
+    );
+    assert_eq!(
+        links.backlinks()[0].target_document_id().as_str(),
+        "target-doc"
+    );
+    assert!(links.unresolved_links().is_empty());
 }
 
 fn create_document(

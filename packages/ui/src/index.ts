@@ -252,7 +252,7 @@ export type PersonalWorkspaceHomeSectionId =
   | "backup-status"
   | "workspace-health";
 
-export type PersonalWorkspaceBackupState = "NeverCreated" | "Fresh" | "Stale" | "Failed";
+export type PersonalWorkspaceBackupState = "NeverCreated" | "Available" | "Fresh" | "Stale" | "Failed";
 
 export interface PersonalWorkspaceHomeSummary {
   readonly recentDocumentCount?: number;
@@ -797,12 +797,9 @@ export interface DocumentReadingWorkspaceModel {
 
 export type DocumentAuthoringEditorSurface = "wysiwyg";
 
-export type DocumentAuthoringSourceEntry = "plain-text-modal";
-
 export interface DocumentAuthoringWorkspaceModel {
   readonly mode: "document-authoring-workspace";
   readonly editorSurface: DocumentAuthoringEditorSurface;
-  readonly sourceEntry: DocumentAuthoringSourceEntry;
   readonly current: CurrentDocumentViewModel;
   readonly history: HistoryPanelViewModel;
   readonly querySeparation: DocumentReadQuerySeparationSummary;
@@ -1109,7 +1106,6 @@ export function createDocumentAuthoringWorkspaceModel(
   return {
     mode: "document-authoring-workspace",
     editorSurface: "wysiwyg",
-    sourceEntry: "plain-text-modal",
     current: createCurrentDocumentViewModel(current),
     history: createHistoryPanelViewModel(history),
     querySeparation: {
@@ -4163,6 +4159,7 @@ export const DocumentSaveCoordinatorEvent = Object.freeze({
   DiscardConfirmed: "DiscardConfirmed",
   ReadOnlyEntered: "ReadOnlyEntered",
   EditResumed: "EditResumed",
+  ExternalVersionAdvanced: "ExternalVersionAdvanced",
 });
 
 export interface DocumentSaveCoordinatorSnapshot {
@@ -4190,7 +4187,8 @@ export type DocumentSaveCoordinatorTransitionEvent =
   | { readonly type: "CloseCancelled" }
   | { readonly type: "DiscardConfirmed" }
   | { readonly type: "ReadOnlyEntered" }
-  | { readonly type: "EditResumed" };
+  | { readonly type: "EditResumed" }
+  | { readonly type: "ExternalVersionAdvanced"; readonly expectedVersionId: string; readonly versionId: string };
 
 export interface DocumentSaveSideEffectRequest {
   readonly type: "StartSave";
@@ -4222,6 +4220,23 @@ export function transitionDocumentSaveCoordinator(
   snapshot: DocumentSaveCoordinatorSnapshot,
   event: DocumentSaveCoordinatorTransitionEvent,
 ): DocumentSaveCoordinatorTransitionResult {
+  if (event.type === DocumentSaveCoordinatorEvent.ExternalVersionAdvanced) {
+    if (
+      snapshot.expectedVersionId !== event.expectedVersionId
+      || !event.versionId.trim()
+      || snapshot.inFlightRevision !== undefined
+      || ![DocumentSaveCoordinatorState.Clean, DocumentSaveCoordinatorState.Saved,
+        DocumentSaveCoordinatorState.Dirty, DocumentSaveCoordinatorState.SaveFailed].includes(snapshot.state)
+    ) return { snapshot, ignored: true, errorCode: "DOCUMENT_SAVE_INVALID_TRANSITION" };
+    return {
+      snapshot: {
+        ...snapshot,
+        expectedVersionId: event.versionId,
+        state: snapshot.state === DocumentSaveCoordinatorState.SaveFailed ? DocumentSaveCoordinatorState.Dirty : snapshot.state,
+        errorCode: undefined,
+      },
+    };
+  }
   if (
     event.type === DocumentSaveCoordinatorEvent.DocumentOpened &&
     [DocumentSaveCoordinatorState.NoDocument, DocumentSaveCoordinatorState.Loading].includes(snapshot.state)

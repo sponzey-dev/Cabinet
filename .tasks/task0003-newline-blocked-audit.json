@@ -1,0 +1,62 @@
+{
+  "kind": "macos-personal-readiness-blocked-audit-v1",
+  "observedAtUtc": "2026-11-03 07:56:38 UTC",
+  "previousGoalTurnClassification": "progress: user-reported newline defect reproduced, fixed, regression-tested, packaged and relaunched",
+  "consecutiveGoalTurnsWithSameBlockingCondition": 3,
+  "equivalentBlockingCondition": "Native UI/browser automation host unavailable; required actual macOS Phase2 observations cannot be replaced by fake/DOM results",
+  "turns": [
+    {
+      "ordinal": 1,
+      "classification": "progress",
+      "evidence": "capture profile approval; Graph/current backlink fixes; Native attachment baseline; actual IME follow-up pending"
+    },
+    {
+      "ordinal": 2,
+      "classification": "progress",
+      "evidence": "TS52 and adapter probe; human newline defect; scoped CSS fix,48PASS and built-CSS geometry; new app9-document readback"
+    },
+    {
+      "ordinal": 3,
+      "classification": "verified wait and impasse audit",
+      "evidence": "runner25748 confirmed live; exact owned process argv/current source verified; UI native pipe/browser host still unavailable; no new actor reply"
+    }
+  ],
+  "currentOwnedApp": {
+    "pid": 28355,
+    "runnerSession": 25748,
+    "processAlive": true,
+    "exactOwnedArgv": true,
+    "sourceFingerprint": "6aa76104e6db386457d4462edd32506100fbbd15f01167ee36279b0057290a46",
+    "sourceFileCount": 1470,
+    "appDigest": "25ae21808caf2edfc2235c6d6bca358ee6efa59d82c8dd8c9c82124678e1e513"
+  },
+  "toolErrors": [
+    "Sky Computer Use native pipe startup failed",
+    "The browser access host is unavailable"
+  ],
+  "pendingObservation": "Reopen the existing 조합 확인 document, confirm two visual lines and identify the Korean input method",
+  "otherRequiredPhase2Observations": [
+    "document undo/redo/manual save/source apply/cancel and unsupported preservation",
+    "same-app attachment preview/open/shared unlink/keyboard and narrow inspector",
+    "current search/relations/Graph filters/route recent and explicit open"
+  ],
+  "independentWorkAssessment": {
+    "automation": "Focused Rust/TS/browser/regression, artifact identity, owned data readback and resource checks complete for current changes; no known independent Phase2 defect remains unaddressed",
+    "laterPhases": "Phase3 requires Phase2 PASS; Phase4 and Phase5 require preceding phase acceptance. Do not bypass those gates",
+    "evidenceReferences": [
+      "task0003-0008.md",
+      "task0004-0002.md",
+      "task0005-0004.md",
+      "task0005-0005.md"
+    ]
+  },
+  "preservation": {
+    "keepOwnedAppRunning": true,
+    "keepNineDocumentsAndDraft": true,
+    "noOsPermissionChange": true,
+    "noOtherMacOrMcpWork": true
+  },
+  "resumeCondition": "User supplies the pending actual observation, or the UI automation host becomes available",
+  "fullObjectiveComplete": false,
+  "criteriaChanged": false
+}

@@ -5,7 +5,8 @@ use cabinet_domain::document::DocumentId;
 use cabinet_domain::version::VersionId;
 use cabinet_domain::workspace::WorkspaceId;
 use cabinet_ports::current_document_version::{
-    CurrentDocumentVersionPointerError, CurrentDocumentVersionPointerPort,
+    CurrentDocumentVersionPointerDeletionPort, CurrentDocumentVersionPointerError,
+    CurrentDocumentVersionPointerPort,
 };
 
 #[test]
@@ -80,6 +81,102 @@ fn local_pointer_rejects_wrong_expected_without_mutation() {
             .expect("version")
             .as_str(),
         "v1"
+    );
+}
+
+#[test]
+fn oversized_pointer_candidate_preserves_the_existing_record() {
+    let root = temp_root("oversized-candidate");
+    let workspace = workspace("workspace-1");
+    let document = document("doc-1");
+    let mut pointer = LocalCurrentDocumentVersionPointer::new(root.clone());
+    pointer.compare_and_set_current_version(&workspace, &document, None, version("v1")).unwrap();
+    let path = find_snapshot(&root);
+    let before = fs::read(&path).unwrap();
+    let result = pointer.compare_and_set_current_version(
+        &workspace, &document, Some(&version("v1")), version(&"v".repeat(2500)),
+    );
+    let after = fs::read(&path).unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(result.err(), Some(CurrentDocumentVersionPointerError::CorruptedPointer));
+    assert_eq!(after, before);
+}
+
+#[test]
+fn exact_pointer_budget_reopens_and_oversized_existing_record_blocks_writes() {
+    let root = temp_root("exact-existing-budget");
+    let workspace = workspace("workspace-1");
+    let document = document("doc-1");
+    let exact = version(&("한".repeat(679) + "vv"));
+    let mut pointer = LocalCurrentDocumentVersionPointer::new(root.clone());
+    pointer.compare_and_set_current_version(&workspace, &document, None, exact.clone()).unwrap();
+    let path = find_snapshot(&root);
+    assert_eq!(fs::metadata(&path).unwrap().len(), 4096);
+    let mut reopened = LocalCurrentDocumentVersionPointer::new(root.clone());
+    assert_eq!(reopened.load_current_version(&workspace, &document).unwrap(), Some(exact.clone()));
+    let oversized = format!("schema=1\nversion={}\n", "76".repeat(2040));
+    fs::write(&path, &oversized).unwrap();
+    assert_eq!(reopened.load_current_version(&workspace, &document).err(), Some(CurrentDocumentVersionPointerError::CorruptedPointer));
+    assert_eq!(reopened.compare_and_set_current_version(&workspace, &document, Some(&exact), version("v2")).err(), Some(CurrentDocumentVersionPointerError::CorruptedPointer));
+    assert_eq!(reopened.compare_and_delete_current_version(&workspace, &document, &exact).err(), Some(CurrentDocumentVersionPointerError::CorruptedPointer));
+    assert_eq!(fs::read(&path).unwrap(), oversized.as_bytes());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn redirected_pointer_is_corrupt_but_occupied_directory_remains_unavailable() {
+    let root = temp_root("plain-pointer-leaf");
+    let workspace = workspace("workspace-1");
+    let document = document("doc-1");
+    let mut pointer = LocalCurrentDocumentVersionPointer::new(root.clone());
+    pointer.compare_and_set_current_version(&workspace, &document, None, version("v1")).unwrap();
+    let path = find_snapshot(&root);
+    let target = root.join("owned-target");
+    fs::rename(&path, &target).unwrap();
+    let before = fs::read(&target).unwrap();
+    std::os::unix::fs::symlink(&target, &path).unwrap();
+    assert_eq!(pointer.load_current_version(&workspace, &document).err(), Some(CurrentDocumentVersionPointerError::CorruptedPointer));
+    assert_eq!(pointer.compare_and_set_current_version(&workspace, &document, Some(&version("v1")), version("v2")).err(), Some(CurrentDocumentVersionPointerError::CorruptedPointer));
+    assert_eq!(fs::read(&target).unwrap(), before);
+    fs::remove_file(&path).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert_eq!(pointer.load_current_version(&workspace, &document).err(), Some(CurrentDocumentVersionPointerError::StorageUnavailable));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn local_pointer_compare_and_delete_requires_matching_version_and_persists_absence() {
+    let root = temp_root("delete");
+    let workspace = workspace("workspace-1");
+    let document = document("doc-1");
+    let mut pointer = LocalCurrentDocumentVersionPointer::new(root.clone());
+    pointer
+        .compare_and_set_current_version(&workspace, &document, None, version("v1"))
+        .expect("initial");
+
+    let conflict = pointer
+        .compare_and_delete_current_version(&workspace, &document, &version("stale"))
+        .expect_err("stale delete conflicts");
+    assert_eq!(conflict, CurrentDocumentVersionPointerError::Conflict);
+    assert_eq!(
+        pointer
+            .load_current_version(&workspace, &document)
+            .expect("preserved")
+            .expect("version")
+            .as_str(),
+        "v1"
+    );
+
+    pointer
+        .compare_and_delete_current_version(&workspace, &document, &version("v1"))
+        .expect("delete pointer");
+    let restarted = LocalCurrentDocumentVersionPointer::new(root);
+    assert_eq!(
+        restarted
+            .load_current_version(&workspace, &document)
+            .expect("restart"),
+        None
     );
 }
 

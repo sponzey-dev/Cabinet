@@ -1,0 +1,44 @@
+
+running 3 tests
+test audit_failure_suppresses_a_successful_operation_result ... ok
+test denied_and_limited_requests_never_invoke_the_operation_callback ... ok
+test preserves_a_common_usecase_failure_after_a_successful_credential_and_rate_check ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+test actual_loopback_http_client_gets_closed_route_response_from_the_personal_local_boundary ... ok
+test actual_loopback_http_client_gets_request_gate_rejection_before_common_port_execution ... ok
+test actual_loopback_http_client_reads_all_five_current_knowledge_operations ... ok
+test nonblocking_rest_step_returns_without_waiting_when_no_client_is_connected ... ok
+test nonblocking_rest_step_uses_the_same_safe_handler_when_a_client_is_pending ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+
+running 4 tests
+test bind_effect_publishes_only_a_live_actual_endpoint_and_stop_effect_closes_it ... ok
+test enabled_composition_owner_serves_an_actual_request_before_stop_releases_the_socket ... ok
+test lifecycle_effect_reveals_a_rotated_bearer_once_only_to_the_explicit_boundary ... ok
+test prepare_and_stop_effects_rotate_then_revoke_the_injected_local_credential ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+
+running 1 test
+test binds_only_an_os_assigned_ipv4_loopback_endpoint_while_the_owner_is_alive ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+   Compiling tokio v1.52.3
+   Compiling rusqlite v0.40.2
+   Compiling hyper v1.10.1
+   Compiling cabinet-platform v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-platform)
+   Compiling hyper-util v0.1.20
+   Compiling cabinet-server v0.1.0 (/Users/dongwooshin/WorkPlaces/AtomSoft/Sponzey Family/Sponzey Cabinet/crates/cabinet-server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.18s
+     Running tests/personal_local_rest_access_guard_tests.rs (target/debug/deps/personal_local_rest_access_guard_tests-4f4c92ba6510ce7f)
+     Running tests/personal_local_rest_http_runtime_tests.rs (target/debug/deps/personal_local_rest_http_runtime_tests-e00789650437cb0c)
+     Running tests/personal_local_rest_lifecycle_composition_tests.rs (target/debug/deps/personal_local_rest_lifecycle_composition_tests-3cfb027e71b1d1f5)
+     Running tests/personal_local_rest_loopback_listener_tests.rs (target/debug/deps/personal_local_rest_loopback_listener_tests-40e28b3dbf141317)
