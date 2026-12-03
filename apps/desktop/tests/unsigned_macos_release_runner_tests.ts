@@ -13,6 +13,34 @@ import {
   verifyUnsignedMacosDmgAppIdentity,
 } from "../../../scripts/unsigned_macos_release_runner.mjs";
 
+test("a tag overrides the Tauri version, and invalid tags cannot reach the build", () => {
+  const command = createUnsignedMacosTauriBuildCommand("/workspace/cabinet", "v0.0.0");
+  assert.deepEqual(JSON.parse(command.args[2]), { version: "0.0.0" });
+  for (const tag of ["1.2.3", "v01.2.3", "v1.2", "v1.2.3-rc.1", "v1.2.3\n", "v1.2.3/asset"]) {
+    assert.throws(() => createUnsignedMacosTauriBuildCommand("/workspace/cabinet", tag), releaseError("RELEASE_TAG_INVALID"));
+  }
+});
+
+test("a tag requires matching bundle metadata and a reusable receipt", async () => {
+  const root = await mkdtemp(join(tmpdir(), "cabinet-tagged-release-"));
+  const appBundle = join(root, "target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app");
+  const dmg = join(root, "target/aarch64-apple-darwin/release/bundle/dmg/Sponzey Cabinet_0.0.0_aarch64.dmg");
+  try {
+    await writeReleaseInputs(root);
+    await assert.rejects(() => runFreshUnsignedMacosRelease({ root, releaseTag: "v0.0.0",
+      execute: async () => writeArtifact(appBundle, dmg) }), releaseError("RELEASE_BUNDLE_VERSION_INVALID"));
+    const receipt = await runFreshUnsignedMacosRelease({ root, releaseTag: "v0.0.0",
+      execute: async () => writeArtifact(appBundle, dmg, bundleInfo({ version: "0.0.0" })) });
+    assert.equal(receipt.releaseLabel, "v0.0.0");
+    assert.equal(receipt.bundleVersion, "0.0.0");
+    await verifyUnsignedMacosArtifactReceipt({ root, appBundle, dmg, receipt: { ...receipt, dmgAppVerified: true } });
+    await assert.rejects(() => verifyUnsignedMacosArtifactReceipt({ root, appBundle, dmg,
+      receipt: { ...receipt, releaseLabel: "v1.0.0", dmgAppVerified: true } }), releaseError("RELEASE_RECEIPT_INVALID"));
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("unsigned macOS release command uses only the project-local Tauri CLI and requested bundle contract", () => {
   const command = createUnsignedMacosTauriBuildCommand("/workspace/cabinet");
 
@@ -248,7 +276,7 @@ test("matching DMG commits the fresh receipt only after verification and cleans 
 
 test("unsigned CLI always includes DMG verification within the replacement transaction", async () => {
   const source = await readFile(new URL("../../../scripts/build_unsigned_macos_release.mjs", import.meta.url), "utf8");
-  assert.match(source, /runFreshUnsignedMacosRelease\(\{\s*root, execute: executeCommand, executeDmg: executeDmgCommand,\s*\}\)/);
+  assert.match(source, /runFreshUnsignedMacosRelease\(\{\s*root, releaseTag, execute: executeCommand, executeDmg: executeDmgCommand,\s*\}\)/);
   assert.equal(source.includes("verifyUnsignedMacosDmgAppIdentity"), false);
   assert.ok(source.indexOf("await runFreshUnsignedMacosRelease") < source.indexOf("await writeFile"));
 });

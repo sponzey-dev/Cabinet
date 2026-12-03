@@ -124,7 +124,17 @@ MCP·원격/shared 접근·신규 write API·self-host·SaaS·멀티 사용자·
 
 ## 6. 프로젝트 설치 및 실행 방법
 
-사용자용 설치 및 실행 방법은 향후 추가할 예정이다. 기존 개발·검증 안내는 아래에 보존한다. 이번 정의 정리에서는 새 설치 명령·다운로드 링크·환경 설정 절차를 만들거나 실행을 재검증하지 않았다. 실제 배포·설치 상태는 [MVP_RELEASE](.docs/release/evidence.md)를 따른다.
+### GitHub Release
+
+[`macOS release` 워크플로](.github/workflows/macos-release.yml)가 `v1.2.3` 형식의 태그가 푸시되면 태그에서 앱 버전을 가져와 Apple Silicon용 DMG를 빌드한다. 디스크 이미지 안의 앱이 빌드 결과와 일치하고 데이터 보존·재시작·로컬 REST 검사를 통과하면 해당 태그의 GitHub Release에 DMG와 SHA-256 체크섬을 올린다. 대상은 macOS 26.0 이상이며 DMG는 서명과 공증을 거치지 않는다.
+
+배포 전 빌드만 확인하려면 GitHub의 Actions에서 `macOS release`를 수동 실행하고 버전 태그를 입력한다. 결과는 해당 실행의 `macos-arm64-release` 아티팩트로 받는다. 로컬에서도 같은 빌드 진입점을 쓸 수 있다.
+
+```sh
+node scripts/build_unsigned_macos_release.mjs --release-tag v0.0.0
+```
+
+GitHub Release에는 해당 태그의 소스 압축 파일도 표시된다. 공유 전에는 태그에 포함된 검증 로그와 개인 환경 경로를 확인한다. 과거 빌드와 설치 검증의 범위는 [검증 기록](.docs/release/evidence.md)을 따른다.
 
 ### Run
 
@@ -141,7 +151,7 @@ scripts/run_desktop_app.sh
 - `scripts/run_desktop_app.sh`: macOS Tauri 개발 앱 실행
 - `scripts/build_desktop_assets.mjs`, `scripts/desktop_asset_builder.mjs`: 데스크톱 앱 실행 전 React/desktop asset 생성
 - `scripts/run_web_app.mjs`: 개발용 web preview. 제품 릴리스 범위가 아니다.
-- `scripts/build_unsigned_macos_release.mjs`: project-local Tauri의 fresh arm64 app/DMG 빌드와 read-only DMG identity 확인. `--receipt-file <새 JSON 경로>`는 검증된 digest receipt를 기록한다.
+- `scripts/build_unsigned_macos_release.mjs`: project-local Tauri의 fresh arm64 app/DMG 빌드와 read-only DMG identity 확인. `--release-tag vX.Y.Z`는 번들 버전을 지정하고 `--receipt-file <새 JSON 경로>`는 검증된 digest receipt를 기록한다.
 - `scripts/probe_unsigned_macos_package.mjs`: `--receipt <JSON 절대 경로> --app <.app 절대 경로> --dmg <.dmg 절대 경로>`로 기존 artifact의 UI initial/restart, 보존 시나리오 initial/restart, 별도 REST smoke와 identity를 재빌드 없이 확인한다.
 - `scripts/run_unsigned_macos_rest_package_smoke.sh`: 현재는 매번 fresh build 뒤 REST를 검사한다. 기존 app 재사용 명령이 아니다.
 - `scripts/third_party_notice_builder.mjs`: package 자체 원문과 `scripts/license-sources/manifest.json`의 package/version 고정 upstream 원문·표준 본문을 검증해 bundle notice 생성. 텍스트 출처·digest·npm identity/Cargo revision이 불일치하면 생성을 거부한다. 빌드 중 외부 조회는 없다.

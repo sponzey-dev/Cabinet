@@ -1,0 +1,101 @@
+name: macOS release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: 'Version for a build-only check (vMAJOR.MINOR.PATCH)'
+        required: true
+        default: 'v0.0.0'
+        type: string
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: macos-release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version_tag }}
+      RUSTUP_TOOLCHAIN: '1.94.0'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Validate tag and target
+        run: |
+          test "$(uname -m)" = arm64
+          node --input-type=module -e 'import { parseMacosReleaseTag } from "./scripts/unsigned_macos_release_runner.mjs"; parseMacosReleaseTag(process.env.RELEASE_TAG);'
+      - name: Prepare locked dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-darwin
+          cargo fetch --locked --target aarch64-apple-darwin
+      - name: Test release validation
+        run: node --experimental-strip-types --test apps/desktop/tests/unsigned_macos_release_runner_tests.ts apps/desktop/tests/unsigned_macos_package_probe_tests.ts
+      - name: Build and verify the macOS disk image
+        run: |
+          node scripts/build_unsigned_macos_release.mjs --release-tag "$RELEASE_TAG" --receipt-file "$RUNNER_TEMP/cabinet-receipt.json"
+          version="${RELEASE_TAG#v}"
+          name="Sponzey-Cabinet-$RELEASE_TAG-macOS-arm64.dmg"
+          mkdir "$RUNNER_TEMP/cabinet-release"
+          cp "target/aarch64-apple-darwin/release/bundle/dmg/Sponzey Cabinet_${version}_aarch64.dmg" "$RUNNER_TEMP/cabinet-release/$name"
+          cd "$RUNNER_TEMP/cabinet-release"
+          shasum -a 256 "$name" > SHA256SUMS.txt
+      - name: Verify packaged data preservation and REST
+        run: |
+          executable="target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app/Contents/MacOS/cabinet-desktop-shell"
+          profiles=()
+          trap 'if ((${#profiles[@]})); then rm -r "${profiles[@]}"; fi' EXIT
+          preservation=$(mktemp -d "${TMPDIR%/}/cabinet-package-preservation-XXXXXX")
+          profiles+=("$preservation")
+          rest=$(mktemp -d "${TMPDIR%/}/cabinet-package-rest-XXXXXX")
+          profiles+=("$rest")
+          "$executable" --packaged-data-preservation-smoke "$preservation" | grep '^packaged_data_preservation=passed '
+          "$executable" --packaged-data-preservation-smoke-restart "$preservation" | grep '^packaged_data_preservation_restart=passed '
+          "$executable" --packaged-local-rest-smoke "$rest" | grep '^packaged_local_rest_smoke=passed '
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: macos-arm64-release
+          path: ${{ runner.temp }}/cabinet-release/
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: macos-arm64-release
+          path: release
+      - name: Publish the verified DMG
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$RELEASE_TAG" "Sponzey-Cabinet-$RELEASE_TAG-macOS-arm64.dmg" SHA256SUMS.txt \
+            --verify-tag --title "Sponzey Cabinet $RELEASE_TAG" \
+            --notes 'macOS 26.0 이상 · Apple Silicon (arm64) · 서명 및 공증을 거치지 않은 빌드입니다.'

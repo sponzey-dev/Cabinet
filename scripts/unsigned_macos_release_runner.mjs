@@ -27,13 +27,22 @@ export class ReleaseBuildError extends Error {
   }
 }
 
-export function createUnsignedMacosTauriBuildCommand(root) {
+export function parseMacosReleaseTag(tag) {
+  const match = typeof tag === "string" && /^v((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$/u.exec(tag);
+  if (!match || match[0] !== tag) fail("RELEASE_TAG_INVALID");
+  return match[1];
+}
+
+export function createUnsignedMacosTauriBuildCommand(root, releaseTag) {
   const projectRoot = normalizeRoot(root);
+  const config = releaseTag === undefined
+    ? "src-tauri/tauri.conf.json"
+    : JSON.stringify({ version: parseMacosReleaseTag(releaseTag) });
   return Object.freeze({
     executable: join(projectRoot, "node_modules/.bin/tauri"),
     args: Object.freeze([
       "build",
-      "--config", "src-tauri/tauri.conf.json",
+      "--config", config,
       "--target", TARGET,
       "--bundles", "app,dmg",
       "--no-sign",
@@ -72,8 +81,9 @@ export async function collectReleaseInputFingerprint(root) {
  * When executeDmg is supplied, DMG identity and receipt readback are part of
  * the same replacement transaction, before previous artifacts are discarded.
  */
-export async function runFreshUnsignedMacosRelease({ root, execute, executeDmg }) {
+export async function runFreshUnsignedMacosRelease({ root, execute, executeDmg, releaseTag }) {
   const projectRoot = normalizeRoot(root);
+  const bundleVersion = releaseTag === undefined ? BUNDLE_VERSION : parseMacosReleaseTag(releaseTag);
   if (typeof execute !== "function") fail("RELEASE_EXECUTOR_INVALID");
   if (executeDmg !== undefined && typeof executeDmg !== "function") fail("RELEASE_DMG_EXECUTOR_INVALID");
   const expectedNotices = await readGeneratedNotices(projectRoot);
@@ -103,7 +113,7 @@ export async function runFreshUnsignedMacosRelease({ root, execute, executeDmg }
     }
     phase = "building";
     const receipt = await buildAndVerifyUnsignedArtifacts({
-      projectRoot, execute, expectedNotices, source, macosOutput, dmgOutput,
+      projectRoot, execute, expectedNotices, source, macosOutput, dmgOutput, releaseTag, bundleVersion,
     });
     if (executeDmg) {
       await verifyUnsignedMacosDmgAppIdentity({ root: projectRoot, execute: executeDmg });
@@ -174,11 +184,11 @@ async function checkBundleStage(projectRoot, stage, identity) {
 }
 
 async function buildAndVerifyUnsignedArtifacts({
-  projectRoot, execute, expectedNotices, source, macosOutput, dmgOutput,
+  projectRoot, execute, expectedNotices, source, macosOutput, dmgOutput, releaseTag, bundleVersion,
 }) {
 
   try {
-    await execute(createUnsignedMacosTauriBuildCommand(projectRoot));
+    await execute(createUnsignedMacosTauriBuildCommand(projectRoot, releaseTag));
   } catch (error) {
     if (error instanceof ReleaseBuildError) throw error;
     fail("RELEASE_TAURI_BUILD_FAILED");
@@ -194,15 +204,15 @@ async function buildAndVerifyUnsignedArtifacts({
   await assertDirectory(appBundle, "RELEASE_APP_BUNDLE_MISSING");
   await assertExecutable(executable);
   await assertArm64MachOExecutable(executable);
-  await assertUnsignedBundleMetadata(appBundle);
+  await assertUnsignedBundleMetadata(appBundle, bundleVersion);
   await assertAppIcon(appBundle, projectRoot);
   await assertThirdPartyNotices(appBundle, expectedNotices);
   await assertAllowedPackageContent(appBundle);
   const dmg = await findSingleDmg(dmgOutput);
 
   return Object.freeze({
-    releaseLabel: RELEASE_LABEL,
-    bundleVersion: BUNDLE_VERSION,
+    releaseLabel: releaseTag ?? RELEASE_LABEL,
+    bundleVersion,
     minimumSystemVersion: MINIMUM_SYSTEM_VERSION,
     target: TARGET,
     signed: false,
@@ -217,9 +227,15 @@ async function buildAndVerifyUnsignedArtifacts({
  * source, app and DMG. It does not rebuild or launch the app. */
 export async function verifyUnsignedMacosArtifactReceipt({ root, appBundle, dmg, receipt }) {
   const projectRoot = normalizeRoot(root);
+  let bundleVersion;
+  try {
+    bundleVersion = receipt?.releaseLabel === RELEASE_LABEL ? BUNDLE_VERSION : parseMacosReleaseTag(receipt?.releaseLabel);
+  } catch {
+    fail("RELEASE_RECEIPT_INVALID");
+  }
   if (typeof appBundle !== "string" || !isAbsolute(appBundle)
     || typeof dmg !== "string" || !isAbsolute(dmg)
-    || !receipt || receipt.releaseLabel !== RELEASE_LABEL || receipt.bundleVersion !== BUNDLE_VERSION
+    || !receipt || receipt.bundleVersion !== bundleVersion
     || receipt.minimumSystemVersion !== MINIMUM_SYSTEM_VERSION || receipt.target !== TARGET
     || receipt.signed !== false || receipt.dmgAppVerified !== true
     || !Number.isSafeInteger(receipt.sourceFileCount) || receipt.sourceFileCount < 1
@@ -235,7 +251,7 @@ export async function verifyUnsignedMacosArtifactReceipt({ root, appBundle, dmg,
   const executable = join(appBundle, EXECUTABLE_RELATIVE_PATH);
   await assertExecutable(executable);
   await assertArm64MachOExecutable(executable);
-  await assertUnsignedBundleMetadata(appBundle);
+  await assertUnsignedBundleMetadata(appBundle, bundleVersion);
   await assertAppIcon(appBundle, projectRoot);
   await assertThirdPartyNotices(appBundle, await readGeneratedNotices(projectRoot));
   await assertAllowedPackageContent(appBundle);
@@ -317,7 +333,7 @@ async function createDmgMountpoint() {
   }
 }
 
-async function assertUnsignedBundleMetadata(appBundle) {
+async function assertUnsignedBundleMetadata(appBundle, bundleVersion) {
   if (await pathExists(join(appBundle, "Contents/_CodeSignature"))) {
     fail("RELEASE_BUNDLE_SIGNED");
   }
@@ -332,7 +348,7 @@ async function assertUnsignedBundleMetadata(appBundle) {
     ["CFBundleIdentifier", BUNDLE_IDENTIFIER, "RELEASE_BUNDLE_IDENTIFIER_INVALID"],
     ["CFBundleExecutable", "cabinet-desktop-shell", "RELEASE_BUNDLE_EXECUTABLE_INVALID"],
     ["CFBundlePackageType", "APPL", "RELEASE_BUNDLE_TYPE_INVALID"],
-    ["CFBundleShortVersionString", BUNDLE_VERSION, "RELEASE_BUNDLE_VERSION_INVALID"],
+    ["CFBundleShortVersionString", bundleVersion, "RELEASE_BUNDLE_VERSION_INVALID"],
     ["CFBundleVersion", "1", "RELEASE_BUNDLE_BUILD_INVALID"],
     ["LSMinimumSystemVersion", MINIMUM_SYSTEM_VERSION, "RELEASE_BUNDLE_MINIMUM_OS_INVALID"],
     ["CFBundleIconFile", ICON_FILE_NAME, "RELEASE_BUNDLE_ICON_METADATA_INVALID"],

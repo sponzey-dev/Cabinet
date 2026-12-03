@@ -4,22 +4,30 @@ import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 
 import {
+  parseMacosReleaseTag,
   runFreshUnsignedMacosRelease,
 } from "./unsigned_macos_release_runner.mjs";
 import { buildThirdPartyNotices } from "./third_party_notice_builder.mjs";
 
 const root = dirname(fileURLToPath(new URL("../package.json", import.meta.url)));
-const receiptArguments = process.argv.slice(2);
-if (receiptArguments.length !== 0 && (receiptArguments.length !== 2 || receiptArguments[0] !== "--receipt-file")) {
-  throw new Error("RELEASE_RECEIPT_ARGUMENT_INVALID");
+const args = process.argv.slice(2);
+let receiptFile;
+let releaseTag;
+for (let index = 0; index < args.length; index += 2) {
+  const [flag, value] = args.slice(index, index + 2);
+  if (!value || value.startsWith("--")) throw new Error("RELEASE_ARGUMENT_INVALID");
+  if (flag === "--receipt-file" && receiptFile === undefined) receiptFile = value;
+  else if (flag === "--release-tag" && releaseTag === undefined) releaseTag = value;
+  else throw new Error("RELEASE_ARGUMENT_INVALID");
 }
+if (releaseTag !== undefined) parseMacosReleaseTag(releaseTag);
 await buildThirdPartyNotices(root);
 const receipt = await runFreshUnsignedMacosRelease({
-  root, execute: executeCommand, executeDmg: executeDmgCommand,
+  root, releaseTag, execute: executeCommand, executeDmg: executeDmgCommand,
 });
-if (receiptArguments.length) {
+if (receiptFile !== undefined) {
   try {
-    await writeFile(receiptArguments[1], JSON.stringify({ ...receipt, dmgAppVerified: true }) + "\n", {
+    await writeFile(receiptFile, JSON.stringify({ ...receipt, dmgAppVerified: true }) + "\n", {
       flag: "wx", mode: 0o600,
     });
   } catch {
