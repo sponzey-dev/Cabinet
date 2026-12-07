@@ -6,10 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       version_tag:
-        description: 'Version for a build-only check (vMAJOR.MINOR.PATCH)'
+        description: 'Version to build (vMAJOR.MINOR.PATCH)'
         required: true
         default: 'v0.0.0'
         type: string
+      publish_release:
+        description: 'Build the existing tag and publish its verified DMG'
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -18,7 +22,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: macos-release-${{ github.event_name }}-${{ github.ref }}
+  group: macos-release-${{ inputs.version_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -27,8 +31,11 @@ jobs:
     timeout-minutes: 40
     permissions:
       contents: read
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
     env:
       RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version_tag }}
+      PRODUCT_ROOT: ${{ inputs.publish_release && 'tagged-source' || '.' }}
       RUSTUP_TOOLCHAIN: '1.94.0'
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -42,8 +49,19 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           node --input-type=module -e 'import { parseMacosReleaseTag } from "./scripts/unsigned_macos_release_runner.mjs"; parseMacosReleaseTag(process.env.RELEASE_TAG);'
+      - name: Check out the exact product tag for manual publication
+        if: inputs.publish_release
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/tags/${{ inputs.version_tag }}
+          path: tagged-source
+          persist-credentials: false
+      - name: Record product revision
+        id: source
+        run: echo "commit=$(git -C "$PRODUCT_ROOT" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Prepare locked dependencies
         run: |
+          cd "$PRODUCT_ROOT"
           npm ci --no-audit --no-fund
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-apple-darwin
           cargo fetch --locked --target aarch64-apple-darwin
@@ -51,7 +69,9 @@ jobs:
         run: node --experimental-strip-types --test apps/desktop/tests/unsigned_macos_release_runner_tests.ts apps/desktop/tests/unsigned_macos_package_probe_tests.ts
       - name: Build and verify the macOS disk image
         run: |
-          node scripts/build_unsigned_macos_release.mjs --release-tag "$RELEASE_TAG" --receipt-file "$RUNNER_TEMP/cabinet-receipt.json"
+          node scripts/build_unsigned_macos_release.mjs --project-root "$PRODUCT_ROOT" --release-tag "$RELEASE_TAG" --receipt-file "$RUNNER_TEMP/cabinet-receipt.json"
+          cd "$PRODUCT_ROOT"
+          git diff --exit-code HEAD --
           version="${RELEASE_TAG#v}"
           name="Sponzey-Cabinet-$RELEASE_TAG-macOS-arm64.dmg"
           mkdir "$RUNNER_TEMP/cabinet-release"
@@ -59,7 +79,10 @@ jobs:
           cd "$RUNNER_TEMP/cabinet-release"
           shasum -a 256 "$name" > SHA256SUMS.txt
       - name: Verify packaged data preservation and REST
+        env:
+          TMPDIR: ${{ runner.temp }}
         run: |
+          cd "$PRODUCT_ROOT"
           executable="target/aarch64-apple-darwin/release/bundle/macos/Sponzey Cabinet.app/Contents/MacOS/cabinet-desktop-shell"
           profiles=()
           trap 'if ((${#profiles[@]})); then rm -r "${profiles[@]}"; fi' EXIT
@@ -77,7 +100,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: (github.event_name == 'push' && github.ref_type == 'tag') || inputs.publish_release
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -93,9 +116,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.version_tag }}
+          BUILT_COMMIT: ${{ needs.build.outputs.commit }}
         run: |
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$RELEASE_TAG" --jq .sha)" = "$BUILT_COMMIT"
           sha256sum --check SHA256SUMS.txt
-          gh release create "$RELEASE_TAG" "Sponzey-Cabinet-$RELEASE_TAG-macOS-arm64.dmg" SHA256SUMS.txt \
-            --verify-tag --title "Sponzey Cabinet $RELEASE_TAG" \
-            --notes 'macOS 26.0 이상 · Apple Silicon (arm64) · 서명 및 공증을 거치지 않은 빌드입니다.'
+          dmg="Sponzey-Cabinet-$RELEASE_TAG-macOS-arm64.dmg"
+          if ! gh release view "$RELEASE_TAG" --json id >/dev/null; then
+            gh release create "$RELEASE_TAG" --draft --verify-tag --title "Sponzey Cabinet $RELEASE_TAG" \
+              --notes 'macOS 26.0 이상 · Apple Silicon (arm64) · 서명 및 공증을 거치지 않은 빌드입니다.'
+          fi
+          draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)
+          assets=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')
+          for file in "$dmg" SHA256SUMS.txt; do
+            if [[ "$draft" == true ]] && ! grep -Fxq "$file" <<< "$assets"; then
+              gh release upload "$RELEASE_TAG" "$file"
+            fi
+          done
+          mkdir readback
+          gh release download "$RELEASE_TAG" --pattern "$dmg" --pattern SHA256SUMS.txt --dir readback
+          cmp SHA256SUMS.txt readback/SHA256SUMS.txt
+          cmp "$dmg" "readback/$dmg"
+          if [[ "$draft" == true ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false
+          fi
+          test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = false

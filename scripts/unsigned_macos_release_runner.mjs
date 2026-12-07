@@ -19,6 +19,12 @@ const FORBIDDEN_LIBRARY_SUFFIXES = [".dylib", ".so"];
 const SOURCE_ROOTS = Object.freeze(["apps/desktop", "crates", "packages", "scripts"]);
 const SOURCE_FILES = Object.freeze(["Cargo.toml", "Cargo.lock", "package.json", "package-lock.json", "resources/cabinet_app_icon.svg"]);
 const GENERATED_DIRECTORY_NAMES = new Set([".git", "dist", "node_modules", "target"]);
+// A clean Tauri build creates these inside the source tree. The build script,
+// capability definitions and packaged ICNS remain part of the fingerprint.
+const TAURI_GENERATED_OUTPUTS = new Set([
+  "apps/desktop/src-tauri/gen/schemas",
+  "apps/desktop/src-tauri/icons/icon.png",
+]);
 
 export class ReleaseBuildError extends Error {
   constructor(code) {
@@ -524,12 +530,13 @@ async function collectReleaseSourceFiles(projectRoot, sourceRoot, entries) {
     fail("RELEASE_SOURCE_ROOT_MISSING");
   }
   for (const child of children.sort((left, right) => left.name.localeCompare(right.name))) {
+    const path = join(sourceRoot, child.name).replaceAll("\\", "/");
+    if (TAURI_GENERATED_OUTPUTS.has(path)) continue;
     if (child.isDirectory()) {
       if (!GENERATED_DIRECTORY_NAMES.has(child.name)) {
         await collectReleaseSourceFiles(projectRoot, join(sourceRoot, child.name), entries);
       }
     } else if (child.isFile()) {
-      const path = join(sourceRoot, child.name).replaceAll("\\", "/");
       entries.push({ path, bytes: await readRequiredSourceFile(join(projectRoot, path)) });
     } else if (!child.isSymbolicLink()) {
       fail("RELEASE_SOURCE_ENTRY_INVALID");

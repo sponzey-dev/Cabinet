@@ -128,7 +128,9 @@ MCP·원격/shared 접근·신규 write API·self-host·SaaS·멀티 사용자·
 
 [`macOS release` 워크플로](.github/workflows/macos-release.yml)가 `v1.2.3` 형식의 태그가 푸시되면 태그에서 앱 버전을 가져와 Apple Silicon용 DMG를 빌드한다. 디스크 이미지 안의 앱이 빌드 결과와 일치하고 데이터 보존·재시작·로컬 REST 검사를 통과하면 해당 태그의 GitHub Release에 DMG와 SHA-256 체크섬을 올린다. 대상은 macOS 26.0 이상이며 DMG는 서명과 공증을 거치지 않는다.
 
-배포 전 빌드만 확인하려면 GitHub의 Actions에서 `macOS release`를 수동 실행하고 버전 태그를 입력한다. 결과는 해당 실행의 `macos-arm64-release` 아티팩트로 받는다. 로컬에서도 같은 빌드 진입점을 쓸 수 있다.
+기존 태그의 배포를 복구하려면 GitHub Actions에서 `macOS release` → `Run workflow`를 열고 `main`을 선택한다. `version_tag`에 기존 태그를 입력하고 `publish_release`를 켜면 해당 태그의 소스를 새로 빌드한다. 워크플로는 태그의 커밋을 대조하고 초안에 올린 DMG와 체크섬을 다시 내려받아 빌드 결과와 일치할 때 공개한다.
+
+빌드만 확인할 때는 `publish_release`를 기본값으로 두면 된다. 선택한 브랜치 또는 태그에서 빌드한 파일은 실행 결과의 `macos-arm64-release` 아티팩트로 받는다. 로컬에서도 같은 빌드 진입점을 쓸 수 있다.
 
 ```sh
 node scripts/build_unsigned_macos_release.mjs --release-tag v0.0.0
